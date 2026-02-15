@@ -1,0 +1,183 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tempolux Turtle WebGPU</title>
+<style>
+body { margin:0; background:black; overflow:hidden; }
+canvas { width:100vw; height:100vh; display:block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<script type="module">
+const canvas = document.getElementById("c");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+if (!navigator.gpu) {
+    alert("WebGPU not supported");
+}
+
+const adapter = await navigator.gpu.requestAdapter();
+const device = await adapter.requestDevice();
+const context = canvas.getContext("webgpu");
+
+const format = navigator.gpu.getPreferredCanvasFormat();
+context.configure({
+    device,
+    format,
+    alphaMode: "premultiplied" // transparency
+});
+
+const POINTS = 10;
+const STEP = 0.1;
+const ANGLE = 179.9;
+
+const buffer = device.createBuffer({
+    size: POINTS * 4 * 4,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX
+});
+
+const computeModule = device.createShaderModule({
+code: `
+struct Data {
+    positions: array<vec4<f32>>
+}
+
+@group(0) @binding(0)
+var<storage, read_write> data: Data;
+
+fn limitBounce(pos: vec2<f32>) -> vec2<f32> {
+    var p = pos;
+    if (p.x > 1.0 || p.x < -1.0) { p.x = -p.x; }
+    if (p.y > 1.0 || p.y < -1.0) { p.y = -p.y; }
+    return p;
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= ${POINTS}u) { return; }
+
+    var pos = vec2<f32>(0.0,0.0);
+    var angle = 0.0;
+
+    for (var i = 0u; i < id.x; i = i + 1u) {
+        let bit = f32(i % 2u); // simple alternating bit
+
+        // twisted turtle
+        if (bit == 1.0) {
+            angle = angle + ${ANGLE};
+        } else {
+            angle = angle - ${ANGLE};
+        }
+
+        pos = pos + vec2<f32>(cos(angle), sin(angle)) * ${STEP};
+        pos = limitBounce(pos);
+    }
+
+    data.positions[id.x] = vec4<f32>(pos, 1.0, 1.0);
+}
+`
+});
+
+const computePipeline = device.createComputePipeline({
+    layout: "auto",
+    compute: { module: computeModule, entryPoint: "main" }
+});
+
+const renderModule = device.createShaderModule({
+code: `
+struct VSOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) col: vec4<f32>
+}
+
+@vertex
+fn vs(@location(0) pos: vec4<f32>) -> VSOut {
+    var out: VSOut;
+    out.pos = vec4<f32>(pos.xy, 0.0, 1.0);
+    out.col = vec4<f32>(1.0,0.5,1.0,0.6);
+    return out;
+}
+
+@fragment
+fn fs(in: VSOut) -> @location(0) vec4<f32> {
+    return in.col;
+}
+`
+});
+
+const renderPipeline = device.createRenderPipeline({
+    layout: "auto",
+    vertex: {
+        module: renderModule,
+        entryPoint: "vs",
+        buffers: [{
+            arrayStride: 16,
+            attributes: [{shaderLocation:0, offset:0, format:"float32x4"}]
+        }]
+    },
+    fragment: {
+        module: renderModule,
+        entryPoint: "fs",
+        targets: [{
+            format,
+            blend: {
+                color: {
+                    srcFactor: "src-alpha",
+                    dstFactor: "one-minus-src-alpha",
+                    operation: "add"
+                },
+                alpha: {
+                    srcFactor: "one",
+                    dstFactor: "one-minus-src-alpha",
+                    operation: "add"
+                }
+            }
+        }]
+    },
+    primitive: { topology: "line-strip" }
+});
+
+const bindGroup = device.createBindGroup({
+    layout: computePipeline.getBindGroupLayout(0),
+    entries: [{ binding:0, resource:{ buffer } }]
+});
+
+function frame() {
+
+    const encoder = device.createCommandEncoder();
+
+    // compute pass
+    const computePass = encoder.beginComputePass();
+    computePass.setPipeline(computePipeline);
+    computePass.setBindGroup(0, bindGroup);
+    computePass.dispatchWorkgroups(Math.ceil(POINTS/64));
+    computePass.end();
+
+    // render pass
+    const view = context.getCurrentTexture().createView();
+    const renderPass = encoder.beginRenderPass({
+        colorAttachments: [{
+            view,
+            clearValue: {r:0,g:0,b:0,a:0},
+            loadOp: "clear",
+            storeOp: "store"
+        }]
+    });
+
+    renderPass.setPipeline(renderPipeline);
+    renderPass.setVertexBuffer(0, buffer);
+    renderPass.draw(POINTS);
+    renderPass.end();
+
+    device.queue.submit([encoder.finish()]);
+    requestAnimationFrame(frame);
+}
+
+frame();
+</script>
+</body>
+</html>
