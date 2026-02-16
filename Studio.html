@@ -183,6 +183,10 @@ const DEFAULTS = {
   panX: 0,
   panY: 0,
   zoom: 1.0,
+
+  // render options
+  drawMode: 0, // 0=lines (segments), 1=points (positions)
+  lod: 1,      // 1..10 (10 = extreme: 1 segment/point per word)
 };
 
 const state = {
@@ -255,6 +259,8 @@ function renderKey() {
     state.panY,
     state.zoom,
     state.alpha,
+    state.drawMode,
+    state.lod,
     state.colorMode,
     state.pal0[0], state.pal0[1], state.pal0[2],
     state.pal1[0], state.pal1[1], state.pal1[2],
@@ -584,22 +590,9 @@ struct VSOut {
   @location(0) col: vec4<f32>,
 };
 
-@vertex
-fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
-  let stepsPerWord = u32(P.v0.z);
+fn shade(word: u32, p: vec4<f32>) -> vec4<f32> {
   let words = u32(P.v0.w);
-  let segPerWord = max(0u, stepsPerWord - 1u);
-  let segCount = words * segPerWord;
-
-  let seg = vid / 2u;
-  let end = vid % 2u;
-  let safeSeg = min(seg, max(0u, segCount - 1u));
-
-  let word = safeSeg / segPerWord;
-  let i = safeSeg % segPerWord;
-  let idx = word * stepsPerWord + i + end;
-
-  let p = positions[idx];
+  let stepsPerWord = u32(P.v0.z);
 
   let pan = P.v3.xy;
   let zoom = P.v3.z;
@@ -649,6 +642,113 @@ fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
   var out: VSOut;
   out.pos = vec4<f32>(xy, 0.0, 1.0);
   out.col = vec4<f32>(rgb, alpha);
+  return out.col;
+}
+
+fn pos_to_clip(p: vec4<f32>) -> vec4<f32> {
+  let pan = P.v3.xy;
+  let zoom = P.v3.z;
+  let aspect = P.v3.w;
+  var xy = (p.xy + pan) * zoom;
+  xy.x = xy.x / max(0.0001, aspect);
+  return vec4<f32>(xy, 0.0, 1.0);
+}
+
+fn color_for(word: u32, p: vec4<f32>) -> vec4<f32> {
+  // inline the same logic as shade() but without rebuilding VSOut
+  let words = u32(P.v0.w);
+  let stepsPerWord = u32(P.v0.z);
+  let tWord = f32(word) / max(1.0, f32(words - 1u));
+  let bit = p.z;
+  let volt = p.w;
+  let alpha = P.v4.x;
+  let colorMode = u32(P.v2.z);
+  let pal0 = P.v5.xyz;
+  let pal1 = P.v6.xyz;
+  let pal2 = P.v7.xyz;
+  var rgb = vec3<f32>(1.0, 1.0, 1.0);
+  if (colorMode == 0u) {
+    let u = tWord;
+    let mid = smoothstep(0.0, 1.0, u);
+    let a0 = smoothstep(0.0, 0.5, mid);
+    let a1 = smoothstep(0.5, 1.0, mid);
+    let c01 = mix(pal0, pal1, a0);
+    rgb = mix(c01, pal2, a1);
+    rgb = rgb * (0.85 + 0.25 * bit);
+  } else if (colorMode == 1u) {
+    let v = select(0.04, 1.0, bit > 0.5);
+    rgb = vec3<f32>(v, v, v);
+  } else {
+    let n = max(1.0, f32(stepsPerWord - 1u));
+    let norm = clamp(volt / n, -1.0, 1.0);
+    let red   = vec3<f32>(1.0, 0.0, 0.0);
+    let blue  = vec3<f32>(0.0, 0.35, 1.0);
+    let white = vec3<f32>(1.0, 1.0, 1.0);
+    let t = abs(norm);
+    rgb = select(mix(white, red, t), mix(white, blue, t), norm >= 0.0);
+  }
+  return vec4<f32>(rgb, alpha);
+}
+
+@vertex
+fn vs_lines(@builtin(vertex_index) vid: u32) -> VSOut {
+  let stepsPerWord = u32(P.v0.z);
+  let words = u32(P.v0.w);
+  let segPerWord = max(0u, stepsPerWord - 1u);
+  let segCount = words * segPerWord;
+
+  // lod: 1..10 (stored in v8.w)
+  let lod = clamp(u32(P.v8.w), 1u, 10u);
+  let stride = max(1u, lod);
+
+  let drawnSeg = vid / 2u;
+  let end = vid % 2u;
+
+  var safeSeg = 0u;
+  if (lod >= 10u) {
+    // extreme: 1 segment per word (last segment)
+    let word = min(drawnSeg, max(0u, words - 1u));
+    safeSeg = word * segPerWord + max(0u, segPerWord - 1u);
+  } else {
+    let seg = drawnSeg * stride;
+    safeSeg = min(seg, max(0u, segCount - 1u));
+  }
+
+  let word = safeSeg / segPerWord;
+  let i = safeSeg % segPerWord;
+  let idx = word * stepsPerWord + i + end;
+  let p = positions[idx];
+
+  var out: VSOut;
+  out.pos = pos_to_clip(p);
+  out.col = color_for(word, p);
+  return out;
+}
+
+@vertex
+fn vs_points(@builtin(vertex_index) vid: u32) -> VSOut {
+  let stepsPerWord = u32(P.v0.z);
+  let words = u32(P.v0.w);
+  let total = words * stepsPerWord;
+
+  let lod = clamp(u32(P.v8.w), 1u, 10u);
+  let stride = max(1u, lod);
+
+  var idx = 0u;
+  if (lod >= 10u) {
+    // extreme: 1 point per word (last point)
+    let word = min(vid, max(0u, words - 1u));
+    idx = word * stepsPerWord + max(0u, stepsPerWord - 1u);
+  } else {
+    idx = min(vid * stride, max(0u, total - 1u));
+  }
+
+  let word = idx / stepsPerWord;
+  let p = positions[idx];
+
+  var out: VSOut;
+  out.pos = pos_to_clip(p);
+  out.col = color_for(word, p);
   return out;
 }
 
@@ -717,9 +817,9 @@ const computePipeline = device.createComputePipeline({
   compute: { module: computeModule, entryPoint: "main" }
 });
 
-const renderPipeline = device.createRenderPipeline({
+const renderPipelineLines = device.createRenderPipeline({
   layout: "auto",
-  vertex: { module: renderModule, entryPoint: "vs" },
+  vertex: { module: renderModule, entryPoint: "vs_lines" },
   fragment: {
     module: renderModule,
     entryPoint: "fs",
@@ -732,6 +832,23 @@ const renderPipeline = device.createRenderPipeline({
     }]
   },
   primitive: { topology: "line-list" }
+});
+
+const renderPipelinePoints = device.createRenderPipeline({
+  layout: "auto",
+  vertex: { module: renderModule, entryPoint: "vs_points" },
+  fragment: {
+    module: renderModule,
+    entryPoint: "fs",
+    targets: [{
+      format,
+      blend: {
+        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
+        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }
+      }
+    }]
+  },
+  primitive: { topology: "point-list" }
 });
 
 const presentPipeline = device.createRenderPipeline({
@@ -752,7 +869,8 @@ function makeBindGroupFor(layout) {
 }
 
 let computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
-let renderBindGroup  = makeBindGroupFor(renderPipeline.getBindGroupLayout(0));
+let renderBindGroupLines  = makeBindGroupFor(renderPipelineLines.getBindGroupLayout(0));
+let renderBindGroupPoints = makeBindGroupFor(renderPipelinePoints.getBindGroupLayout(0));
 
 function makePresentBindGroup() {
   return device.createBindGroup({
@@ -860,6 +978,17 @@ window.addEventListener("keydown", (e) => {
   else if (k === "b" || k === "B") state.bitMode   = (state.bitMode   + 1) % 3;
   else if (k === "c" || k === "C") state.colorMode = (state.colorMode + 1) % 3;
 
+  // draw mode + LOD
+  else if (k === "d" || k === "D") state.drawMode = 1 - state.drawMode;
+  else if (k === "l" || k === "L") {
+    // cycle 1..10 (Shift reverses)
+    const dir = e.shiftKey ? -1 : 1;
+    let next = state.lod + dir;
+    if (next < 1) next = 10;
+    if (next > 10) next = 1;
+    state.lod = next;
+  }
+
   // emitter
   else if (k === "m" || k === "M") {
     state.emitterMouse = !state.emitterMouse;
@@ -962,6 +1091,7 @@ type: <b>${typeName(state.typeMode)}</b> (Y)<br>
 bits: <b>${bitName(state.bitMode)}</b> (B) &nbsp; | &nbsp;
 color: <b>${colorName(state.colorMode)}</b> (C)<br>
 emitter: <b>${state.emitterMouse ? "mouse" : "center"}</b> (M) &nbsp; emit: <b>${state.emitX.toFixed(3)}, ${state.emitY.toFixed(3)}</b><br>
+draw: <b>${state.drawMode === 0 ? "lines" : "points"}</b> (D) &nbsp; | &nbsp; LOD: <b>${state.lod}/10</b> (L, Shift+L)<br>
 limit: <b>${state.shapeMode === 2 ? `r=${state.limitA.toFixed(3)}` : `a=${state.limitA.toFixed(3)} b=${state.limitB.toFixed(3)}`}</b> (G/H, V/N)<br>
 angle: <b>${state.angleDeg.toFixed(1)}°</b> (+ / -) &nbsp; step: <b>${state.stepLen.toFixed(5)}</b> (, / .)<br>
 opacity: <b>${state.alpha.toFixed(2)}</b> (O / P) &nbsp; zoom: <b>${state.zoom.toFixed(3)}</b> (wheel)<br>
@@ -984,7 +1114,8 @@ function ensureBuffers() {
   if (!posBuf || posBufBytes < needBytes) {
     allocPositionBuffer();
     computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
-    renderBindGroup  = makeBindGroupFor(renderPipeline.getBindGroupLayout(0));
+    renderBindGroupLines  = makeBindGroupFor(renderPipelineLines.getBindGroupLayout(0));
+    renderBindGroupPoints = makeBindGroupFor(renderPipelinePoints.getBindGroupLayout(0));
     state.dirtyCompute = true;
     state.dirtyRender = true;
     state.accNeedsClear = true;
@@ -1060,8 +1191,8 @@ function frame() {
   // v8
   uniformData[32] = state.limitA;
   uniformData[33] = state.limitB;
-  uniformData[34] = 0;
-  uniformData[35] = 0;
+  uniformData[34] = state.drawMode;
+  uniformData[35] = state.lod;
 
   device.queue.writeBuffer(uniformBuf, 0, uniformData);
 
@@ -1107,9 +1238,37 @@ function frame() {
       }]
     });
 
-    rpassAcc.setPipeline(renderPipeline);
-    rpassAcc.setBindGroup(0, renderBindGroup);
-    rpassAcc.draw(totalSegments() * 2);
+    // draw count depends on mode + LOD
+    const lod = Math.max(1, Math.min(10, state.lod | 0));
+
+    if (state.drawMode === 0) {
+      // lines
+      rpassAcc.setPipeline(renderPipelineLines);
+      rpassAcc.setBindGroup(0, renderBindGroupLines);
+
+      const segPerWord = Math.max(0, state.stepsPerWord - 1);
+      const segCount = state.words * segPerWord;
+      let drawnSeg = 0;
+      if (lod >= 10) {
+        drawnSeg = state.words; // 1 per word
+      } else {
+        drawnSeg = Math.ceil(segCount / lod);
+      }
+      rpassAcc.draw(Math.max(0, drawnSeg * 2));
+    } else {
+      // points
+      rpassAcc.setPipeline(renderPipelinePoints);
+      rpassAcc.setBindGroup(0, renderBindGroupPoints);
+
+      const ptCount = totalPoints();
+      let drawnPts = 0;
+      if (lod >= 10) {
+        drawnPts = state.words; // 1 per word (last)
+      } else {
+        drawnPts = Math.ceil(ptCount / lod);
+      }
+      rpassAcc.draw(Math.max(0, drawnPts));
+    }
     rpassAcc.end();
 
     state.dirtyRender = false;
