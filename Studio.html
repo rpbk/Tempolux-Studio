@@ -167,6 +167,9 @@ const state = {
   xDown: false,
   warning: "",
 
+  // dirty flags
+  dirtyCompute: true,   // recompute positions buffer
+
   // palette derived from seed
   pal0: [0.8, 0.2, 0.9],
   pal1: [0.2, 0.9, 0.9],
@@ -186,6 +189,23 @@ function resetAll() {
   state.seed = (Date.now() >>> 0) ^ 0x9e3779b9;
   reseedPaletteFromSeed();
   state.warning = "";
+  state.dirtyCompute = true;
+}
+
+function computeKey() {
+  // only things that affect the positions buffer / simulation
+  return [
+    state.words,
+    state.stepsPerWord,
+    state.stepLen,
+    state.angleDeg,
+    state.twisted ? 1 : 0,
+    state.resetHeading ? 1 : 0,
+    state.shapeMode,
+    state.typeMode,
+    state.bitMode,
+    state.seed,
+  ].join("|");
 }
 
 function totalPoints() { return state.words * state.stepsPerWord; }
@@ -688,6 +708,7 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
+  const prevKey = computeKey();
   const k = e.key;
   if (k === "x" || k === "X") state.xDown = true;
 
@@ -723,7 +744,10 @@ window.addEventListener("keydown", (e) => {
     reseedPaletteFromSeed();
   }
 
-  else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
+    else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
+
+  // mark compute dirty if any sim-affecting param changed
+  if (computeKey() !== prevKey) state.dirtyCompute = true;
 });
 
 window.addEventListener("keyup", (e) => {
@@ -763,7 +787,7 @@ opacity: <b>${state.alpha.toFixed(2)}</b> (O / P) &nbsp; zoom: <b>${state.zoom.t
 words: <b>${state.words}</b> ({ / }) &nbsp; steps/word: <b>${state.stepsPerWord}</b> ([ / ])<br>
 seed: <b>${state.seed}</b> (SPACE reroll + palette)<br>
 GPU limits: points ≤ <b>${maxPointsByStorage.toLocaleString()}</b> (storage ${Math.round(GPU_LIMITS.maxStorageBytes/1024/1024)}MB), dispatch words ≤ <b>${GPU_LIMITS.maxDispatchX.toLocaleString()}</b><br>
-current: points <b>${pts.toLocaleString()}</b> (${pct}%), buffer <b>${Math.round(bytes/1024/1024)}MB</b>${warn}<br>
+current: points <b>${pts.toLocaleString()}</b> (${pct}%), buffer <b>${Math.round(bytes/1024/1024)}MB</b> &nbsp; compute: <b>${state.dirtyCompute ? "DIRTY" : "CLEAN"}</b>${warn}<br>
 view: pan (LMB drag), zoom (wheel), reset view (0), screenshot (RMB)
 `;
 
@@ -777,6 +801,7 @@ function ensureBuffers() {
     allocPositionBuffer();
     computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
     renderBindGroup  = makeBindGroupFor(renderPipeline.getBindGroupLayout(0));
+    state.dirtyCompute = true; // new buffer = must fill
   }
 }
 
@@ -846,12 +871,15 @@ function frame() {
 
   const encoder = device.createCommandEncoder();
 
-  // compute
-  const cpass = encoder.beginComputePass();
-  cpass.setPipeline(computePipeline);
-  cpass.setBindGroup(0, computeBindGroup);
-  cpass.dispatchWorkgroups(state.words);
-  cpass.end();
+  // compute (DIRTY only)
+  if (state.dirtyCompute) {
+    const cpass = encoder.beginComputePass();
+    cpass.setPipeline(computePipeline);
+    cpass.setBindGroup(0, computeBindGroup);
+    cpass.dispatchWorkgroups(state.words);
+    cpass.end();
+    state.dirtyCompute = false;
+  }
 
   // render
   const view = context.getCurrentTexture().createView();
