@@ -543,15 +543,21 @@ fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
     rgb = vec3<f32>(v, v, v);
   } else {
     // voltage R-W-B (white at neutral)
-    let norm = clamp(volt / max(1.0, f32(stepsPerWord)), -1.0, 1.0);
-    let red  = vec3<f32>(1.0, 0.15, 0.15);
-    let blue = vec3<f32>(0.15, 0.35, 1.0);
-    let white= vec3<f32>(1.0, 1.0, 1.0);
-    rgb = select(mix(white, blue, -norm), mix(white, red, norm), norm >= 0.0);
+    // volt: 1 -> +1, 0 -> -1  (so: negative = more 0s, positive = more 1s)
+    // we map: negative -> RED, positive -> BLUE, white at 0
+    let n = max(1.0, f32(stepsPerWord - 1u));
+    let norm = clamp(volt / n, -1.0, 1.0);
+
+    let red   = vec3<f32>(1.0, 0.0, 0.0);
+    let blue  = vec3<f32>(0.0, 0.35, 1.0);
+    let white = vec3<f32>(1.0, 1.0, 1.0);
+
+    let t = abs(norm);
+    rgb = select(mix(white, red, t), mix(white, blue, t), norm >= 0.0);
   }
 
-  // trail fade by progress
-  let a = alpha * (0.10 + 0.90 * (0.15 + 0.85 * tProg));
+  // no trail fades (full opacity everywhere)
+  let a = alpha;
 
   var out: VSOut;
   out.pos = vec4<f32>(xy, 0.0, 1.0);
