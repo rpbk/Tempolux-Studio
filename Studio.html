@@ -92,6 +92,16 @@ function hudError(msg) {
   hud.innerHTML = `<b>Tempolux Turtle — WebGPU</b> <span class="err">ERROR</span><br><span class="err">${msg}</span>`;
 }
 
+// -----------------------------
+// Minimal “tests” (JS-side)
+// -----------------------------
+function assert(cond, msg) {
+  if (!cond) throw new Error("ASSERT: " + msg);
+}
+
+// sanity on constants / helpers
+assert(typeof resizeCanvasToDisplaySize === "function", "resizeCanvasToDisplaySize should exist");
+
 if (!navigator.gpu) {
   hudError("WebGPU nie jest wspierane w tej przeglądarce (navigator.gpu missing). Użyj Chrome/Edge z włączonym WebGPU.");
   throw new Error("WebGPU unavailable");
@@ -118,6 +128,9 @@ device.lost.then((info) => {
 const format = navigator.gpu.getPreferredCanvasFormat();
 context.configure({ device, format, alphaMode: "premultiplied" });
 
+// baseWord used for chunked dispatch
+let baseWord = 0;
+
 // -----------------------------
 // Limits derived from your GPU
 // -----------------------------
@@ -129,6 +142,11 @@ const GPU_LIMITS = {
 // Each point = vec4<f32> = 16 bytes
 const BYTES_PER_POINT = 16;
 const maxPointsByStorage = Math.floor(GPU_LIMITS.maxStorageBytes / BYTES_PER_POINT);
+
+// More tests after we have limits
+assert(GPU_LIMITS.maxStorageBytes > 0, "GPU maxStorageBufferBindingSize must be > 0");
+assert(GPU_LIMITS.maxDispatchX > 0, "GPU maxComputeWorkgroupsPerDimension must be > 0");
+assert(maxPointsByStorage > 0, "GPU storage limit too small for even 1 point?");
 
 // -----------------------------
 // Params
@@ -169,6 +187,7 @@ const state = {
 
   // dirty flags
   dirtyCompute: true,   // recompute positions buffer
+  dirtyRender: true,    // re-render only when view / color / alpha / size changed
 
   // palette derived from seed
   pal0: [0.8, 0.2, 0.9],
@@ -190,6 +209,7 @@ function resetAll() {
   reseedPaletteFromSeed();
   state.warning = "";
   state.dirtyCompute = true;
+  state.dirtyRender = true;
 }
 
 function computeKey() {
@@ -208,8 +228,32 @@ function computeKey() {
   ].join("|");
 }
 
+function renderKey() {
+  // things that affect how we display already-computed geometry
+  // NOTE: includes canvas size because aspect changes mapping
+  return [
+    canvas.width,
+    canvas.height,
+    state.panX,
+    state.panY,
+    state.zoom,
+    state.alpha,
+    state.colorMode,
+    // palette affects palette(seed) color mode output
+    state.pal0[0], state.pal0[1], state.pal0[2],
+    state.pal1[0], state.pal1[1], state.pal1[2],
+    state.pal2[0], state.pal2[1], state.pal2[2],
+  ].join("|");
+}
+
+let lastRenderKey = "";
+
 function totalPoints() { return state.words * state.stepsPerWord; }
 function totalSegments() { return state.words * Math.max(0, state.stepsPerWord - 1); }
+
+// tests around totals
+assert(totalPoints() === DEFAULTS.words * DEFAULTS.stepsPerWord, "totalPoints should match words*stepsPerWord");
+assert(totalSegments() === DEFAULTS.words * (DEFAULTS.stepsPerWord - 1), "totalSegments should match words*(stepsPerWord-1)");
 
 // Keep params inside *real* GPU limits to avoid silent no-draw.
 function enforceGpuLimits() {
@@ -298,6 +342,7 @@ function makeBuffer(size, usage) {
 
 // Uniform: 8 vec4<f32> = 128 bytes
 const UNIFORM_BYTES = 4 * 4 * 8;
+assert(UNIFORM_BYTES === 128, "UNIFORM_BYTES should be 128 (8 vec4)." );
 let uniformBuf = makeBuffer(UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
 
 let posBuf = null;
@@ -321,7 +366,7 @@ const computeWGSL = /* wgsl */`
 struct Params {
   v0: vec4<f32>, // angleRad, stepLen, stepsPerWord, words
   v1: vec4<f32>, // twisted, resetHeading, shapeMode, typeMode
-  v2: vec4<f32>, // bitMode, seed, colorMode, unused
+  v2: vec4<f32>, // bitMode, seed, colorMode, baseWord
   v3: vec4<f32>, // panX, panY, zoom, aspect (unused in compute)
   v4: vec4<f32>, // alpha, unused, unused, unused
   v5: vec4<f32>, // pal0.rgb, unused
@@ -415,7 +460,8 @@ fn apply_boundary(pos: vec2<f32>, shapeMode: u32, typeMode: u32) -> vec2<f32> {
 
 @compute @workgroup_size(1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let word = gid.x;
+  let baseWord = u32(P.v2.w);
+  let word = baseWord + gid.x;
   let words = u32(P.v0.w);
   if (word >= words) { return; }
 
@@ -531,7 +577,6 @@ fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
   xy.x = xy.x / max(0.0001, aspect);
 
   let tWord = f32(word) / max(1.0, f32(words - 1u));
-  let tProg = f32(i + end) / max(1.0, f32(stepsPerWord - 1u));
 
   let bit = p.z;
   let volt = p.w;
@@ -546,8 +591,7 @@ fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
   var rgb = vec3<f32>(1.0, 1.0, 1.0);
 
   if (colorMode == 0u) {
-    // seed-derived palette stretched over word-index (not full hue sweep)
-    // tWord 0..1 blends pal0 -> pal1 -> pal2
+    // seed-derived palette stretched over word-index
     let u = tWord;
     let mid = smoothstep(0.0, 1.0, u);
     let a0 = smoothstep(0.0, 0.5, mid);
@@ -564,7 +608,7 @@ fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
   } else {
     // voltage R-W-B (white at neutral)
     // volt: 1 -> +1, 0 -> -1  (so: negative = more 0s, positive = more 1s)
-    // we map: negative -> RED, positive -> BLUE, white at 0
+    // map: negative -> RED, positive -> BLUE, white at 0
     let n = max(1.0, f32(stepsPerWord - 1u));
     let norm = clamp(volt / n, -1.0, 1.0);
 
@@ -591,15 +635,8 @@ fn fs(in: VSOut) -> @location(0) vec4<f32> {
 }
 `;
 
-// -----------------------------
-// Minimal “tests”
-// -----------------------------
-function assert(cond, msg) {
-  if (!cond) throw new Error("ASSERT: " + msg);
-}
+// WGSL tests
 assert(!computeWGSL.includes("mut"), "WGSL contains 'mut' — you are running an old shader string.");
-assert(UNIFORM_BYTES === 128, "UNIFORM_BYTES should be 128 (8 vec4)." );
-assert(maxPointsByStorage > 0, "GPU storage limit too small?" );
 
 // -----------------------------
 // Pipeline helpers
@@ -684,12 +721,15 @@ canvas.addEventListener("pointermove", (e) => {
   const scale = 2.0 / Math.max(1, Math.min(canvas.width, canvas.height));
   state.panX += dx * scale / state.zoom;
   state.panY -= dy * scale / state.zoom;
+  state.dirtyRender = true;
 });
 
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const k = Math.exp(-e.deltaY * 0.001);
+  const z0 = state.zoom;
   state.zoom = Math.max(0.02, Math.min(2000, state.zoom * k));
+  if (state.zoom !== z0) state.dirtyRender = true;
 }, { passive:false });
 
 function downloadScreenshot() {
@@ -708,7 +748,8 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  const prevKey = computeKey();
+  const prevComputeKey = computeKey();
+  const prevRenderKey = renderKey();
   const k = e.key;
   if (k === "x" || k === "X") state.xDown = true;
 
@@ -744,10 +785,16 @@ window.addEventListener("keydown", (e) => {
     reseedPaletteFromSeed();
   }
 
-    else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
+  else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
 
   // mark compute dirty if any sim-affecting param changed
-  if (computeKey() !== prevKey) state.dirtyCompute = true;
+  if (computeKey() !== prevComputeKey) {
+    state.dirtyCompute = true;
+    state.dirtyRender = true; // new geometry will need redraw
+  } else {
+    // render-only changes
+    if (renderKey() !== prevRenderKey) state.dirtyRender = true;
+  }
 });
 
 window.addEventListener("keyup", (e) => {
@@ -787,7 +834,9 @@ opacity: <b>${state.alpha.toFixed(2)}</b> (O / P) &nbsp; zoom: <b>${state.zoom.t
 words: <b>${state.words}</b> ({ / }) &nbsp; steps/word: <b>${state.stepsPerWord}</b> ([ / ])<br>
 seed: <b>${state.seed}</b> (SPACE reroll + palette)<br>
 GPU limits: points ≤ <b>${maxPointsByStorage.toLocaleString()}</b> (storage ${Math.round(GPU_LIMITS.maxStorageBytes/1024/1024)}MB), dispatch words ≤ <b>${GPU_LIMITS.maxDispatchX.toLocaleString()}</b><br>
-current: points <b>${pts.toLocaleString()}</b> (${pct}%), buffer <b>${Math.round(bytes/1024/1024)}MB</b> &nbsp; compute: <b>${state.dirtyCompute ? "DIRTY" : "CLEAN"}</b>${warn}<br>
+current: points <b>${pts.toLocaleString()}</b> (${pct}%), buffer <b>${Math.round(bytes/1024/1024)}MB</b>
+&nbsp; compute: <b>${state.dirtyCompute ? "DIRTY" : "CLEAN"}</b>
+&nbsp; render: <b>${state.dirtyRender ? "DIRTY" : "CLEAN"}</b>${warn}<br>
 view: pan (LMB drag), zoom (wheel), reset view (0), screenshot (RMB)
 `;
 
@@ -802,6 +851,7 @@ function ensureBuffers() {
     computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
     renderBindGroup  = makeBindGroupFor(renderPipeline.getBindGroupLayout(0));
     state.dirtyCompute = true; // new buffer = must fill
+    state.dirtyRender = true;
   }
 }
 
@@ -811,7 +861,8 @@ function ensureBuffers() {
 const DEG2RAD = Math.PI / 180;
 
 function frame() {
-  resizeCanvasToDisplaySize();
+  const resized = resizeCanvasToDisplaySize();
+  if (resized) state.dirtyRender = true;
 
   state.warning = "";
   enforceGpuLimits();
@@ -831,11 +882,11 @@ function frame() {
   uniformData[6] = state.shapeMode;
   uniformData[7] = state.typeMode;
 
-  // v2 (bitMode, seed, colorMode, _)
+  // v2 (bitMode, seed, colorMode, baseWord)
   uniformData[8]  = state.bitMode;
   uniformData[9]  = state.seed;
   uniformData[10] = state.colorMode;
-  uniformData[11] = 0;
+  uniformData[11] = baseWord;
 
   // v3 (panX, panY, zoom, aspect)
   uniformData[12] = state.panX;
@@ -871,38 +922,62 @@ function frame() {
 
   const encoder = device.createCommandEncoder();
 
-  // compute (DIRTY only)
+  // compute (DIRTY only) — chunked dispatch to avoid workgroup dimension limits
   if (state.dirtyCompute) {
-    const cpass = encoder.beginComputePass();
-    cpass.setPipeline(computePipeline);
-    cpass.setBindGroup(0, computeBindGroup);
-    cpass.dispatchWorkgroups(state.words);
-    cpass.end();
+    const maxX = Math.max(1, GPU_LIMITS.maxDispatchX);
+    let remaining = state.words;
+    baseWord = 0;
+
+    while (remaining > 0) {
+      const chunk = Math.min(remaining, maxX);
+
+      // update baseWord in uniforms (v2.w)
+      uniformData[11] = baseWord;
+      device.queue.writeBuffer(uniformBuf, 0, uniformData);
+
+      const cpass = encoder.beginComputePass();
+      cpass.setPipeline(computePipeline);
+      cpass.setBindGroup(0, computeBindGroup);
+      cpass.dispatchWorkgroups(chunk);
+      cpass.end();
+
+      baseWord += chunk;
+      remaining -= chunk;
+    }
+
     state.dirtyCompute = false;
+    state.dirtyRender = true;
   }
 
-  // render
-  const view = context.getCurrentTexture().createView();
-  const rpass = encoder.beginRenderPass({
-    colorAttachments: [{
-      view,
-      clearValue: { r: 0, g: 0, b: 0, a: 0 },
-      loadOp: "clear",
-      storeOp: "store"
-    }]
-  });
+  // render (DIRTY only)
+  if (state.dirtyRender) {
+    const view = context.getCurrentTexture().createView();
+    const rpass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view,
+        clearValue: { r: 0, g: 0, b: 0, a: 0 },
+        loadOp: "clear",
+        storeOp: "store"
+      }]
+    });
 
-  rpass.setPipeline(renderPipeline);
-  rpass.setBindGroup(0, renderBindGroup);
-  rpass.draw(totalSegments() * 2);
-  rpass.end();
+    rpass.setPipeline(renderPipeline);
+    rpass.setBindGroup(0, renderBindGroup);
+    rpass.draw(totalSegments() * 2);
+    rpass.end();
+
+    state.dirtyRender = false;
+  }
 
   device.queue.submit([encoder.finish()]);
 
+  // keep HUD live even when not rendering
   updateHUD();
   requestAnimationFrame(frame);
 }
 
+// initialize render key
+lastRenderKey = renderKey();
 frame();
 </script>
 </body>
