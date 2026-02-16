@@ -1,23 +1,52 @@
 <!doctype html>
-<html>
+<html lang="pl">
 <head>
-<meta charset="utf-8">
-<title>Tempolux Turtle WebGPU</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tempolux — WebGPU Turtle (4D words)</title>
 <style>
-body { margin:0; background:black; overflow:hidden; }
-canvas { width:100vw; height:100vh; display:block; }
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;}
+  canvas{width:100vw;height:100vh;display:block;}
+  .hud{
+    position:fixed; left:12px; top:12px;
+    font:12px/1.25 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    color:rgba(255,255,255,.75);
+    background:rgba(0,0,0,.25);
+    padding:10px 12px;
+    border:1px solid rgba(255,255,255,.12);
+    border-radius:10px;
+    user-select:none;
+    max-width:min(520px, calc(100vw - 24px));
+    backdrop-filter: blur(4px);
+  }
+  .hud b{color:rgba(255,255,255,.95);font-weight:700}
+  .hud .dim{color:rgba(255,255,255,.55)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="hud" id="hud"></div>
 
 <script type="module">
 const canvas = document.getElementById("c");
-canvas.width = window.innerWidth;
-canvas.height = window.innerHeight;
+const hud = document.getElementById("hud");
+
+function resizeCanvasToDisplaySize() {
+  const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+  const w = Math.floor(window.innerWidth * dpr);
+  const h = Math.floor(window.innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    return true;
+  }
+  return false;
+}
+resizeCanvasToDisplaySize();
+window.addEventListener("resize", () => resizeCanvasToDisplaySize());
 
 if (!navigator.gpu) {
-    alert("WebGPU not supported");
+  alert("WebGPU nie jest wspierane w tej przeglądarce.");
+  throw new Error("WebGPU unavailable");
 }
 
 const adapter = await navigator.gpu.requestAdapter();
@@ -26,155 +55,533 @@ const context = canvas.getContext("webgpu");
 
 const format = navigator.gpu.getPreferredCanvasFormat();
 context.configure({
-    device,
-    format,
-    alphaMode: "premultiplied" // transparency
+  device,
+  format,
+  alphaMode: "premultiplied" // transparency OK
 });
 
-const POINTS = 10;
-const STEP = 0.1;
-const ANGLE = 179.9;
+// -----------------------------
+// Params (hotkeys mutate these)
+// -----------------------------
+const state = {
+  // simulation
+  words: 220,            // ile "słów" (ścieżek) z (0,0)
+  stepsPerWord: 420,     // długość słowa (punkty)
+  stepLen: 0.0065,       // długość kroku (w NDC)
+  angle: 0.18,           // delta kąta
 
-const buffer = device.createBuffer({
-    size: POINTS * 4 * 4,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.VERTEX
-});
+  twisted: true,         // T toggle
+  resetHeading: true,    // R toggle (4D sens)
+  limitMode: 1,          // L cycles: 0 off,1 square,2 circle,3 bounce,4 retrace
+  bitMode: 0,            // B cycles: 0 random,1 fibo,2 metatron-lite
+  seed: 1337,
 
-const computeModule = device.createShaderModule({
-code: `
-struct Data {
-    positions: array<vec4<f32>>
+  // view
+  panX: 0, panY: 0,
+  zoom: 1.0,
+
+  // input
+  dragging: false,
+  lastX: 0, lastY: 0,
+};
+
+// NOTE: segmentCount = words*(stepsPerWord-1)
+function totalPoints() { return state.words * state.stepsPerWord; }
+function totalSegments() { return state.words * Math.max(0, state.stepsPerWord - 1); }
+
+// -----------------------------
+// Buffers
+// -----------------------------
+function makeBuffer(size, usage) {
+  return device.createBuffer({ size, usage });
 }
 
-@group(0) @binding(0)
-var<storage, read_write> data: Data;
+// Uniform packing (std140-ish for WGSL: we use explicit vec4 slots to be safe)
+const UNIFORM_BYTES = 4 * 4 * 6; // 6 vec4<f32> = 96 bytes
+let uniformBuf = makeBuffer(UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
 
-fn limitBounce(pos: vec2<f32>) -> vec2<f32> {
+let posBuf = null; // storage for positions (vec4 per point)
+
+function allocPositionBuffer() {
+  const pts = totalPoints();
+  const bytes = pts * 16; // vec4<f32>
+  posBuf = makeBuffer(bytes, GPUBufferUsage.STORAGE);
+}
+allocPositionBuffer();
+
+// -----------------------------
+// Shaders
+// -----------------------------
+const computeWGSL = /* wgsl */`
+struct Params {
+  // v0: angle, stepLen, stepsPerWord, words
+  v0: vec4<f32>,
+  // v1: twisted, resetHeading, limitMode, bitMode
+  v1: vec4<f32>,
+  // v2: seed, unused, unused, unused
+  v2: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> P : Params;
+@group(0) @binding(1) var<storage, read_write> positions : array<vec4<f32>>;
+
+fn uhash(mut x: u32) -> u32 {
+  // cheap integer hash
+  x ^= x >> 16u;
+  x *= 0x7feb352du;
+  x ^= x >> 15u;
+  x *= 0x846ca68bu;
+  x ^= x >> 16u;
+  return x;
+}
+
+fn bit_random(word: u32, i: u32, seed: u32) -> f32 {
+  let h = uhash(seed ^ (word * 0x9e3779b9u) ^ (i * 0x85ebca6bu));
+  return f32(h & 1u);
+}
+
+fn bit_fibo(i: u32) -> f32 {
+  // Fibonacci mod 2 has period 3: 0,1,1,0,1,1,...
+  // so bit=0 only when i%3==0
+  return select(1.0, 0.0, (i % 3u) == 0u);
+}
+
+fn bit_metatron_lite(mut local: u32, mut global: u32) -> vec3<u32> {
+  // returns (bit, newLocal, newGlobal)
+  // bit = parity(local & global)  (cheap "interaction")
+  let x = local & global;
+  let parity = (countOneBits(x) & 1u);
+  // shift registers + inject
+  local = (local << 1u) ^ parity;
+  global = (global >> 1u) ^ (parity << 31u);
+  return vec3<u32>(parity, local, global);
+}
+
+fn apply_limit(pos: vec2<f32>, prev: vec2<f32>, dir: vec2<f32>, limitMode: u32) -> vec2<f32> {
+  // 0 off, 1 square clamp, 2 circle clamp, 3 bounce mirror, 4 retrace (undo step)
+  if (limitMode == 0u) {
+    return pos;
+  }
+
+  if (limitMode == 1u) {
+    // square: clamp to [-1,1]
+    return clamp(pos, vec2<f32>(-1.0), vec2<f32>(1.0));
+  }
+
+  if (limitMode == 2u) {
+    // circle: clamp radius to 1
+    let r2 = dot(pos, pos);
+    if (r2 > 1.0) {
+      let r = sqrt(r2);
+      return pos / r; // project to circle
+    }
+    return pos;
+  }
+
+  if (limitMode == 3u) {
+    // bounce-ish: mirror coord when out of bounds (simple, not perfect physics)
     var p = pos;
-    if (p.x > 1.0 || p.x < -1.0) { p.x = -p.x; }
-    if (p.y > 1.0 || p.y < -1.0) { p.y = -p.y; }
+    if (p.x > 1.0) { p.x = 2.0 - p.x; }
+    if (p.x < -1.0) { p.x = -2.0 - p.x; }
+    if (p.y > 1.0) { p.y = 2.0 - p.y; }
+    if (p.y < -1.0) { p.y = -2.0 - p.y; }
     return p;
+  }
+
+  // retrace: if out of bounds, undo step (stay at prev)
+  let out = (pos.x > 1.0) || (pos.x < -1.0) || (pos.y > 1.0) || (pos.y < -1.0);
+  return select(pos, prev, out);
 }
 
-@compute @workgroup_size(64)
-fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (id.x >= ${POINTS}u) { return; }
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let word = gid.x;
+  let words = u32(P.v0.w);
+  if (word >= words) { return; }
 
-    var pos = vec2<f32>(0.0,0.0);
-    var angle = 0.0;
+  let stepsPerWord = u32(P.v0.z);
+  let angleStep = P.v0.x;
+  let stepLen = P.v0.y;
 
-    for (var i = 0u; i < id.x; i = i + 1u) {
-        let bit = f32(i % 2u); // simple alternating bit
+  let twisted = (u32(P.v1.x) != 0u);
+  let resetHeading = (u32(P.v1.y) != 0u);
+  let limitMode = u32(P.v1.z);
+  let bitMode = u32(P.v1.w);
 
-        // twisted turtle
-        if (bit == 1.0) {
-            angle = angle + ${ANGLE};
-        } else {
-            angle = angle - ${ANGLE};
-        }
+  let seed = u32(P.v2.x);
 
-        pos = pos + vec2<f32>(cos(angle), sin(angle)) * ${STEP};
-        pos = limitBounce(pos);
+  var pos = vec2<f32>(0.0, 0.0);
+  var ang = 0.0;
+
+  // For "continue heading" between words, we can seed ang by word index
+  // (gives the ‘4D cloud’ vibe without storing cross-word state)
+  if (!resetHeading) {
+    // deterministic offset per word:
+    let h = uhash(seed ^ (word * 0x27d4eb2du));
+    ang = (f32(h % 6283u) / 1000.0) - 3.1415; // approx [-pi, pi]
+  }
+
+  // metatron-lite state per word
+  var local = uhash(seed ^ (word * 0x9e3779b9u));
+  var global = uhash(seed ^ (word * 0x85ebca6bu) ^ 0xA5A5A5A5u);
+
+  let base = word * stepsPerWord;
+
+  // write first point
+  positions[base] = vec4<f32>(pos, f32(word) / max(1.0, f32(words - 1u)), 1.0);
+
+  for (var i = 1u; i < stepsPerWord; i = i + 1u) {
+    let prev = pos;
+
+    var bit = 0.0;
+    if (bitMode == 0u) {
+      bit = bit_random(word, i, seed);
+    } else if (bitMode == 1u) {
+      bit = bit_fibo(i);
+    } else {
+      let r = bit_metatron_lite(local, global);
+      bit = f32(r.x);
+      local = r.y;
+      global = r.z;
     }
 
-    data.positions[id.x] = vec4<f32>(pos, 1.0, 1.0);
+    // normal turtle: always -angle
+    // twisted turtle: memory moral compass: bit decides +/- and accumulates
+    if (twisted) {
+      ang = select(ang - angleStep, ang + angleStep, bit > 0.5);
+    } else {
+      ang = ang - angleStep;
+    }
+
+    let dir = vec2<f32>(cos(ang), sin(ang));
+    pos = pos + dir * stepLen;
+
+    pos = apply_limit(pos, prev, dir, limitMode);
+
+    positions[base + i] = vec4<f32>(pos, f32(i) / max(1.0, f32(stepsPerWord - 1u)), bit);
+  }
 }
-`
-});
+`;
 
-const computePipeline = device.createComputePipeline({
-    layout: "auto",
-    compute: { module: computeModule, entryPoint: "main" }
-});
+const renderWGSL = /* wgsl */`
+struct Params {
+  // v0: angle, stepLen, stepsPerWord, words
+  v0: vec4<f32>,
+  // v1: twisted, resetHeading, limitMode, bitMode
+  v1: vec4<f32>,
+  // v2: seed, unused, unused, unused
+  v2: vec4<f32>,
+  // v3: panX, panY, zoom, aspect
+  v3: vec4<f32>,
+  // v4: time, unused, unused, unused
+  v4: vec4<f32>,
+  // v5: alpha, unused, unused, unused
+  v5: vec4<f32>,
+};
 
-const renderModule = device.createShaderModule({
-code: `
+@group(0) @binding(0) var<uniform> P : Params;
+@group(0) @binding(1) var<storage, read> positions : array<vec4<f32>>;
+
 struct VSOut {
-    @builtin(position) pos: vec4<f32>,
-    @location(0) col: vec4<f32>
-}
+  @builtin(position) pos: vec4<f32>,
+  @location(0) col: vec4<f32>,
+};
 
 @vertex
-fn vs(@location(0) pos: vec4<f32>) -> VSOut {
-    var out: VSOut;
-    out.pos = vec4<f32>(pos.xy, 0.0, 1.0);
-    out.col = vec4<f32>(1.0,0.5,1.0,0.6);
-    return out;
+fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
+  // We draw line-list segments: 2 vertices per segment.
+  let stepsPerWord = u32(P.v0.z);
+  let words = u32(P.v0.w);
+  let segPerWord = max(0u, stepsPerWord - 1u);
+  let segCount = words * segPerWord;
+
+  let seg = vid / 2u;
+  let end = vid % 2u;
+
+  // guard (in case)
+  let safeSeg = min(seg, max(0u, segCount - 1u));
+
+  let word = safeSeg / segPerWord;
+  let i = safeSeg % segPerWord;
+  let idx = word * stepsPerWord + i + end;
+
+  let p = positions[idx]; // xy pos, z progress, w bit
+
+  // view transform
+  let pan = P.v3.xy;
+  let zoom = P.v3.z;
+  let aspect = P.v3.w;
+
+  var xy = (p.xy + pan) * zoom;
+  // keep aspect correct (scale x)
+  xy.x = xy.x / max(0.0001, aspect);
+
+  var out: VSOut;
+  out.pos = vec4<f32>(xy, 0.0, 1.0);
+
+  // Color: subtle neon, based on word + progress + bit
+  let tWord = f32(word) / max(1.0, f32(words - 1u));
+  let tProg = p.z;
+  let bit = p.w;
+
+  // simple palette-ish
+  let r = 0.65 + 0.35 * tWord;
+  let g = 0.35 + 0.25 * (1.0 - tWord);
+  let b = 0.75 + 0.25 * bit;
+
+  let alpha = P.v5.x;
+  out.col = vec4<f32>(r, g, b, alpha * (0.15 + 0.85 * (0.2 + 0.8 * tProg)));
+  return out;
 }
 
 @fragment
 fn fs(in: VSOut) -> @location(0) vec4<f32> {
-    return in.col;
+  return in.col;
 }
-`
+`;
+
+const computeModule = device.createShaderModule({ code: computeWGSL });
+const renderModule  = device.createShaderModule({ code: renderWGSL });
+
+const computePipeline = device.createComputePipeline({
+  layout: "auto",
+  compute: { module: computeModule, entryPoint: "main" }
 });
 
 const renderPipeline = device.createRenderPipeline({
-    layout: "auto",
-    vertex: {
-        module: renderModule,
-        entryPoint: "vs",
-        buffers: [{
-            arrayStride: 16,
-            attributes: [{shaderLocation:0, offset:0, format:"float32x4"}]
-        }]
-    },
-    fragment: {
-        module: renderModule,
-        entryPoint: "fs",
-        targets: [{
-            format,
-            blend: {
-                color: {
-                    srcFactor: "src-alpha",
-                    dstFactor: "one-minus-src-alpha",
-                    operation: "add"
-                },
-                alpha: {
-                    srcFactor: "one",
-                    dstFactor: "one-minus-src-alpha",
-                    operation: "add"
-                }
-            }
-        }]
-    },
-    primitive: { topology: "line-strip" }
+  layout: "auto",
+  vertex: { module: renderModule, entryPoint: "vs" },
+  fragment: {
+    module: renderModule,
+    entryPoint: "fs",
+    targets: [{
+      format,
+      blend: {
+        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
+        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }
+      }
+    }]
+  },
+  primitive: { topology: "line-list" }
 });
 
-const bindGroup = device.createBindGroup({
+function makeBindGroup() {
+  return device.createBindGroup({
     layout: computePipeline.getBindGroupLayout(0),
-    entries: [{ binding:0, resource:{ buffer } }]
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuf } },
+      { binding: 1, resource: { buffer: posBuf } },
+    ]
+  });
+}
+let bindGroup = makeBindGroup();
+
+// -----------------------------
+// Input: pan/zoom + hotkeys + screenshot
+// -----------------------------
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button === 0) { // LMB drag pan
+    state.dragging = true;
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  }
 });
+
+canvas.addEventListener("pointerup", (e) => {
+  if (e.button === 0) state.dragging = false;
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!state.dragging) return;
+  const dx = (e.clientX - state.lastX);
+  const dy = (e.clientY - state.lastY);
+  state.lastX = e.clientX;
+  state.lastY = e.clientY;
+
+  // pan in NDC-ish units (scaled by zoom)
+  const scale = 2.0 / Math.max(1, Math.min(canvas.width, canvas.height));
+  state.panX += dx * scale / state.zoom;
+  state.panY -= dy * scale / state.zoom;
+});
+
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const k = Math.exp(-e.deltaY * 0.001);
+  state.zoom = Math.max(0.08, Math.min(40, state.zoom * k));
+}, { passive:false });
+
+function downloadScreenshot() {
+  // Browser can't reliably "save to a folder in background".
+  // This triggers a download (you can set browser to auto-save).
+  const url = canvas.toDataURL("image/png");
+  const a = document.createElement("a");
+  const stamp = new Date().toISOString().replace(/[:.]/g,"-");
+  a.href = url;
+  a.download = `tempolux_turtle_${stamp}.png`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button === 2) { // RMB screenshot
+    downloadScreenshot();
+  }
+});
+
+window.addEventListener("keydown", (e) => {
+  const k = e.key;
+
+  if (k === "t" || k === "T") state.twisted = !state.twisted;
+  else if (k === "r" || k === "R") state.resetHeading = !state.resetHeading;
+  else if (k === "l" || k === "L") state.limitMode = (state.limitMode + 1) % 5;
+  else if (k === "b" || k === "B") state.bitMode = (state.bitMode + 1) % 3;
+
+  // angle +/- (support multiple keyboards)
+  else if (k === "+" || k === "=") state.angle = Math.min(2.5, state.angle + 0.01);
+  else if (k === "-" || k === "_") state.angle = Math.max(0.001, state.angle - 0.01);
+
+  // more density control (optional but handy at night)
+  else if (k === "[" ) state.stepsPerWord = Math.max(16, state.stepsPerWord - 20);
+  else if (k === "]" ) state.stepsPerWord = Math.min(5000, state.stepsPerWord + 20);
+  else if (k === "{" ) state.words = Math.max(1, state.words - 10);
+  else if (k === "}" ) state.words = Math.min(4000, state.words + 10);
+
+  // step length
+  else if (k === "." ) state.stepLen = Math.min(0.05, state.stepLen * 1.05);
+  else if (k === "," ) state.stepLen = Math.max(0.0005, state.stepLen / 1.05);
+
+  // seed / re-roll
+  else if (k === " " ) state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
+
+  // reset view
+  else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
+});
+
+// -----------------------------
+// Uniform upload
+// -----------------------------
+const uniformData = new Float32Array(UNIFORM_BYTES / 4);
+
+function limitName(m){
+  return ["off","square","circle","bounce","retrace"][m] ?? "off";
+}
+function bitName(m){
+  return ["random","fibo( mod2 )","metatron-lite"][m] ?? "random";
+}
+
+function updateHUD() {
+  hud.innerHTML = `
+<b>Tempolux Turtle — WebGPU</b> <span class="dim">(4D words)</span><br>
+twisted: <b>${state.twisted ? "ON" : "OFF"}</b> (T) &nbsp; | &nbsp;
+reset heading: <b>${state.resetHeading ? "ON" : "OFF"}</b> (R)<br>
+limit: <b>${limitName(state.limitMode)}</b> (L) &nbsp; | &nbsp;
+bits: <b>${bitName(state.bitMode)}</b> (B)<br>
+angle: <b>${state.angle.toFixed(3)}</b> (+ / -) &nbsp; step: <b>${state.stepLen.toFixed(4)}</b> (, / .)<br>
+words: <b>${state.words}</b> ({ / }) &nbsp; steps/word: <b>${state.stepsPerWord}</b> ([ / ])<br>
+seed: <b>${state.seed}</b> (SPACE reroll)<br>
+view: pan (LMB drag), zoom (wheel), reset view (0), screenshot (RMB)
+`;
+}
+
+function ensureBuffers() {
+  // reallocate position buffer if topology size changed
+  const needPts = totalPoints();
+  const needBytes = needPts * 16;
+  if (!posBuf || posBuf.size < needBytes) {
+    allocPositionBuffer();
+    bindGroup = makeBindGroup();
+  }
+}
+
+// -----------------------------
+// Render loop
+// -----------------------------
+let t0 = performance.now();
 
 function frame() {
+  const now = performance.now();
+  const time = (now - t0) * 0.001;
 
-    const encoder = device.createCommandEncoder();
+  if (resizeCanvasToDisplaySize()) {
+    // nothing else needed; aspect handled in uniforms
+  }
 
-    // compute pass
-    const computePass = encoder.beginComputePass();
-    computePass.setPipeline(computePipeline);
-    computePass.setBindGroup(0, bindGroup);
-    computePass.dispatchWorkgroups(Math.ceil(POINTS/64));
-    computePass.end();
+  ensureBuffers();
 
-    // render pass
-    const view = context.getCurrentTexture().createView();
-    const renderPass = encoder.beginRenderPass({
-        colorAttachments: [{
-            view,
-            clearValue: {r:0,g:0,b:0,a:0},
-            loadOp: "clear",
-            storeOp: "store"
-        }]
-    });
+  const aspect = canvas.width / Math.max(1, canvas.height);
 
-    renderPass.setPipeline(renderPipeline);
-    renderPass.setVertexBuffer(0, buffer);
-    renderPass.draw(POINTS);
-    renderPass.end();
+  // Pack uniforms (6 vec4)
+  // v0: angle, stepLen, stepsPerWord, words
+  uniformData[0] = state.angle;
+  uniformData[1] = state.stepLen;
+  uniformData[2] = state.stepsPerWord;
+  uniformData[3] = state.words;
 
-    device.queue.submit([encoder.finish()]);
-    requestAnimationFrame(frame);
+  // v1: twisted, resetHeading, limitMode, bitMode
+  uniformData[4] = state.twisted ? 1 : 0;
+  uniformData[5] = state.resetHeading ? 1 : 0;
+  uniformData[6] = state.limitMode;
+  uniformData[7] = state.bitMode;
+
+  // v2: seed, ...
+  uniformData[8] = state.seed;
+  uniformData[9] = 0;
+  uniformData[10]= 0;
+  uniformData[11]= 0;
+
+  // v3: panX, panY, zoom, aspect
+  uniformData[12] = state.panX;
+  uniformData[13] = state.panY;
+  uniformData[14] = state.zoom;
+  uniformData[15] = aspect;
+
+  // v4: time
+  uniformData[16] = time;
+  uniformData[17] = 0;
+  uniformData[18] = 0;
+  uniformData[19] = 0;
+
+  // v5: alpha
+  uniformData[20] = 0.65; // master alpha (transparent trails)
+  uniformData[21] = 0;
+  uniformData[22] = 0;
+  uniformData[23] = 0;
+
+  device.queue.writeBuffer(uniformBuf, 0, uniformData.buffer);
+
+  const encoder = device.createCommandEncoder();
+
+  // compute: dispatch one invocation per word (each one writes whole word)
+  const cpass = encoder.beginComputePass();
+  cpass.setPipeline(computePipeline);
+  cpass.setBindGroup(0, bindGroup);
+  cpass.dispatchWorkgroups(state.words);
+  cpass.end();
+
+  // render
+  const view = context.getCurrentTexture().createView();
+  const rpass = encoder.beginRenderPass({
+    colorAttachments: [{
+      view,
+      clearValue: { r: 0, g: 0, b: 0, a: 0 }, // transparent
+      loadOp: "clear",
+      storeOp: "store"
+    }]
+  });
+
+  rpass.setPipeline(renderPipeline);
+  const segs = totalSegments();
+  rpass.draw(segs * 2); // 2 vertices per segment
+  rpass.end();
+
+  device.queue.submit([encoder.finish()]);
+
+  updateHUD();
+  requestAnimationFrame(frame);
 }
 
 frame();
