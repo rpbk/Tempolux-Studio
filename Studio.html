@@ -16,7 +16,7 @@
     border:1px solid rgba(255,255,255,.12);
     border-radius:10px;
     user-select:none;
-    max-width:min(740px, calc(100vw - 24px));
+    max-width:min(780px, calc(100vw - 24px));
     backdrop-filter: blur(4px);
   }
   .hud b{color:rgba(255,255,255,.95);font-weight:700}
@@ -47,24 +47,28 @@
 //   SHAPE = free | square | circle
 //   TYPE  = free | bounce | refract (teleport to origin and continue)
 //
+// Twisted logic matches twistu.html:
+//   Standard: bit 0 => heading -= A, bit 1 => heading += A, step forward
+//   Twisted:  bit 0 => spin -= A, bit 1 => spin += A, heading += spin, step forward
+//
 // Hotkeys:
 //   T = twisted toggle
 //   R = reset heading toggle
 //   S = shape cycle (free/square/circle)
 //   Y = type cycle  (free/bounce/refract)
 //   B = bit source (random/fibo/metatron-lite)
-//   C = color mode (palette | bit BW | voltage)
+//   C = color mode (palette | bit BW | voltage R-W-B)
 //   +/- = angle (DEGREES 0..360)
 //   O / P = opacity down / up
 //   [ ] = steps/word
 //   { } = words
 //   , . = step length
-//   SPACE = re-roll seed
+//   SPACE = re-roll seed (also re-roll palette)
 //   0 = reset view
 //   Hold X = x10 for parameter steps (browser-safe)
 // Mouse:
 //   LMB drag = pan
-//   Wheel = zoom
+//   Wheel = zoom (limit increased)
 //   RMB = screenshot download
 
 const canvas = document.getElementById("c");
@@ -133,8 +137,7 @@ const DEFAULTS = {
   words: 220,
   stepsPerWord: 420,
 
-  // stepLen is in NDC space; bigger = wilder jumps.
-  // With circle/square + bounce/refract it still stays visually bounded.
+  // stepLen is in NDC space
   stepLen: 0.02,
 
   angleDeg: 10.0, // 0..360
@@ -147,7 +150,7 @@ const DEFAULTS = {
   typeMode: 1,  // 0 free,1 bounce,2 refract
   bitMode: 0,   // 0 random,1 fibo,2 metatron-lite
 
-  colorMode: 0, // 0 palette, 1 bit BW, 2 voltage
+  colorMode: 0, // 0 palette, 1 bit BW, 2 voltage (R-W-B)
 
   seed: 1337,
 
@@ -163,6 +166,11 @@ const state = {
   lastY: 0,
   xDown: false,
   warning: "",
+
+  // palette derived from seed
+  pal0: [0.8, 0.2, 0.9],
+  pal1: [0.2, 0.9, 0.9],
+  pal2: [0.95, 0.9, 0.3],
 };
 
 function wrap360(deg) {
@@ -176,6 +184,7 @@ function clamp01(x){ return Math.max(0, Math.min(1, x)); }
 function resetAll() {
   Object.assign(state, DEFAULTS);
   state.seed = (Date.now() >>> 0) ^ 0x9e3779b9;
+  reseedPaletteFromSeed();
   state.warning = "";
 }
 
@@ -185,7 +194,7 @@ function totalSegments() { return state.words * Math.max(0, state.stepsPerWord -
 // Keep params inside *real* GPU limits to avoid silent no-draw.
 function enforceGpuLimits() {
   // cap words by dispatch limit
-  const maxWords = Math.max(1, Math.min(12000, GPU_LIMITS.maxDispatchX));
+  const maxWords = Math.max(1, Math.min(200000, GPU_LIMITS.maxDispatchX));
   if (state.words > maxWords) {
     state.words = maxWords;
     state.warning = `words capped by GPU dispatch: ${maxWords}`;
@@ -194,14 +203,12 @@ function enforceGpuLimits() {
   // cap total points by max storage buffer size
   const want = totalPoints();
   if (want > maxPointsByStorage) {
-    // Prefer reducing stepsPerWord (keeps cloud count stable)
     const maxSteps = Math.max(2, Math.floor(maxPointsByStorage / Math.max(1, state.words)));
     if (state.stepsPerWord > maxSteps) {
       state.stepsPerWord = maxSteps;
       state.warning = `points capped by storage: words*steps <= ${maxPointsByStorage} → steps/word set to ${maxSteps}`;
     }
 
-    // If still too big (e.g. words huge), reduce words too.
     const want2 = totalPoints();
     if (want2 > maxPointsByStorage) {
       const maxW = Math.max(1, Math.floor(maxPointsByStorage / Math.max(2, state.stepsPerWord)));
@@ -212,14 +219,65 @@ function enforceGpuLimits() {
 }
 
 // -----------------------------
+// Palette (seeded)
+// -----------------------------
+function mulberry32(a) {
+  return function() {
+    let t = a += 0x6D2B79F5;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hslToRgb(h, s, l) {
+  // h,s,l in [0,1]
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1/6) return p + (q - p) * 6 * t;
+    if (t < 1/2) return q;
+    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+    return p;
+  };
+  let r, g, b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1/3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1/3);
+  }
+  return [r, g, b];
+}
+
+function reseedPaletteFromSeed() {
+  const rnd = mulberry32(state.seed >>> 0);
+  // 3 hues, but related (so it's "a palette", not random noise)
+  const h0 = rnd();
+  const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const s  = 0.65 + 0.25 * rnd();
+  const l0 = 0.45 + 0.15 * rnd();
+  const l1 = 0.55 + 0.15 * rnd();
+  const l2 = 0.50 + 0.20 * rnd();
+  state.pal0 = hslToRgb(h0, s, l0);
+  state.pal1 = hslToRgb(h1, s, l1);
+  state.pal2 = hslToRgb(h2, s, l2);
+}
+reseedPaletteFromSeed();
+
+// -----------------------------
 // Buffers
 // -----------------------------
 function makeBuffer(size, usage) {
   return device.createBuffer({ size, usage });
 }
 
-// ONE uniform buffer (6 vec4<f32> = 96B)
-const UNIFORM_BYTES = 4 * 4 * 6;
+// Uniform: 8 vec4<f32> = 128 bytes
+const UNIFORM_BYTES = 4 * 4 * 8;
 let uniformBuf = makeBuffer(UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
 
 let posBuf = null;
@@ -244,6 +302,11 @@ struct Params {
   v0: vec4<f32>, // angleRad, stepLen, stepsPerWord, words
   v1: vec4<f32>, // twisted, resetHeading, shapeMode, typeMode
   v2: vec4<f32>, // bitMode, seed, colorMode, unused
+  v3: vec4<f32>, // panX, panY, zoom, aspect (unused in compute)
+  v4: vec4<f32>, // alpha, unused, unused, unused
+  v5: vec4<f32>, // pal0.rgb, unused
+  v6: vec4<f32>, // pal1.rgb, unused
+  v7: vec4<f32>, // pal2.rgb, unused
 };
 
 @group(0) @binding(0) var<uniform> P : Params;
@@ -349,12 +412,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let seed = u32(P.v2.y);
 
   var pos = vec2<f32>(0.0, 0.0);
-  var ang = 0.0;
+  var heading = 0.0;
+  var spin = 0.0;
   var volt = 0.0;
 
   if (!resetHeading) {
     let h = uhash(seed ^ (word * 0x27d4eb2du));
-    ang = (f32(h % 6283u) / 1000.0) - 3.1415;
+    heading = (f32(h % 6283u) / 1000.0) - 3.1415;
   }
 
   var local = uhash(seed ^ (word * 0x9e3779b9u));
@@ -379,13 +443,21 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     // voltage update: 1 -> +1, 0 -> -1
     volt = volt + select(-1.0, 1.0, bit > 0.5);
 
+    // turn amount: 0 => -A, 1 => +A
+    let turn = select(-angleStep, angleStep, bit > 0.5);
+
     if (twisted) {
-      ang = select(ang - angleStep, ang + angleStep, bit > 0.5);
+      // twistu.html behaviour:
+      // spin += turn; heading += spin
+      spin = spin + turn;
+      heading = heading + spin;
     } else {
-      ang = ang - angleStep;
+      // standard photon behaviour:
+      // heading += turn
+      heading = heading + turn;
     }
 
-    let dir = vec2<f32>(cos(ang), sin(ang));
+    let dir = vec2<f32>(cos(heading), sin(heading));
     pos = pos + dir * stepLen;
     pos = apply_boundary(pos, shapeMode, typeMode);
 
@@ -398,10 +470,12 @@ const renderWGSL = /* wgsl */`
 struct Params {
   v0: vec4<f32>, // angleRad, stepLen, stepsPerWord, words
   v1: vec4<f32>,
-  v2: vec4<f32>,
+  v2: vec4<f32>, // bitMode, seed, colorMode, unused
   v3: vec4<f32>, // panX, panY, zoom, aspect
-  v4: vec4<f32>, // time
-  v5: vec4<f32>, // alpha, colorMode, unused, unused
+  v4: vec4<f32>, // alpha, unused, unused, unused
+  v5: vec4<f32>, // pal0
+  v6: vec4<f32>, // pal1
+  v7: vec4<f32>, // pal2
 };
 
 @group(0) @binding(0) var<uniform> P : Params;
@@ -411,8 +485,6 @@ struct VSOut {
   @builtin(position) pos: vec4<f32>,
   @location(0) col: vec4<f32>,
 };
-
-fn clamp01(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 
 @vertex
 fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
@@ -444,29 +516,41 @@ fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
   let bit = p.z;
   let volt = p.w;
 
-  let alpha = P.v5.x;
-  let colorMode = u32(P.v5.y);
+  let alpha = P.v4.x;
+  let colorMode = u32(P.v2.z);
+
+  let pal0 = P.v5.xyz;
+  let pal1 = P.v6.xyz;
+  let pal2 = P.v7.xyz;
 
   var rgb = vec3<f32>(1.0, 1.0, 1.0);
 
   if (colorMode == 0u) {
-    // palette-ish (original)
-    let r = 0.65 + 0.35 * tWord;
-    let g = 0.35 + 0.25 * (1.0 - tWord);
-    let b = 0.75 + 0.25 * bit;
-    rgb = vec3<f32>(r, g, b);
+    // seed-derived palette stretched over word-index (not full hue sweep)
+    // tWord 0..1 blends pal0 -> pal1 -> pal2
+    let u = tWord;
+    let mid = smoothstep(0.0, 1.0, u);
+    let a0 = smoothstep(0.0, 0.5, mid);
+    let a1 = smoothstep(0.5, 1.0, mid);
+    let c01 = mix(pal0, pal1, a0);
+    rgb = mix(c01, pal2, a1);
+
+    // bit nudges brightness a bit
+    rgb = rgb * (0.85 + 0.25 * bit);
   } else if (colorMode == 1u) {
-    // bit BW: 0->black (still visible because alpha), 1->white
-    let v = select(0.05, 1.0, bit > 0.5);
+    // bit BW
+    let v = select(0.04, 1.0, bit > 0.5);
     rgb = vec3<f32>(v, v, v);
   } else {
-    // voltage: map [-steps, +steps] -> [-1, +1] -> grayscale
+    // voltage R-W-B (white at neutral)
     let norm = clamp(volt / max(1.0, f32(stepsPerWord)), -1.0, 1.0);
-    let v = 0.5 + 0.5 * norm;
-    rgb = vec3<f32>(v, v, v);
+    let red  = vec3<f32>(1.0, 0.15, 0.15);
+    let blue = vec3<f32>(0.15, 0.35, 1.0);
+    let white= vec3<f32>(1.0, 1.0, 1.0);
+    rgb = select(mix(white, blue, -norm), mix(white, red, norm), norm >= 0.0);
   }
 
-  // trail fade by progress (keeps center dense but still readable)
+  // trail fade by progress
   let a = alpha * (0.10 + 0.90 * (0.15 + 0.85 * tProg));
 
   var out: VSOut;
@@ -488,7 +572,7 @@ function assert(cond, msg) {
   if (!cond) throw new Error("ASSERT: " + msg);
 }
 assert(!computeWGSL.includes("mut"), "WGSL contains 'mut' — you are running an old shader string.");
-assert(UNIFORM_BYTES === 96, "UNIFORM_BYTES should be 96 (6 vec4)." );
+assert(UNIFORM_BYTES === 128, "UNIFORM_BYTES should be 128 (8 vec4)." );
 assert(maxPointsByStorage > 0, "GPU storage limit too small?" );
 
 // -----------------------------
@@ -579,7 +663,7 @@ canvas.addEventListener("pointermove", (e) => {
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const k = Math.exp(-e.deltaY * 0.001);
-  state.zoom = Math.max(0.08, Math.min(40, state.zoom * k));
+  state.zoom = Math.max(0.02, Math.min(2000, state.zoom * k));
 }, { passive:false });
 
 function downloadScreenshot() {
@@ -628,7 +712,10 @@ window.addEventListener("keydown", (e) => {
   else if (k === ".") state.stepLen = Math.min(2.0, state.stepLen * Math.pow(1.08, mul));
   else if (k === ",") state.stepLen = Math.max(0.0005, state.stepLen / Math.pow(1.08, mul));
 
-  else if (k === " ") state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
+  else if (k === " ") {
+    state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
+    reseedPaletteFromSeed();
+  }
 
   else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
 });
@@ -646,7 +733,7 @@ const uniformData = new Float32Array(UNIFORM_BYTES / 4);
 function shapeName(m){ return ["free","square","circle"][m] ?? "free"; }
 function typeName(m){ return ["free","bounce","refract→origin"][m] ?? "free"; }
 function bitName(m){ return ["random","fibo(mod2)","metatron-lite"][m] ?? "random"; }
-function colorName(m){ return ["palette","bit BW","voltage"][m] ?? "palette"; }
+function colorName(m){ return ["palette(seed)","bit BW","voltage R-W-B"][m] ?? "palette(seed)"; }
 
 function updateHUD() {
   const pts = totalPoints();
@@ -666,9 +753,9 @@ type: <b>${typeName(state.typeMode)}</b> (Y)<br>
 bits: <b>${bitName(state.bitMode)}</b> (B) &nbsp; | &nbsp;
 color: <b>${colorName(state.colorMode)}</b> (C)<br>
 angle: <b>${state.angleDeg.toFixed(1)}°</b> (+ / -) &nbsp; step: <b>${state.stepLen.toFixed(4)}</b> (, / .)<br>
-opacity: <b>${state.alpha.toFixed(2)}</b> (O / P)<br>
+opacity: <b>${state.alpha.toFixed(2)}</b> (O / P) &nbsp; zoom: <b>${state.zoom.toFixed(3)}</b> (wheel)<br>
 words: <b>${state.words}</b> ({ / }) &nbsp; steps/word: <b>${state.stepsPerWord}</b> ([ / ])<br>
-seed: <b>${state.seed}</b> (SPACE reroll)<br>
+seed: <b>${state.seed}</b> (SPACE reroll + palette)<br>
 GPU limits: points ≤ <b>${maxPointsByStorage.toLocaleString()}</b> (storage ${Math.round(GPU_LIMITS.maxStorageBytes/1024/1024)}MB), dispatch words ≤ <b>${GPU_LIMITS.maxDispatchX.toLocaleString()}</b><br>
 current: points <b>${pts.toLocaleString()}</b> (${pct}%), buffer <b>${Math.round(bytes/1024/1024)}MB</b>${warn}<br>
 view: pan (LMB drag), zoom (wheel), reset view (0), screenshot (RMB)
@@ -690,13 +777,9 @@ function ensureBuffers() {
 // -----------------------------
 // Render loop
 // -----------------------------
-let t0 = performance.now();
 const DEG2RAD = Math.PI / 180;
 
 function frame() {
-  const now = performance.now();
-  const time = (now - t0) * 0.001;
-
   resizeCanvasToDisplaySize();
 
   state.warning = "";
@@ -705,41 +788,53 @@ function frame() {
 
   const aspect = canvas.width / Math.max(1, canvas.height);
 
-  // v0: angleRad, stepLen, stepsPerWord, words
+  // vec4 v0
   uniformData[0] = state.angleDeg * DEG2RAD;
   uniformData[1] = state.stepLen;
   uniformData[2] = state.stepsPerWord;
   uniformData[3] = state.words;
 
-  // v1: twisted, resetHeading, shapeMode, typeMode
+  // v1
   uniformData[4] = state.twisted ? 1 : 0;
   uniformData[5] = state.resetHeading ? 1 : 0;
   uniformData[6] = state.shapeMode;
   uniformData[7] = state.typeMode;
 
-  // v2: bitMode, seed, colorMode, ...
+  // v2 (bitMode, seed, colorMode, _)
   uniformData[8]  = state.bitMode;
   uniformData[9]  = state.seed;
   uniformData[10] = state.colorMode;
   uniformData[11] = 0;
 
-  // v3: panX, panY, zoom, aspect
+  // v3 (panX, panY, zoom, aspect)
   uniformData[12] = state.panX;
   uniformData[13] = state.panY;
   uniformData[14] = state.zoom;
   uniformData[15] = aspect;
 
-  // v4: time
-  uniformData[16] = time;
+  // v4 (alpha)
+  uniformData[16] = state.alpha;
   uniformData[17] = 0;
   uniformData[18] = 0;
   uniformData[19] = 0;
 
-  // v5: alpha, colorMode
-  uniformData[20] = state.alpha;
-  uniformData[21] = state.colorMode;
-  uniformData[22] = 0;
+  // v5 pal0
+  uniformData[20] = state.pal0[0];
+  uniformData[21] = state.pal0[1];
+  uniformData[22] = state.pal0[2];
   uniformData[23] = 0;
+
+  // v6 pal1
+  uniformData[24] = state.pal1[0];
+  uniformData[25] = state.pal1[1];
+  uniformData[26] = state.pal1[2];
+  uniformData[27] = 0;
+
+  // v7 pal2
+  uniformData[28] = state.pal2[0];
+  uniformData[29] = state.pal2[1];
+  uniformData[30] = state.pal2[2];
+  uniformData[31] = 0;
 
   device.queue.writeBuffer(uniformBuf, 0, uniformData);
 
