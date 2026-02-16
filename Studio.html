@@ -54,6 +54,7 @@
 //   Y = type cycle  (free/bounce/refract)
 //   B = bit source (random/fibo/metatron-lite)
 //   C = color mode (palette | bit BW | voltage R-W-B)
+//   M = emitter toggle (center <-> mouse)
 //   A = accumulation ON/OFF (render-to-texture “film”)
 //   K = clear film now
 //   +/- = angle (DEGREES 0..360)
@@ -61,6 +62,8 @@
 //   [ ] = steps/word
 //   { } = words
 //   , . = step length
+//   G / H = size down / up (circle radius OR square halfWidth)
+//   V / N = height down / up (square only)
 //   SPACE = re-roll seed (also re-roll palette)
 //   0 = reset view
 //   Hold X = x10 for parameter steps
@@ -168,6 +171,15 @@ const DEFAULTS = {
 
   seed: 1337,
 
+  // emitter
+  emitterMouse: false,
+  emitX: 0,
+  emitY: 0,
+
+  // boundary limits
+  limitA: 1.0, // circle radius OR square halfWidth
+  limitB: 1.0, // square halfHeight
+
   panX: 0,
   panY: 0,
   zoom: 1.0,
@@ -226,6 +238,11 @@ function computeKey() {
     state.typeMode,
     state.bitMode,
     state.seed,
+    state.emitterMouse ? 1 : 0,
+    state.emitX,
+    state.emitY,
+    state.limitA,
+    state.limitB,
   ].join("|");
 }
 
@@ -354,9 +371,9 @@ function makeBuffer(size, usage) {
   return device.createBuffer({ size, usage });
 }
 
-// Uniform: 8 vec4<f32> = 128 bytes
-const UNIFORM_BYTES = 4 * 4 * 8;
-assert(UNIFORM_BYTES === 128, "UNIFORM_BYTES should be 128 (8 vec4)." );
+// Uniform: 9 vec4<f32> = 144 bytes (added emitter + limits)
+const UNIFORM_BYTES = 4 * 4 * 9;
+assert(UNIFORM_BYTES === 144, "UNIFORM_BYTES should be 144 (9 vec4)." );
 let uniformBuf = makeBuffer(UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
 
 let posBuf = null;
@@ -382,10 +399,11 @@ struct Params {
   v1: vec4<f32>, // twisted, resetHeading, shapeMode, typeMode
   v2: vec4<f32>, // bitMode, seed, colorMode, baseWord
   v3: vec4<f32>, // panX, panY, zoom, aspect (unused in compute)
-  v4: vec4<f32>, // alpha, unused, unused, unused
+  v4: vec4<f32>, // alpha, emitterX, emitterY, unused
   v5: vec4<f32>, // pal0.rgb, unused
   v6: vec4<f32>, // pal1.rgb, unused
   v7: vec4<f32>, // pal2.rgb, unused
+  v8: vec4<f32>, // limitA, limitB, unused, unused
 };
 
 @group(0) @binding(0) var<uniform> P : Params;
@@ -422,54 +440,54 @@ fn bit_metatron_lite(localIn: u32, globalIn: u32) -> MetaOut {
   return MetaOut(parity, local, global);
 }
 
-fn inside_square(p: vec2<f32>) -> bool {
-  return (p.x >= -1.0) && (p.x <= 1.0) && (p.y >= -1.0) && (p.y <= 1.0);
+fn inside_square(p: vec2<f32>, hw: f32, hh: f32) -> bool {
+  return (p.x >= -hw) && (p.x <= hw) && (p.y >= -hh) && (p.y <= hh);
 }
 
-fn inside_circle(p: vec2<f32>) -> bool {
-  return dot(p, p) <= 1.0;
+fn inside_circle(p: vec2<f32>, r: f32) -> bool {
+  return dot(p, p) <= (r * r);
 }
 
-fn inside_shape(p: vec2<f32>, shapeMode: u32) -> bool {
+fn inside_shape(p: vec2<f32>, shapeMode: u32, limitA: f32, limitB: f32) -> bool {
   if (shapeMode == 0u) { return true; }
-  if (shapeMode == 1u) { return inside_square(p); }
-  return inside_circle(p);
+  if (shapeMode == 1u) { return inside_square(p, limitA, limitB); }
+  return inside_circle(p, limitA);
 }
 
-fn bounce_square(pos: vec2<f32>) -> vec2<f32> {
+fn bounce_square(pos: vec2<f32>, hw: f32, hh: f32) -> vec2<f32> {
   var p = pos;
-  if (p.x > 1.0)  { p.x = 2.0 - p.x; }
-  if (p.x < -1.0) { p.x = -2.0 - p.x; }
-  if (p.y > 1.0)  { p.y = 2.0 - p.y; }
-  if (p.y < -1.0) { p.y = -2.0 - p.y; }
+  if (p.x > hw)  { p.x = 2.0 * hw - p.x; }
+  if (p.x < -hw) { p.x = -2.0 * hw - p.x; }
+  if (p.y > hh)  { p.y = 2.0 * hh - p.y; }
+  if (p.y < -hh) { p.y = -2.0 * hh - p.y; }
   return p;
 }
 
-fn bounce_circle(pos: vec2<f32>) -> vec2<f32> {
+fn bounce_circle(pos: vec2<f32>, r: f32) -> vec2<f32> {
   let r2 = dot(pos, pos);
-  if (r2 <= 1.0) { return pos; }
-  let r = sqrt(r2);
-  return pos / r;
+  if (r2 <= (r * r)) { return pos; }
+  let rr = sqrt(r2);
+  return pos / rr * r;
 }
 
-fn apply_boundary(pos: vec2<f32>, shapeMode: u32, typeMode: u32) -> vec2<f32> {
+fn apply_boundary(pos: vec2<f32>, shapeMode: u32, typeMode: u32, limitA: f32, limitB: f32) -> vec2<f32> {
   if (shapeMode == 0u || typeMode == 0u) {
     return pos;
   }
 
-  if (inside_shape(pos, shapeMode)) {
+  if (inside_shape(pos, shapeMode, limitA, limitB)) {
     return pos;
   }
 
   if (typeMode == 2u) {
-    return vec2<f32>(0.0, 0.0); // refract→origin
+    return vec2<f32>(P.v4.y, P.v4.z); // refract→emitter
   }
 
   if (shapeMode == 1u) {
-    return bounce_square(pos);
+    return bounce_square(pos, limitA, limitB);
   }
 
-  return bounce_circle(pos);
+  return bounce_circle(pos, limitA);
 }
 
 @compute @workgroup_size(1)
@@ -488,10 +506,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let shapeMode = u32(P.v1.z);
   let typeMode  = u32(P.v1.w);
 
+  let limitA = max(0.0001, P.v8.x);
+  let limitB = max(0.0001, P.v8.y);
+
   let bitMode = u32(P.v2.x);
   let seed = u32(P.v2.y);
 
-  var pos = vec2<f32>(0.0, 0.0);
+  var pos = vec2<f32>(P.v4.y, P.v4.z);
   var heading = 0.0;
   var spin = 0.0;
   var volt = 0.0;
@@ -535,7 +556,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let dir = vec2<f32>(cos(heading), sin(heading));
     pos = pos + dir * stepLen;
-    pos = apply_boundary(pos, shapeMode, typeMode);
+    pos = apply_boundary(pos, shapeMode, typeMode, limitA, limitB);
 
     positions[base + i] = vec4<f32>(pos, bit, volt);
   }
@@ -548,10 +569,11 @@ struct Params {
   v1: vec4<f32>,
   v2: vec4<f32>, // bitMode, seed, colorMode, unused
   v3: vec4<f32>, // panX, panY, zoom, aspect
-  v4: vec4<f32>, // alpha, unused, unused, unused
+  v4: vec4<f32>, // alpha, emitterX, emitterY, unused
   v5: vec4<f32>, // pal0
   v6: vec4<f32>, // pal1
   v7: vec4<f32>, // pal2
+  v8: vec4<f32>, // limitA, limitB, unused, unused
 };
 
 @group(0) @binding(0) var<uniform> P : Params;
@@ -763,6 +785,27 @@ canvas.addEventListener("pointerup", (e) => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
+  // mouse emitter (only when not panning)
+  if (state.emitterMouse && !state.dragging) {
+    const cw = Math.max(1, canvas.clientWidth);
+    const ch = Math.max(1, canvas.clientHeight);
+
+    // screen -> NDC
+    const nx = (e.clientX / cw) * 2 - 1;
+    const ny = 1 - (e.clientY / ch) * 2;
+
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    // invert vertex transform: ndc = ((p + pan) * zoom); x /= aspect
+    const px = (nx * aspect) / Math.max(0.000001, state.zoom) - state.panX;
+    const py = (ny) / Math.max(0.000001, state.zoom) - state.panY;
+
+    state.emitX = px;
+    state.emitY = py;
+    state.dirtyCompute = true;
+    state.dirtyRender = true;
+    state.accNeedsClear = true;
+  }
+
   if (!state.dragging) return;
   const dx = (e.clientX - state.lastX);
   const dy = (e.clientY - state.lastY);
@@ -817,6 +860,12 @@ window.addEventListener("keydown", (e) => {
   else if (k === "b" || k === "B") state.bitMode   = (state.bitMode   + 1) % 3;
   else if (k === "c" || k === "C") state.colorMode = (state.colorMode + 1) % 3;
 
+  // emitter
+  else if (k === "m" || k === "M") {
+    state.emitterMouse = !state.emitterMouse;
+    if (!state.emitterMouse) { state.emitX = 0; state.emitY = 0; }
+  }
+
   // accumulation
   else if (k === "a" || k === "A") { state.accumulate = !state.accumulate; state.accNeedsClear = true; }
   else if (k === "k" || k === "K") { state.accNeedsClear = true; }
@@ -838,6 +887,28 @@ window.addEventListener("keydown", (e) => {
   // step length (bigger range)
   else if (k === ".") state.stepLen = Math.min(20.0, state.stepLen * Math.pow(1.08, mul));
   else if (k === ",") state.stepLen = Math.max(0.00001, state.stepLen / Math.pow(1.08, mul));
+
+  // resizable limits
+  else if (k === "g" || k === "G") {
+    const step = 0.05 * mul;
+    state.limitA = Math.max(0.05, state.limitA - step);
+  }
+  else if (k === "h" || k === "H") {
+    const step = 0.05 * mul;
+    state.limitA = Math.min(20000, state.limitA + step);
+  }
+  else if (k === "v" || k === "V") {
+    if (state.shapeMode === 1) {
+      const step = 0.05 * mul;
+      state.limitB = Math.max(0.05, state.limitB - step);
+    }
+  }
+  else if (k === "n" || k === "N") {
+    if (state.shapeMode === 1) {
+      const step = 0.05 * mul;
+      state.limitB = Math.min(20000, state.limitB + step);
+    }
+  }
 
   else if (k === " ") {
     state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
@@ -890,6 +961,8 @@ shape: <b>${shapeName(state.shapeMode)}</b> (S) &nbsp; | &nbsp;
 type: <b>${typeName(state.typeMode)}</b> (Y)<br>
 bits: <b>${bitName(state.bitMode)}</b> (B) &nbsp; | &nbsp;
 color: <b>${colorName(state.colorMode)}</b> (C)<br>
+emitter: <b>${state.emitterMouse ? "mouse" : "center"}</b> (M) &nbsp; emit: <b>${state.emitX.toFixed(3)}, ${state.emitY.toFixed(3)}</b><br>
+limit: <b>${state.shapeMode === 2 ? `r=${state.limitA.toFixed(3)}` : `a=${state.limitA.toFixed(3)} b=${state.limitB.toFixed(3)}`}</b> (G/H, V/N)<br>
 angle: <b>${state.angleDeg.toFixed(1)}°</b> (+ / -) &nbsp; step: <b>${state.stepLen.toFixed(5)}</b> (, / .)<br>
 opacity: <b>${state.alpha.toFixed(2)}</b> (O / P) &nbsp; zoom: <b>${state.zoom.toFixed(3)}</b> (wheel)<br>
 words: <b>${state.words}</b> ({ / }) &nbsp; steps/word: <b>${state.stepsPerWord}</b> ([ / ])<br>
@@ -962,8 +1035,8 @@ function frame() {
 
   // v4
   uniformData[16] = state.alpha;
-  uniformData[17] = 0;
-  uniformData[18] = 0;
+  uniformData[17] = state.emitX;
+  uniformData[18] = state.emitY;
   uniformData[19] = 0;
 
   // v5
@@ -983,6 +1056,12 @@ function frame() {
   uniformData[29] = state.pal2[1];
   uniformData[30] = state.pal2[2];
   uniformData[31] = 0;
+
+  // v8
+  uniformData[32] = state.limitA;
+  uniformData[33] = state.limitB;
+  uniformData[34] = 0;
+  uniformData[35] = 0;
 
   device.queue.writeBuffer(uniformBuf, 0, uniformData);
 
