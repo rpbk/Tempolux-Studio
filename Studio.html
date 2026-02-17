@@ -247,6 +247,7 @@ function computeKey() {
     state.emitY,
     state.limitA,
     state.limitB,
+    state.lod,
   ].join("|");
 }
 
@@ -269,6 +270,16 @@ function renderKey() {
 }
 
 function totalPoints() { return state.words * state.stepsPerWord; }
+function lodStride() {
+  // 10 levels: 1,2,4,...512
+  const lvl = clampInt(state.lod, 1, 10);
+  return 1 << (lvl - 1);
+}
+function lodStepsPerWord() {
+  const stride = lodStride();
+  return Math.max(1, Math.ceil(state.stepsPerWord / stride));
+}
+function totalLodPoints() { return state.words * lodStepsPerWord(); }
 function totalSegments() { return state.words * Math.max(0, state.stepsPerWord - 1); }
 
 assert(totalPoints() === DEFAULTS.words * DEFAULTS.stepsPerWord, "totalPoints should match words*stepsPerWord");
@@ -310,6 +321,43 @@ function mulberry32(a) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function buildMetatronFull() {
+  const blocks = Math.max(1, Math.ceil(state.stepsPerWord / 32));
+  const u32Count = blocks * (1 + state.words);
+  const out = new Uint32Array(u32Count);
+
+  // Deterministic RNG per build
+  const rngG = mulberry32((state.seed ^ 0xA5A5A5A5) >>> 0);
+  const rngL = mulberry32((state.seed ^ 0x3C3C3C3C) >>> 0);
+
+  // global blocks at 0..blocks-1
+  for (let b = 0; b < blocks; b++) out[b] = (rngG() * 0x100000000) >>> 0;
+
+  // local0 blocks at blocks..2*blocks-1
+  const base0 = blocks;
+  for (let b = 0; b < blocks; b++) out[base0 + b] = (rngL() * 0x100000000) >>> 0;
+
+  // locals: local[w] = local[w-1] XOR global
+  for (let w = 1; w < state.words; w++) {
+    const prev = blocks + (w - 1) * blocks;
+    const cur  = blocks + w * blocks;
+    for (let b = 0; b < blocks; b++) out[cur + b] = out[prev + b] ^ out[b];
+  }
+
+  // Mask out bits beyond stepsPerWord in the last block for nicer determinism.
+  const rem = state.stepsPerWord & 31;
+  if (rem !== 0) {
+    const mask = (1 << rem) - 1;
+    for (let w = 0; w < state.words; w++) {
+      const last = blocks + w * blocks + (blocks - 1);
+      out[last] = out[last] & mask;
+    }
+    out[blocks - 1] = out[blocks - 1] & mask;
+  }
+
+  device.queue.writeBuffer(metaBuf, 0, out.buffer);
 }
 
 function hslToRgb(h, s, l) {
@@ -378,18 +426,37 @@ function makeBuffer(size, usage) {
 }
 
 // Uniform: 9 vec4<f32> = 144 bytes (added emitter + limits)
-const UNIFORM_BYTES = 4 * 4 * 9;
-assert(UNIFORM_BYTES === 144, "UNIFORM_BYTES should be 144 (9 vec4)." );
+const UNIFORM_BYTES = 4 * 4 * 10;
+assert(UNIFORM_BYTES === 160, "UNIFORM_BYTES should be 160 (10 vec4)." );
 let uniformBuf = makeBuffer(UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
 
 let posBuf = null;
 let posBufBytes = 0;
 
+let posLodBuf = null;
+let posLodBytes = 0;
+let metaBuf = null;
+let metaBufBytes = 0;
+
 function allocPositionBuffer() {
-  const bytes = totalPoints() * BYTES_PER_POINT;
-  posBuf = makeBuffer(bytes, GPUBufferUsage.STORAGE);
-  posBufBytes = bytes;
+  // Full-res positions
+  const fullBytes = totalPoints() * BYTES_PER_POINT;
+  posBuf = makeBuffer(fullBytes, GPUBufferUsage.STORAGE);
+  posBufBytes = fullBytes;
+
+  // LOD positions (averaged groups)
+  const lodBytes = totalLodPoints() * BYTES_PER_POINT;
+  posLodBuf = makeBuffer(lodBytes, GPUBufferUsage.STORAGE);
+  posLodBytes = lodBytes;
+
+  // Metatron-full packed words: [globalBlocks][localBlocks...]
+  const blocks = Math.max(1, Math.ceil(state.stepsPerWord / 32));
+  const u32Count = blocks * (1 + state.words);
+  const metaBytes = u32Count * 4;
+  metaBuf = makeBuffer(metaBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+  metaBufBytes = metaBytes;
 }
+
 allocPositionBuffer();
 
 // -----------------------------
@@ -414,6 +481,8 @@ struct Params {
 
 @group(0) @binding(0) var<uniform> P : Params;
 @group(0) @binding(1) var<storage, read_write> positions : array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read> metaWords : array<u32>;
+@group(0) @binding(3) var<storage, read_write> positionsLOD : array<vec4<f32>>;
 
 fn uhash(x: u32) -> u32 {
   var y = x;
@@ -425,6 +494,15 @@ fn uhash(x: u32) -> u32 {
   return y;
 }
 
+
+fn meta_get_bit(wordIndex: u32, bitIndex: u32) -> u32 {
+  let blocks: u32 = u32(P.v9.x);
+  let blockIndex: u32 = bitIndex >> 5u;
+  let bit: u32 = bitIndex & 31u;
+  let baseLocal: u32 = blocks + wordIndex * blocks;
+  let v: u32 = metaWords[baseLocal + blockIndex];
+  return (v >> bit) & 1u;
+}
 fn bit_random(word: u32, i: u32, seed: u32) -> f32 {
   let h = uhash(seed ^ (word * 0x9e3779b9u) ^ (i * 0x85ebca6bu));
   return f32(h & 1u);
@@ -540,6 +618,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       bit = bit_random(word, i, seed);
     } else if (bitMode == 1u) {
       bit = bit_fibo(i);
+    } else if (bitMode == 3u) {
+      bit = f32(meta_get_bit(word, i));
     } else {
       let r = bit_metatron_lite(local, global);
       bit = f32(r.bit);
@@ -566,6 +646,42 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     positions[base + i] = vec4<f32>(pos, bit, volt);
   }
+}
+
+@compute @workgroup_size(64)
+fn lod_downsample(@builtin(global_invocation_id) gid : vec3<u32>) {
+  let words: u32 = u32(P.v0.y);
+  let stepsFull: u32 = u32(P.v0.z);
+  let stride: u32 = max(1u, u32(P.v9.y));
+  let stepsLod: u32 = max(1u, u32(P.v9.z));
+  let idx: u32 = gid.x;
+  let total: u32 = words * stepsLod;
+  if (idx >= total) { return; }
+
+  let w: u32 = idx / stepsLod;
+  let j: u32 = idx - w * stepsLod;
+
+  let start: u32 = j * stride;
+  if (start >= stepsFull) {
+    positionsLOD[idx] = positions[w*stepsFull + (stepsFull-1u)];
+    return;
+  }
+  let endExclusive: u32 = min(stepsFull, start + stride);
+
+  var sumPos = vec2<f32>(0.0, 0.0);
+  var sumBit = 0.0;
+  var sumVolt = 0.0;
+  var n: f32 = 0.0;
+  let base: u32 = w * stepsFull;
+  for (var k: u32 = start; k < endExclusive; k = k + 1u) {
+    let p = positions[base + k];
+    sumPos = sumPos + p.xy;
+    sumBit = sumBit + p.z;
+    sumVolt = sumVolt + p.w;
+    n = n + 1.0;
+  }
+  let inv = 1.0 / max(1.0, n);
+  positionsLOD[idx] = vec4<f32>(sumPos * inv, sumBit * inv, sumVolt * inv);
 }
 `;
 
@@ -692,67 +808,46 @@ fn color_for(word: u32, p: vec4<f32>) -> vec4<f32> {
 
 @vertex
 fn vs_lines(@builtin(vertex_index) vid: u32) -> VSOut {
-  let stepsPerWord = u32(P.v0.z);
-  let words = u32(P.v0.w);
-  let segPerWord = max(0u, stepsPerWord - 1u);
-  let segCount = words * segPerWord;
+  let stepsPerWord: u32 = u32(P.v0.z);
+  let words: u32 = u32(P.v0.y);
+  let segsPerWord: u32 = max(0u, stepsPerWord - 1u);
 
-  // lod: 1..10 (stored in v8.w)
-  let lod = clamp(u32(P.v8.w), 1u, 10u);
-  let stride = max(1u, lod);
+  let segIndex: u32 = vid >> 1u;
+  let endp: u32 = vid & 1u;
 
-  let drawnSeg = vid / 2u;
-  let end = vid % 2u;
+  let word: u32 = segIndex / segsPerWord;
+  let s: u32 = segIndex - word * segsPerWord;
 
-  var safeSeg = 0u;
-  if (lod >= 10u) {
-    // extreme: 1 segment per word (last segment)
-    let word = min(drawnSeg, max(0u, words - 1u));
-    safeSeg = word * segPerWord + max(0u, segPerWord - 1u);
-  } else {
-    let seg = drawnSeg * stride;
-    safeSeg = min(seg, max(0u, segCount - 1u));
-  }
-
-  let word = safeSeg / segPerWord;
-  let i = safeSeg % segPerWord;
-  let idx = word * stepsPerWord + i + end;
-  let p = positions[idx];
+  let a = positions[word*stepsPerWord + s];
+  let b = positions[word*stepsPerWord + s + 1u];
+  let p = select(a, b, endp == 1u);
 
   var out: VSOut;
-  out.pos = pos_to_clip(p);
-  out.col = color_for(word, p);
+  out.pos = toClip(p.xy);
+  out.bit = p.z;
+  out.volt = p.w;
   return out;
 }
-
 @vertex
 fn vs_points(@builtin(vertex_index) vid: u32) -> VSOut {
-  let stepsPerWord = u32(P.v0.z);
-  let words = u32(P.v0.w);
-  let total = words * stepsPerWord;
-
-  let lod = clamp(u32(P.v8.w), 1u, 10u);
-  let stride = max(1u, lod);
-
-  var idx = 0u;
-  if (lod >= 10u) {
-    // extreme: 1 point per word (last point)
-    let word = min(vid, max(0u, words - 1u));
-    idx = word * stepsPerWord + max(0u, stepsPerWord - 1u);
-  } else {
-    idx = min(vid * stride, max(0u, total - 1u));
-  }
-
-  let word = idx / stepsPerWord;
-  let p = positions[idx];
+  let stepsPerWord: u32 = u32(P.v0.z);
+  let words: u32 = u32(P.v0.y);
+  let total: u32 = words * stepsPerWord;
 
   var out: VSOut;
-  out.pos = pos_to_clip(p);
-  out.col = color_for(word, p);
+  if (vid >= total) {
+    out.pos = vec4<f32>(2.0,2.0,0.0,1.0);
+    out.bit = 0.0;
+    out.volt = 0.0;
+    return out;
+  }
+  let p = positions[vid];
+  out.pos = toClip(p.xy);
+  out.bit = p.z;
+  out.volt = p.w;
   return out;
 }
 
-@fragment
 fn fs(in: VSOut) -> @location(0) vec4<f32> {
   return in.col;
 }
@@ -817,6 +912,11 @@ const computePipeline = device.createComputePipeline({
   compute: { module: computeModule, entryPoint: "main" }
 });
 
+const lodPipeline = device.createComputePipeline({
+  layout: "auto",
+  compute: { module: computeModule, entryPoint: "lod_downsample" }
+});
+
 const renderPipelineLines = device.createRenderPipeline({
   layout: "auto",
   vertex: { module: renderModule, entryPoint: "vs_lines" },
@@ -858,19 +958,32 @@ const presentPipeline = device.createRenderPipeline({
   primitive: { topology: "triangle-list" }
 });
 
-function makeBindGroupFor(layout) {
+function makeComputeBindGroup(layout) {
   return device.createBindGroup({
     layout,
     entries: [
       { binding: 0, resource: { buffer: uniformBuf } },
-      { binding: 1, resource: { buffer: posBuf } },
+      { binding: 1, resource: { buffer: posBuf } },      // full-res positions
+      { binding: 2, resource: { buffer: metaBuf } },     // metatron-full words
+      { binding: 3, resource: { buffer: posLodBuf } },   // LOD positions output
     ]
   });
 }
 
-let computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
-let renderBindGroupLines  = makeBindGroupFor(renderPipelineLines.getBindGroupLayout(0));
-let renderBindGroupPoints = makeBindGroupFor(renderPipelinePoints.getBindGroupLayout(0));
+function makeRenderBindGroup(layout) {
+  return device.createBindGroup({
+    layout,
+    entries: [
+      { binding: 0, resource: { buffer: uniformBuf } },
+      { binding: 1, resource: { buffer: posLodBuf } },   // render reads LOD buffer
+    ]
+  });
+}
+
+
+let computeBindGroup = makeComputeBindGroup(computePipeline.getBindGroupLayout(0));
+let renderBindGroupLines  = makeRenderBindGroup(renderPipelineLines.getBindGroupLayout(0));
+let renderBindGroupPoints = makeRenderBindGroup(renderPipelinePoints.getBindGroupLayout(0));
 
 function makePresentBindGroup() {
   return device.createBindGroup({
@@ -1113,9 +1226,9 @@ function ensureBuffers() {
   const needBytes = totalPoints() * BYTES_PER_POINT;
   if (!posBuf || posBufBytes < needBytes) {
     allocPositionBuffer();
-    computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
-    renderBindGroupLines  = makeBindGroupFor(renderPipelineLines.getBindGroupLayout(0));
-    renderBindGroupPoints = makeBindGroupFor(renderPipelinePoints.getBindGroupLayout(0));
+    computeBindGroup = makeComputeBindGroup(computePipeline.getBindGroupLayout(0));
+    renderBindGroupLines  = makeRenderBindGroup(renderPipelineLines.getBindGroupLayout(0));
+    renderBindGroupPoints = makeRenderBindGroup(renderPipelinePoints.getBindGroupLayout(0));
     state.dirtyCompute = true;
     state.dirtyRender = true;
     state.accNeedsClear = true;
@@ -1194,12 +1307,20 @@ function frame() {
   uniformData[34] = state.drawMode;
   uniformData[35] = state.lod;
 
+  // v9: metaWordBlocks, lodStride, lodStepsPerWord
+  const metaBlocks = Math.max(1, Math.ceil(state.stepsPerWord / 32));
+  uniformData[36] = metaBlocks;
+  uniformData[37] = lodStride();
+  uniformData[38] = lodStepsPerWord();
+  uniformData[39] = 0.0;
+
   device.queue.writeBuffer(uniformBuf, 0, uniformData);
 
   const encoder = device.createCommandEncoder();
 
   // compute (DIRTY only) — chunked dispatch
   if (state.dirtyCompute) {
+    if (state.bitMode === 3) buildMetatronFull();
     const maxX = Math.max(1, GPU_LIMITS.maxDispatchX);
     let remaining = state.words;
     baseWord = 0;
@@ -1220,6 +1341,16 @@ function frame() {
       remaining -= chunk;
     }
 
+    
+    // LOD downsample (average stride groups) into posLodBuf
+    {
+      const passL = encoder.beginComputePass();
+      passL.setPipeline(lodPipeline);
+      passL.setBindGroup(0, computeBindGroup);
+      passL.dispatchWorkgroups(Math.ceil(totalLodPoints() / 64));
+      passL.end();
+    }
+
     state.dirtyCompute = false;
     state.dirtyRender = true;
     state.accNeedsClear = true;
@@ -1238,38 +1369,23 @@ function frame() {
       }]
     });
 
-    // draw count depends on mode + LOD
-    const lod = Math.max(1, Math.min(10, state.lod | 0));
-
-    if (state.drawMode === 0) {
-      // lines
-      rpassAcc.setPipeline(renderPipelineLines);
-      rpassAcc.setBindGroup(0, renderBindGroupLines);
-
-      const segPerWord = Math.max(0, state.stepsPerWord - 1);
-      const segCount = state.words * segPerWord;
-      let drawnSeg = 0;
-      if (lod >= 10) {
-        drawnSeg = state.words; // 1 per word
+    // draw count depends on mode (LOD positions already computed)
+      const stepsL = lodStepsPerWord();
+      if (state.drawMode === 0) {
+        const segsPerWord = Math.max(0, stepsL - 1);
+        const segCount = state.words * segsPerWord;
+        const vtx = segCount * 2;
+        rpassAcc.setPipeline(renderPipelineLines);
+        rpassAcc.setBindGroup(0, lineBindGroup);
+        rpassAcc.draw(vtx, 1, 0, 0);
       } else {
-        drawnSeg = Math.ceil(segCount / lod);
+        const pts = state.words * stepsL;
+        rpassAcc.setPipeline(renderPipelinePoints);
+        rpassAcc.setBindGroup(0, pointBindGroup);
+        rpassAcc.draw(pts, 1, 0, 0);
       }
-      rpassAcc.draw(Math.max(0, drawnSeg * 2));
-    } else {
-      // points
-      rpassAcc.setPipeline(renderPipelinePoints);
-      rpassAcc.setBindGroup(0, renderBindGroupPoints);
 
-      const ptCount = totalPoints();
-      let drawnPts = 0;
-      if (lod >= 10) {
-        drawnPts = state.words; // 1 per word (last)
-      } else {
-        drawnPts = Math.ceil(ptCount / lod);
-      }
-      rpassAcc.draw(Math.max(0, drawnPts));
-    }
-    rpassAcc.end();
+      rpassAcc.end();
 
     state.dirtyRender = false;
     state.accNeedsClear = false;
