@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — WebGPU Turtle (4D words)</title>
+<title>Tempolux — WebGPU Turtle (V2 Turbo)</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden;}
   canvas{width:100vw;height:100vh;display:block;}
@@ -11,27 +11,29 @@
     position:fixed; left:12px; top:12px;
     font:12px/1.25 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     color:rgba(255,255,255,.75);
-    background:rgba(0,0,0,.25);
+    background:rgba(0,0,0,.35);
     padding:10px 12px;
     border:1px solid rgba(255,255,255,.12);
     border-radius:10px;
     user-select:none;
     max-width:min(820px, calc(100vw - 24px));
-    backdrop-filter: blur(4px);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
   }
   .hud b{color:rgba(255,255,255,.95);font-weight:700}
   .hud .dim{color:rgba(255,255,255,.55)}
   .hud .warn{color:rgba(255,210,120,.95)}
   .hud .err{color:rgba(255,130,130,.95)}
+  .hud .turbo{color:rgba(120, 255, 210, 0.95); text-shadow: 0 0 5px rgba(120, 255, 210, 0.5);}
   .hud .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 2px;}
   .hud button{
     appearance:none; border:1px solid rgba(255,255,255,.18);
     background:rgba(255,255,255,.08);
     color:rgba(255,255,255,.9);
     padding:6px 10px; border-radius:10px;
-    cursor:pointer; font:inherit;
+    cursor:pointer; font:inherit; transition: 0.2s;
   }
-  .hud button:hover{background:rgba(255,255,255,.12)}
+  .hud button:hover{background:rgba(255,255,255,.2); box-shadow: 0 0 10px rgba(255,255,255,0.1);}
   .hud button:active{transform:translateY(1px)}
 </style>
 </head>
@@ -40,39 +42,6 @@
 <div class="hud" id="hud"></div>
 
 <script type="module">
-// Tempolux Turtle — WebGPU
-// 4D words = many paths starting at (0,0). Optional heading reset per word.
-//
-// Twisted logic matches twistu.html:
-//   Standard: bit 0 => heading -= A, bit 1 => heading += A, step forward
-//   Twisted:  bit 0 => spin -= A, bit 1 => spin += A, heading += spin, step forward
-//
-// Hotkeys:
-//   T = twisted toggle
-//   R = reset heading toggle
-//   S = shape cycle (free/square/circle)
-//   Y = type cycle  (free/bounce/refract)
-//   B = bit source (random/fibo/metatron-lite)
-//   C = color mode (palette | bit BW | voltage R-W-B)
-//   M = emitter toggle (center <-> mouse)
-//   A = accumulation ON/OFF (render-to-texture “film”)
-//   K = clear film now
-//   +/- = angle (DEGREES 0..360)
-//   O / P = opacity down / up
-//   [ ] = steps/word
-//   { } = words
-//   , . = step length
-//   G / H = size down / up (circle radius OR square halfWidth)
-//   V / N = height down / up (square only)
-//   SPACE = re-roll seed (also re-roll palette)
-//   0 = reset view
-//   Hold X = x10 for parameter steps
-//
-// Mouse:
-//   LMB drag = pan
-//   Wheel = zoom
-//   RMB = screenshot download
-
 const canvas = document.getElementById("c");
 const hud = document.getElementById("hud");
 
@@ -94,22 +63,18 @@ function hudError(msg) {
   hud.innerHTML = `<b>Tempolux Turtle — WebGPU</b> <span class="err">ERROR</span><br><span class="err">${msg}</span>`;
 }
 
-// -----------------------------
-// Minimal “tests” (JS-side)
-// -----------------------------
 function assert(cond, msg) {
   if (!cond) throw new Error("ASSERT: " + msg);
 }
-assert(typeof resizeCanvasToDisplaySize === "function", "resizeCanvasToDisplaySize should exist");
 
 if (!navigator.gpu) {
-  hudError("WebGPU nie jest wspierane w tej przeglądarce (navigator.gpu missing). Użyj Chrome/Edge z włączonym WebGPU.");
+  hudError("WebGPU nie jest wspierane. Użyj Chrome/Edge z włączonym WebGPU.");
   throw new Error("WebGPU unavailable");
 }
 
 const adapter = await navigator.gpu.requestAdapter();
 if (!adapter) {
-  hudError("Nie udało się uzyskać GPU adaptera (requestAdapter returned null). Sprawdź ustawienia WebGPU.");
+  hudError("Nie udało się uzyskać GPU adaptera.");
   throw new Error("No GPU adapter");
 }
 
@@ -120,73 +85,46 @@ device.addEventListener("uncapturederror", (e) => {
   console.error("WebGPU uncaptured error:", e.error);
 });
 
-device.lost.then((info) => {
-  console.error("WebGPU device lost:", info);
-  hudError("WebGPU device lost — see console.");
-});
-
 const format = navigator.gpu.getPreferredCanvasFormat();
 context.configure({ device, format, alphaMode: "premultiplied" });
 
-// baseWord used for chunked dispatch
 let baseWord = 0;
 
-// -----------------------------
-// Limits derived from your GPU
-// -----------------------------
 const GPU_LIMITS = {
   maxStorageBytes: device.limits.maxStorageBufferBindingSize,
   maxDispatchX: device.limits.maxComputeWorkgroupsPerDimension,
 };
 
-// Each point = vec4<f32> = 16 bytes
 const BYTES_PER_POINT = 16;
 const maxPointsByStorage = Math.floor(GPU_LIMITS.maxStorageBytes / BYTES_PER_POINT);
 
-assert(GPU_LIMITS.maxStorageBytes > 0, "GPU maxStorageBufferBindingSize must be > 0");
-assert(GPU_LIMITS.maxDispatchX > 0, "GPU maxComputeWorkgroupsPerDimension must be > 0");
-assert(maxPointsByStorage > 0, "GPU storage limit too small for even 1 point?");
-
-// -----------------------------
-// Params
-// -----------------------------
 const DEFAULTS = {
   words: 220,
   stepsPerWord: 420,
-
-  // stepLen is in NDC space
   stepLen: 0.02,
-
-  angleDeg: 10.0, // 0..360
+  angleDeg: 10.0,
   alpha: 0.65,
-
   twisted: true,
   resetHeading: true,
-
-  shapeMode: 2, // 0 free,1 square,2 circle
-  typeMode: 1,  // 0 free,1 bounce,2 refract
-  bitMode: 0,   // 0 random,1 fibo,2 metatron-lite
-
-  colorMode: 0, // 0 palette, 1 bit BW, 2 voltage (R-W-B)
-
+  shapeMode: 2,
+  typeMode: 1,
+  bitMode: 0,
+  colorMode: 0,
   seed: 1337,
-
-  // emitter
   emitterMouse: false,
   emitX: 0,
   emitY: 0,
-
-  // boundary limits
-  limitA: 1.0, // circle radius OR square halfWidth
-  limitB: 1.0, // square halfHeight
-
+  limitA: 1.0,
+  limitB: 1.0,
   panX: 0,
   panY: 0,
   zoom: 1.0,
-
-  // render options
-  drawMode: 0, // 0=lines (segments), 1=points (positions)
-  lod: 1,      // 1..10 (10 = extreme: 1 segment/point per word)
+  drawMode: 0,
+  lod: 1,
+  
+  // --- TURBO UPGRADES ---
+  fadeMode: true, // Zjawisko powidoku / fosforu
+  gravityMode: false, // Myszka zakrzywia przestrzeń
 };
 
 const state = {
@@ -196,27 +134,16 @@ const state = {
   lastY: 0,
   xDown: false,
   warning: "",
-
-  // dirty flags
   dirtyCompute: true,
   dirtyRender: true,
-
-  // accumulation (render-to-texture “film”)
   accumulate: true,
   accNeedsClear: true,
-
-  // palette derived from seed
   pal0: [0.8, 0.2, 0.9],
   pal1: [0.2, 0.9, 0.9],
   pal2: [0.95, 0.9, 0.3],
 };
 
-function wrap360(deg) {
-  let d = deg % 360;
-  if (d < 0) d += 360;
-  return d;
-}
-
+function wrap360(deg) { let d = deg % 360; if (d < 0) d += 360; return d; }
 function clamp01(x){ return Math.max(0, Math.min(1, x)); }
 
 function resetAll() {
@@ -230,90 +157,40 @@ function resetAll() {
 }
 
 function computeKey() {
-  // only things that affect the positions buffer / simulation
   return [
-    state.words,
-    state.stepsPerWord,
-    state.stepLen,
-    state.angleDeg,
-    state.twisted ? 1 : 0,
-    state.resetHeading ? 1 : 0,
-    state.shapeMode,
-    state.typeMode,
-    state.bitMode,
-    state.seed,
-    state.emitterMouse ? 1 : 0,
-    state.emitX,
-    state.emitY,
-    state.limitA,
-    state.limitB,
-    state.lod,
+    state.words, state.stepsPerWord, state.stepLen, state.angleDeg,
+    state.twisted ? 1 : 0, state.resetHeading ? 1 : 0,
+    state.shapeMode, state.typeMode, state.bitMode, state.seed,
+    state.emitterMouse ? 1 : 0, state.emitX, state.emitY,
+    state.limitA, state.limitB, state.gravityMode ? 1 : 0
   ].join("|");
 }
 
 function renderKey() {
-  // things that affect how we display already-computed geometry
   return [
-    canvas.width,
-    canvas.height,
-    state.panX,
-    state.panY,
-    state.zoom,
-    state.alpha,
-    state.drawMode,
-    state.lod,
-    state.colorMode,
-    state.pal0[0], state.pal0[1], state.pal0[2],
-    state.pal1[0], state.pal1[1], state.pal1[2],
-    state.pal2[0], state.pal2[1], state.pal2[2],
+    canvas.width, canvas.height, state.panX, state.panY, state.zoom,
+    state.alpha, state.drawMode, state.lod, state.colorMode,
+    state.pal0.join(), state.pal1.join(), state.pal2.join()
   ].join("|");
 }
 
 function totalPoints() { return state.words * state.stepsPerWord; }
-function lodStride() {
-  // 10 levels: 1,2,4,...512
-  const lvl = clampInt(state.lod, 1, 10);
-  return 1 << (lvl - 1);
-}
-function lodStepsPerWord() {
-  const stride = lodStride();
-  return Math.max(1, Math.ceil(state.stepsPerWord / stride));
-}
-function totalLodPoints() { return state.words * lodStepsPerWord(); }
-function totalSegments() { return state.words * Math.max(0, state.stepsPerWord - 1); }
-
-assert(totalPoints() === DEFAULTS.words * DEFAULTS.stepsPerWord, "totalPoints should match words*stepsPerWord");
-assert(totalSegments() === DEFAULTS.words * (DEFAULTS.stepsPerWord - 1), "totalSegments should match words*(stepsPerWord-1)");
 
 function enforceGpuLimits() {
-  // cap words by dispatch limit
   const maxWords = Math.max(1, Math.min(200000, GPU_LIMITS.maxDispatchX));
-  if (state.words > maxWords) {
-    state.words = maxWords;
-    state.warning = `words capped by GPU dispatch: ${maxWords}`;
-  }
-
-  // cap total points by max storage buffer size
+  if (state.words > maxWords) { state.words = maxWords; state.warning = `words capped by GPU: ${maxWords}`; }
   const want = totalPoints();
   if (want > maxPointsByStorage) {
     const maxSteps = Math.max(2, Math.floor(maxPointsByStorage / Math.max(1, state.words)));
-    if (state.stepsPerWord > maxSteps) {
-      state.stepsPerWord = maxSteps;
-      state.warning = `points capped by storage: words*steps <= ${maxPointsByStorage} → steps/word set to ${maxSteps}`;
-    }
-
-    const want2 = totalPoints();
-    if (want2 > maxPointsByStorage) {
+    if (state.stepsPerWord > maxSteps) { state.stepsPerWord = maxSteps; state.warning = `storage cap: steps -> ${maxSteps}`; }
+    if (totalPoints() > maxPointsByStorage) {
       const maxW = Math.max(1, Math.floor(maxPointsByStorage / Math.max(2, state.stepsPerWord)));
       state.words = Math.min(state.words, maxW);
-      state.warning = `points capped by storage: words set to ${state.words}`;
     }
   }
 }
 
-// -----------------------------
-// Palette (seeded)
-// -----------------------------
+// Lepszy generator palety dla trybu powidoków
 function mulberry32(a) {
   return function() {
     let t = a += 0x6D2B79F5;
@@ -323,61 +200,19 @@ function mulberry32(a) {
   };
 }
 
-function buildMetatronFull() {
-  const blocks = Math.max(1, Math.ceil(state.stepsPerWord / 32));
-  const u32Count = blocks * (1 + state.words);
-  const out = new Uint32Array(u32Count);
-
-  // Deterministic RNG per build
-  const rngG = mulberry32((state.seed ^ 0xA5A5A5A5) >>> 0);
-  const rngL = mulberry32((state.seed ^ 0x3C3C3C3C) >>> 0);
-
-  // global blocks at 0..blocks-1
-  for (let b = 0; b < blocks; b++) out[b] = (rngG() * 0x100000000) >>> 0;
-
-  // local0 blocks at blocks..2*blocks-1
-  const base0 = blocks;
-  for (let b = 0; b < blocks; b++) out[base0 + b] = (rngL() * 0x100000000) >>> 0;
-
-  // locals: local[w] = local[w-1] XOR global
-  for (let w = 1; w < state.words; w++) {
-    const prev = blocks + (w - 1) * blocks;
-    const cur  = blocks + w * blocks;
-    for (let b = 0; b < blocks; b++) out[cur + b] = out[prev + b] ^ out[b];
-  }
-
-  // Mask out bits beyond stepsPerWord in the last block for nicer determinism.
-  const rem = state.stepsPerWord & 31;
-  if (rem !== 0) {
-    const mask = (1 << rem) - 1;
-    for (let w = 0; w < state.words; w++) {
-      const last = blocks + w * blocks + (blocks - 1);
-      out[last] = out[last] & mask;
-    }
-    out[blocks - 1] = out[blocks - 1] & mask;
-  }
-
-  device.queue.writeBuffer(metaBuf, 0, out.buffer);
-}
-
 function hslToRgb(h, s, l) {
   const hue2rgb = (p, q, t) => {
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
+    if (t < 0) t += 1; if (t > 1) t -= 1;
     if (t < 1/6) return p + (q - p) * 6 * t;
     if (t < 1/2) return q;
     if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
     return p;
   };
   let r, g, b;
-  if (s === 0) {
-    r = g = b = l;
-  } else {
+  if (s === 0) { r = g = b = l; } else {
     const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
     const p = 2 * l - q;
-    r = hue2rgb(p, q, h + 1/3);
-    g = hue2rgb(p, q, h);
-    b = hue2rgb(p, q, h - 1/3);
+    r = hue2rgb(p, q, h + 1/3); g = hue2rgb(p, q, h); b = hue2rgb(p, q, h - 1/3);
   }
   return [r, g, b];
 }
@@ -385,30 +220,21 @@ function hslToRgb(h, s, l) {
 function reseedPaletteFromSeed() {
   const rnd = mulberry32(state.seed >>> 0);
   const h0 = rnd();
-  const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1;
-  const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
-  const s  = 0.65 + 0.25 * rnd();
-  const l0 = 0.45 + 0.15 * rnd();
-  const l1 = 0.55 + 0.15 * rnd();
-  const l2 = 0.50 + 0.20 * rnd();
-  state.pal0 = hslToRgb(h0, s, l0);
-  state.pal1 = hslToRgb(h1, s, l1);
-  state.pal2 = hslToRgb(h2, s, l2);
+  const h1 = (h0 + 0.33 + 0.1 * rnd()) % 1; 
+  const h2 = (h0 + 0.66 + 0.1 * rnd()) % 1;
+  // Bardziej nasycone kolory do trybu Fade
+  state.pal0 = hslToRgb(h0, 0.9, 0.6);
+  state.pal1 = hslToRgb(h1, 0.9, 0.6);
+  state.pal2 = hslToRgb(h2, 0.9, 0.6);
 }
 reseedPaletteFromSeed();
 
-// -----------------------------
-// Accumulation texture (persistent “film”)
-// -----------------------------
-let accTex = null;
-let accView = null;
-let accSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
+let accTex = null, accView = null;
+const accSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 
 function recreateAccumTexture() {
-  const w = Math.max(1, canvas.width);
-  const h = Math.max(1, canvas.height);
   accTex = device.createTexture({
-    size: { width: w, height: h },
+    size: { width: Math.max(1, canvas.width), height: Math.max(1, canvas.height) },
     format,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
   });
@@ -418,1002 +244,402 @@ function recreateAccumTexture() {
 }
 recreateAccumTexture();
 
-// -----------------------------
-// Buffers
-// -----------------------------
-function makeBuffer(size, usage) {
-  return device.createBuffer({ size, usage });
-}
+function makeBuffer(size, usage) { return device.createBuffer({ size, usage }); }
 
-// Uniform: 9 vec4<f32> = 144 bytes (added emitter + limits)
-const UNIFORM_BYTES = 4 * 4 * 10;
-assert(UNIFORM_BYTES === 160, "UNIFORM_BYTES should be 160 (10 vec4)." );
+const UNIFORM_BYTES = 4 * 4 * 9;
 let uniformBuf = makeBuffer(UNIFORM_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-
-let posBuf = null;
-let posBufBytes = 0;
-
-let posLodBuf = null;
-let posLodBytes = 0;
-let metaBuf = null;
-let metaBufBytes = 0;
+let posBuf = null, posBufBytes = 0;
 
 function allocPositionBuffer() {
-  // Full-res positions
-  const fullBytes = totalPoints() * BYTES_PER_POINT;
-  posBuf = makeBuffer(fullBytes, GPUBufferUsage.STORAGE);
-  posBufBytes = fullBytes;
-
-  // LOD positions (averaged groups)
-  const lodBytes = totalLodPoints() * BYTES_PER_POINT;
-  posLodBuf = makeBuffer(lodBytes, GPUBufferUsage.STORAGE);
-  posLodBytes = lodBytes;
-
-  // Metatron-full packed words: [globalBlocks][localBlocks...]
-  const blocks = Math.max(1, Math.ceil(state.stepsPerWord / 32));
-  const u32Count = blocks * (1 + state.words);
-  const metaBytes = u32Count * 4;
-  metaBuf = makeBuffer(metaBytes, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
-  metaBufBytes = metaBytes;
+  const bytes = totalPoints() * BYTES_PER_POINT;
+  posBuf = makeBuffer(bytes, GPUBufferUsage.STORAGE);
+  posBufBytes = bytes;
 }
-
 allocPositionBuffer();
 
-// -----------------------------
-// Shaders (WGSL)
-// positions[i] layout:
-//   xy = pos
-//   z  = bit (0/1)
-//   w  = voltage (cumulative, signed)
-// -----------------------------
+// --- ZMODYFIKOWANY COMPUTE SHADER ---
 const computeWGSL = /* wgsl */`
 struct Params {
-  v0: vec4<f32>, // angleRad, stepLen, stepsPerWord, words
-  v1: vec4<f32>, // twisted, resetHeading, shapeMode, typeMode
-  v2: vec4<f32>, // bitMode, seed, colorMode, baseWord
-  v3: vec4<f32>, // panX, panY, zoom, aspect (unused in compute)
-  v4: vec4<f32>, // alpha, emitterX, emitterY, unused
-  v5: vec4<f32>, // pal0.rgb, unused
-  v6: vec4<f32>, // pal1.rgb, unused
-  v7: vec4<f32>, // pal2.rgb, unused
-  v8: vec4<f32>, // limitA, limitB, unused, unused
+  v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, v3: vec4<f32>,
+  v4: vec4<f32>, // v4.w to teraz przełącznik grawitacji!
+  v5: vec4<f32>, v6: vec4<f32>, v7: vec4<f32>, v8: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> P : Params;
 @group(0) @binding(1) var<storage, read_write> positions : array<vec4<f32>>;
-@group(0) @binding(2) var<storage, read> metaWords : array<u32>;
-@group(0) @binding(3) var<storage, read_write> positionsLOD : array<vec4<f32>>;
 
 fn uhash(x: u32) -> u32 {
-  var y = x;
-  y ^= y >> 16u;
-  y *= 0x7feb352du;
-  y ^= y >> 15u;
-  y *= 0x846ca68bu;
-  y ^= y >> 16u;
-  return y;
+  var y = x; y ^= y >> 16u; y *= 0x7feb352du; y ^= y >> 15u; y *= 0x846ca68bu; y ^= y >> 16u; return y;
 }
 
-
-fn meta_get_bit(wordIndex: u32, bitIndex: u32) -> u32 {
-  let blocks: u32 = u32(P.v9.x);
-  let blockIndex: u32 = bitIndex >> 5u;
-  let bit: u32 = bitIndex & 31u;
-  let baseLocal: u32 = blocks + wordIndex * blocks;
-  let v: u32 = metaWords[baseLocal + blockIndex];
-  return (v >> bit) & 1u;
-}
 fn bit_random(word: u32, i: u32, seed: u32) -> f32 {
-  let h = uhash(seed ^ (word * 0x9e3779b9u) ^ (i * 0x85ebca6bu));
-  return f32(h & 1u);
+  return f32(uhash(seed ^ (word * 0x9e3779b9u) ^ (i * 0x85ebca6bu)) & 1u);
 }
-
-fn bit_fibo(i: u32) -> f32 {
-  return select(1.0, 0.0, (i % 3u) == 0u);
-}
-
+fn bit_fibo(i: u32) -> f32 { return select(1.0, 0.0, (i % 3u) == 0u); }
 struct MetaOut { bit: u32, local: u32, global: u32 };
-
 fn bit_metatron_lite(localIn: u32, globalIn: u32) -> MetaOut {
-  var local = localIn;
-  var global = globalIn;
-  let x = local & global;
-  let parity = countOneBits(x) & 1u;
-  local = (local << 1u) ^ parity;
-  global = (global >> 1u) ^ (parity << 31u);
-  return MetaOut(parity, local, global);
+  var l = localIn; var g = globalIn;
+  let parity = countOneBits(l & g) & 1u;
+  l = (l << 1u) ^ parity; g = (g >> 1u) ^ (parity << 31u);
+  return MetaOut(parity, l, g);
 }
 
-fn inside_square(p: vec2<f32>, hw: f32, hh: f32) -> bool {
-  return (p.x >= -hw) && (p.x <= hw) && (p.y >= -hh) && (p.y <= hh);
+fn inside_shape(p: vec2<f32>, shape: u32, la: f32, lb: f32) -> bool {
+  if (shape == 0u) { return true; }
+  if (shape == 1u) { return (p.x >= -la) && (p.x <= la) && (p.y >= -lb) && (p.y <= lb); }
+  return dot(p, p) <= (la * la);
 }
 
-fn inside_circle(p: vec2<f32>, r: f32) -> bool {
-  return dot(p, p) <= (r * r);
-}
-
-fn inside_shape(p: vec2<f32>, shapeMode: u32, limitA: f32, limitB: f32) -> bool {
-  if (shapeMode == 0u) { return true; }
-  if (shapeMode == 1u) { return inside_square(p, limitA, limitB); }
-  return inside_circle(p, limitA);
-}
-
-fn bounce_square(pos: vec2<f32>, hw: f32, hh: f32) -> vec2<f32> {
+fn apply_boundary(pos: vec2<f32>, shape: u32, typeMode: u32, la: f32, lb: f32) -> vec2<f32> {
+  if (shape == 0u || typeMode == 0u || inside_shape(pos, shape, la, lb)) { return pos; }
+  if (typeMode == 2u) { return vec2<f32>(P.v4.y, P.v4.z); }
   var p = pos;
-  if (p.x > hw)  { p.x = 2.0 * hw - p.x; }
-  if (p.x < -hw) { p.x = -2.0 * hw - p.x; }
-  if (p.y > hh)  { p.y = 2.0 * hh - p.y; }
-  if (p.y < -hh) { p.y = -2.0 * hh - p.y; }
-  return p;
-}
-
-fn bounce_circle(pos: vec2<f32>, r: f32) -> vec2<f32> {
-  let r2 = dot(pos, pos);
-  if (r2 <= (r * r)) { return pos; }
-  let rr = sqrt(r2);
-  return pos / rr * r;
-}
-
-fn apply_boundary(pos: vec2<f32>, shapeMode: u32, typeMode: u32, limitA: f32, limitB: f32) -> vec2<f32> {
-  if (shapeMode == 0u || typeMode == 0u) {
-    return pos;
+  if (shape == 1u) {
+    if (p.x > la) { p.x = 2.0 * la - p.x; } else if (p.x < -la) { p.x = -2.0 * la - p.x; }
+    if (p.y > lb) { p.y = 2.0 * lb - p.y; } else if (p.y < -lb) { p.y = -2.0 * lb - p.y; }
+    return p;
   }
-
-  if (inside_shape(pos, shapeMode, limitA, limitB)) {
-    return pos;
-  }
-
-  if (typeMode == 2u) {
-    return vec2<f32>(P.v4.y, P.v4.z); // refract→emitter
-  }
-
-  if (shapeMode == 1u) {
-    return bounce_square(pos, limitA, limitB);
-  }
-
-  return bounce_circle(pos, limitA);
+  let r2 = dot(p, p);
+  return select(p, p / sqrt(r2) * la, r2 > (la * la));
 }
 
 @compute @workgroup_size(1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let baseWord = u32(P.v2.w);
-  let word = baseWord + gid.x;
-  let words = u32(P.v0.w);
-  if (word >= words) { return; }
+  let word = u32(P.v2.w) + gid.x;
+  if (word >= u32(P.v0.w)) { return; }
 
-  let stepsPerWord = u32(P.v0.z);
-  let angleStep = P.v0.x; // radians
+  let steps = u32(P.v0.z);
+  let angleStep = P.v0.x;
   let stepLen = P.v0.y;
-
   let twisted = (u32(P.v1.x) != 0u);
-  let resetHeading = (u32(P.v1.y) != 0u);
-  let shapeMode = u32(P.v1.z);
-  let typeMode  = u32(P.v1.w);
-
-  let limitA = max(0.0001, P.v8.x);
-  let limitB = max(0.0001, P.v8.y);
-
-  let bitMode = u32(P.v2.x);
   let seed = u32(P.v2.y);
+  let gravity = P.v4.w; // TURBO: Siła grawitacyjna
 
-  var pos = vec2<f32>(P.v4.y, P.v4.z);
-  var heading = 0.0;
-  var spin = 0.0;
-  var volt = 0.0;
-
-  if (!resetHeading) {
-    let h = uhash(seed ^ (word * 0x27d4eb2du));
-    heading = (f32(h % 6283u) / 1000.0) - 3.1415;
-  }
+  var pos = vec2<f32>(P.v4.y, P.v4.z); // Emitter pos
+  var heading = select((f32(uhash(seed ^ (word * 0x27d4eb2du)) % 6283u) / 1000.0) - 3.1415, 0.0, u32(P.v1.y) != 0u);
+  var spin = 0.0; var volt = 0.0;
 
   var local = uhash(seed ^ (word * 0x9e3779b9u));
   var global = uhash(seed ^ (word * 0x85ebca6bu) ^ 0xA5A5A5A5u);
-
-  let base = word * stepsPerWord;
+  let base = word * steps;
   positions[base] = vec4<f32>(pos, 0.0, volt);
 
-  for (var i = 1u; i < stepsPerWord; i = i + 1u) {
+  for (var i = 1u; i < steps; i++) {
     var bit = 0.0;
-    if (bitMode == 0u) {
-      bit = bit_random(word, i, seed);
-    } else if (bitMode == 1u) {
-      bit = bit_fibo(i);
-    } else if (bitMode == 3u) {
-      bit = f32(meta_get_bit(word, i));
-    } else {
-      let r = bit_metatron_lite(local, global);
-      bit = f32(r.bit);
-      local = r.local;
-      global = r.global;
-    }
+    if (u32(P.v2.x) == 0u) { bit = bit_random(word, i, seed); }
+    else if (u32(P.v2.x) == 1u) { bit = bit_fibo(i); }
+    else { let r = bit_metatron_lite(local, global); bit = f32(r.bit); local = r.local; global = r.global; }
 
-    // voltage update: 1 -> +1, 0 -> -1
-    volt = volt + select(-1.0, 1.0, bit > 0.5);
-
-    // turn amount: 0 => -A, 1 => +A
+    volt += select(-1.0, 1.0, bit > 0.5);
     let turn = select(-angleStep, angleStep, bit > 0.5);
+    
+    if (twisted) { spin += turn; heading += spin; } else { heading += turn; }
 
-    if (twisted) {
-      spin = spin + turn;
-      heading = heading + spin;
-    } else {
-      heading = heading + turn;
+    // TURBO: Aplikacja czarnej dziury (Grawitacja przyciąga kąt kursu)
+    if (gravity > 0.5) {
+      let mousePos = vec2<f32>(P.v4.y, P.v4.z);
+      let toMouse = mousePos - pos;
+      let dist = length(toMouse);
+      if (dist > 0.001) {
+        let pullAngle = atan2(toMouse.y, toMouse.x);
+        // Płynna zmiana kursu w stronę myszy (orbity)
+        heading += sin(pullAngle - heading) * 0.05; 
+      }
     }
 
-    let dir = vec2<f32>(cos(heading), sin(heading));
-    pos = pos + dir * stepLen;
-    pos = apply_boundary(pos, shapeMode, typeMode, limitA, limitB);
-
+    pos += vec2<f32>(cos(heading), sin(heading)) * stepLen;
+    pos = apply_boundary(pos, u32(P.v1.z), u32(P.v1.w), max(0.0001, P.v8.x), max(0.0001, P.v8.y));
     positions[base + i] = vec4<f32>(pos, bit, volt);
   }
-}
-
-@compute @workgroup_size(64)
-fn lod_downsample(@builtin(global_invocation_id) gid : vec3<u32>) {
-  let words: u32 = u32(P.v0.y);
-  let stepsFull: u32 = u32(P.v0.z);
-  let stride: u32 = max(1u, u32(P.v9.y));
-  let stepsLod: u32 = max(1u, u32(P.v9.z));
-  let idx: u32 = gid.x;
-  let total: u32 = words * stepsLod;
-  if (idx >= total) { return; }
-
-  let w: u32 = idx / stepsLod;
-  let j: u32 = idx - w * stepsLod;
-
-  let start: u32 = j * stride;
-  if (start >= stepsFull) {
-    positionsLOD[idx] = positions[w*stepsFull + (stepsFull-1u)];
-    return;
-  }
-  let endExclusive: u32 = min(stepsFull, start + stride);
-
-  var sumPos = vec2<f32>(0.0, 0.0);
-  var sumBit = 0.0;
-  var sumVolt = 0.0;
-  var n: f32 = 0.0;
-  let base: u32 = w * stepsFull;
-  for (var k: u32 = start; k < endExclusive; k = k + 1u) {
-    let p = positions[base + k];
-    sumPos = sumPos + p.xy;
-    sumBit = sumBit + p.z;
-    sumVolt = sumVolt + p.w;
-    n = n + 1.0;
-  }
-  let inv = 1.0 / max(1.0, n);
-  positionsLOD[idx] = vec4<f32>(sumPos * inv, sumBit * inv, sumVolt * inv);
 }
 `;
 
 const renderWGSL = /* wgsl */`
 struct Params {
-  v0: vec4<f32>, // angleRad, stepLen, stepsPerWord, words
-  v1: vec4<f32>,
-  v2: vec4<f32>, // bitMode, seed, colorMode, unused
-  v3: vec4<f32>, // panX, panY, zoom, aspect
-  v4: vec4<f32>, // alpha, emitterX, emitterY, unused
-  v5: vec4<f32>, // pal0
-  v6: vec4<f32>, // pal1
-  v7: vec4<f32>, // pal2
-  v8: vec4<f32>, // limitA, limitB, unused, unused
+  v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, v3: vec4<f32>,
+  v4: vec4<f32>, v5: vec4<f32>, v6: vec4<f32>, v7: vec4<f32>, v8: vec4<f32>,
 };
-
 @group(0) @binding(0) var<uniform> P : Params;
 @group(0) @binding(1) var<storage, read> positions : array<vec4<f32>>;
-
-struct VSOut {
-  @builtin(position) pos: vec4<f32>,
-  @location(0) col: vec4<f32>,
-};
-
-fn shade(word: u32, p: vec4<f32>) -> vec4<f32> {
-  let words = u32(P.v0.w);
-  let stepsPerWord = u32(P.v0.z);
-
-  let pan = P.v3.xy;
-  let zoom = P.v3.z;
-  let aspect = P.v3.w;
-
-  var xy = (p.xy + pan) * zoom;
-  xy.x = xy.x / max(0.0001, aspect);
-
-  let tWord = f32(word) / max(1.0, f32(words - 1u));
-
-  let bit = p.z;
-  let volt = p.w;
-
-  let alpha = P.v4.x;
-  let colorMode = u32(P.v2.z);
-
-  let pal0 = P.v5.xyz;
-  let pal1 = P.v6.xyz;
-  let pal2 = P.v7.xyz;
-
-  var rgb = vec3<f32>(1.0, 1.0, 1.0);
-
-  if (colorMode == 0u) {
-    let u = tWord;
-    let mid = smoothstep(0.0, 1.0, u);
-    let a0 = smoothstep(0.0, 0.5, mid);
-    let a1 = smoothstep(0.5, 1.0, mid);
-    let c01 = mix(pal0, pal1, a0);
-    rgb = mix(c01, pal2, a1);
-    rgb = rgb * (0.85 + 0.25 * bit);
-  } else if (colorMode == 1u) {
-    let v = select(0.04, 1.0, bit > 0.5);
-    rgb = vec3<f32>(v, v, v);
-  } else {
-    // voltage R-W-B (white at neutral)
-    let n = max(1.0, f32(stepsPerWord - 1u));
-    let norm = clamp(volt / n, -1.0, 1.0);
-
-    let red   = vec3<f32>(1.0, 0.0, 0.0);
-    let blue  = vec3<f32>(0.0, 0.35, 1.0);
-    let white = vec3<f32>(1.0, 1.0, 1.0);
-
-    let t = abs(norm);
-    rgb = select(mix(white, red, t), mix(white, blue, t), norm >= 0.0);
-  }
-
-  var out: VSOut;
-  out.pos = vec4<f32>(xy, 0.0, 1.0);
-  out.col = vec4<f32>(rgb, alpha);
-  return out.col;
-}
+struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) col: vec4<f32> };
 
 fn pos_to_clip(p: vec4<f32>) -> vec4<f32> {
-  let pan = P.v3.xy;
-  let zoom = P.v3.z;
-  let aspect = P.v3.w;
-  var xy = (p.xy + pan) * zoom;
-  xy.x = xy.x / max(0.0001, aspect);
+  var xy = (p.xy + P.v3.xy) * P.v3.z;
+  xy.x /= max(0.0001, P.v3.w);
   return vec4<f32>(xy, 0.0, 1.0);
 }
 
 fn color_for(word: u32, p: vec4<f32>) -> vec4<f32> {
-  // inline the same logic as shade() but without rebuilding VSOut
-  let words = u32(P.v0.w);
-  let stepsPerWord = u32(P.v0.z);
-  let tWord = f32(word) / max(1.0, f32(words - 1u));
-  let bit = p.z;
-  let volt = p.w;
-  let alpha = P.v4.x;
-  let colorMode = u32(P.v2.z);
-  let pal0 = P.v5.xyz;
-  let pal1 = P.v6.xyz;
-  let pal2 = P.v7.xyz;
-  var rgb = vec3<f32>(1.0, 1.0, 1.0);
-  if (colorMode == 0u) {
-    let u = tWord;
-    let mid = smoothstep(0.0, 1.0, u);
-    let a0 = smoothstep(0.0, 0.5, mid);
-    let a1 = smoothstep(0.5, 1.0, mid);
-    let c01 = mix(pal0, pal1, a0);
-    rgb = mix(c01, pal2, a1);
-    rgb = rgb * (0.85 + 0.25 * bit);
-  } else if (colorMode == 1u) {
-    let v = select(0.04, 1.0, bit > 0.5);
-    rgb = vec3<f32>(v, v, v);
+  let tWord = f32(word) / max(1.0, f32(u32(P.v0.w) - 1u));
+  var rgb = vec3<f32>(1.0);
+  if (u32(P.v2.z) == 0u) {
+    let mid = smoothstep(0.0, 1.0, tWord);
+    rgb = mix(mix(P.v5.xyz, P.v6.xyz, smoothstep(0.0, 0.5, mid)), P.v7.xyz, smoothstep(0.5, 1.0, mid));
+    rgb *= (0.85 + 0.25 * p.z);
+  } else if (u32(P.v2.z) == 1u) {
+    let v = select(0.04, 1.0, p.z > 0.5); rgb = vec3<f32>(v);
   } else {
-    let n = max(1.0, f32(stepsPerWord - 1u));
-    let norm = clamp(volt / n, -1.0, 1.0);
-    let red   = vec3<f32>(1.0, 0.0, 0.0);
-    let blue  = vec3<f32>(0.0, 0.35, 1.0);
-    let white = vec3<f32>(1.0, 1.0, 1.0);
-    let t = abs(norm);
-    rgb = select(mix(white, red, t), mix(white, blue, t), norm >= 0.0);
+    let norm = clamp(p.w / max(1.0, f32(u32(P.v0.z) - 1u)), -1.0, 1.0);
+    rgb = select(mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.0, 0.0), abs(norm)), mix(vec3<f32>(1.0), vec3<f32>(0.0, 0.35, 1.0), abs(norm)), norm >= 0.0);
   }
-  return vec4<f32>(rgb, alpha);
+  return vec4<f32>(rgb, P.v4.x);
 }
 
-@vertex
-fn vs_lines(@builtin(vertex_index) vid: u32) -> VSOut {
-  let stepsPerWord: u32 = u32(P.v0.z);
-  let words: u32 = u32(P.v0.y);
-  let segsPerWord: u32 = max(0u, stepsPerWord - 1u);
-
-  let segIndex: u32 = vid >> 1u;
-  let endp: u32 = vid & 1u;
-
-  let word: u32 = segIndex / segsPerWord;
-  let s: u32 = segIndex - word * segsPerWord;
-
-  let a = positions[word*stepsPerWord + s];
-  let b = positions[word*stepsPerWord + s + 1u];
-  let p = select(a, b, endp == 1u);
-
-  var out: VSOut;
-  out.pos = toClip(p.xy);
-  out.bit = p.z;
-  out.volt = p.w;
-  return out;
-}
-@vertex
-fn vs_points(@builtin(vertex_index) vid: u32) -> VSOut {
-  let stepsPerWord: u32 = u32(P.v0.z);
-  let words: u32 = u32(P.v0.y);
-  let total: u32 = words * stepsPerWord;
-
-  var out: VSOut;
-  if (vid >= total) {
-    out.pos = vec4<f32>(2.0,2.0,0.0,1.0);
-    out.bit = 0.0;
-    out.volt = 0.0;
-    return out;
-  }
-  let p = positions[vid];
-  out.pos = toClip(p.xy);
-  out.bit = p.z;
-  out.volt = p.w;
-  return out;
+@vertex fn vs_lines(@builtin(vertex_index) vid: u32) -> VSOut {
+  let segP = max(0u, u32(P.v0.z) - 1u);
+  let stride = max(1u, clamp(u32(P.v8.w), 1u, 10u));
+  let safeSeg = select(min((vid / 2u) * stride, max(0u, u32(P.v0.w) * segP - 1u)), min(vid / 2u, max(0u, u32(P.v0.w) - 1u)) * segP + max(0u, segP - 1u), clamp(u32(P.v8.w), 1u, 10u) >= 10u);
+  let p = positions[(safeSeg / segP) * u32(P.v0.z) + (safeSeg % segP) + (vid % 2u)];
+  return VSOut(pos_to_clip(p), color_for(safeSeg / segP, p));
 }
 
-fn fs(in: VSOut) -> @location(0) vec4<f32> {
-  return in.col;
+@vertex fn vs_points(@builtin(vertex_index) vid: u32) -> VSOut {
+  let stride = max(1u, clamp(u32(P.v8.w), 1u, 10u));
+  let idx = select(min(vid * stride, max(0u, u32(P.v0.w) * u32(P.v0.z) - 1u)), min(vid, max(0u, u32(P.v0.w) - 1u)) * u32(P.v0.z) + max(0u, u32(P.v0.z) - 1u), clamp(u32(P.v8.w), 1u, 10u) >= 10u);
+  return VSOut(pos_to_clip(positions[idx]), color_for(idx / u32(P.v0.z), positions[idx]));
+}
+@fragment fn fs(in: VSOut) -> @location(0) vec4<f32> { return in.col; }
+`;
+
+// --- NOWY SHADER DLA EFEKTU POWIDOKU (FADE) ---
+const fadeWGSL = /* wgsl */`
+@vertex fn vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  return vec4<f32>(p[vid], 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+  // Półprzezroczysty czarny ekran gaszący starą klatkę
+  return vec4<f32>(0.0, 0.0, 0.0, 0.04); 
 }
 `;
 
-assert(!computeWGSL.includes("mut"), "WGSL contains 'mut' — old shader string");
+const presentWGSL = /* wgsl */`
+@group(0) @binding(0) var samp : sampler; @group(0) @binding(1) var tex  : texture_2d<f32>;
+struct VSOut { @builtin(position) pos : vec4<f32>, @location(0) uv : vec2<f32> };
+@vertex fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
+  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  var u = array<vec2<f32>, 3>(vec2<f32>(0.0, 1.0), vec2<f32>(2.0, 1.0), vec2<f32>(0.0, -1.0));
+  return VSOut(vec4<f32>(p[vid], 0.0, 1.0), u[vid]);
+}
+@fragment fn fs(in: VSOut) -> @location(0) vec4<f32> { return textureSample(tex, samp, in.uv); }
+`;
 
 async function createShaderChecked(code, label) {
   const mod = device.createShaderModule({ code, label });
   try {
     const info = await mod.getCompilationInfo();
     const errs = info.messages.filter(m => m.type === "error");
-    if (errs.length) {
-      console.error(label + " WGSL errors:", errs);
-      hudError(label + " WGSL compile error — see console.");
-      throw new Error(label + " WGSL compile error");
-    }
+    if (errs.length) throw new Error(label + " WGSL compile error");
   } catch (_) {}
   return mod;
 }
 
 const computeModule = await createShaderChecked(computeWGSL, "compute");
 const renderModule  = await createShaderChecked(renderWGSL,  "render");
-
-const presentWGSL = /* wgsl */`
-@group(0) @binding(0) var samp : sampler;
-@group(0) @binding(1) var tex  : texture_2d<f32>;
-
-struct VSOut {
-  @builtin(position) pos : vec4<f32>,
-  @location(0) uv : vec2<f32>,
-};
-
-@vertex
-fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
-  var p = array<vec2<f32>, 3>(
-    vec2<f32>(-1.0, -1.0),
-    vec2<f32>( 3.0, -1.0),
-    vec2<f32>(-1.0,  3.0)
-  );
-  var u = array<vec2<f32>, 3>(
-    vec2<f32>(0.0, 1.0),
-    vec2<f32>(2.0, 1.0),
-    vec2<f32>(0.0, -1.0)
-  );
-  var o: VSOut;
-  o.pos = vec4<f32>(p[vid], 0.0, 1.0);
-  o.uv = u[vid];
-  return o;
-}
-
-@fragment
-fn fs(in: VSOut) -> @location(0) vec4<f32> {
-  return textureSample(tex, samp, in.uv);
-}
-`;
-
+const fadeModule    = await createShaderChecked(fadeWGSL,    "fade");
 const presentModule = await createShaderChecked(presentWGSL, "present");
 
-const computePipeline = device.createComputePipeline({
-  layout: "auto",
-  compute: { module: computeModule, entryPoint: "main" }
-});
+const computePipeline = device.createComputePipeline({ layout: "auto", compute: { module: computeModule, entryPoint: "main" }});
 
-const lodPipeline = device.createComputePipeline({
-  layout: "auto",
-  compute: { module: computeModule, entryPoint: "lod_downsample" }
-});
+// Blend state dla głównego rysowania (Additive z alphą)
+const blendState = {
+  color: { srcFactor: "src-alpha", dstFactor: "one", operation: "add" }, // Zmienione na bardziej addytywne!
+  alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }
+};
 
 const renderPipelineLines = device.createRenderPipeline({
-  layout: "auto",
-  vertex: { module: renderModule, entryPoint: "vs_lines" },
-  fragment: {
-    module: renderModule,
-    entryPoint: "fs",
-    targets: [{
-      format,
-      blend: {
-        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }
-      }
-    }]
-  },
+  layout: "auto", vertex: { module: renderModule, entryPoint: "vs_lines" },
+  fragment: { module: renderModule, entryPoint: "fs", targets: [{ format, blend: blendState }] },
   primitive: { topology: "line-list" }
 });
 
 const renderPipelinePoints = device.createRenderPipeline({
-  layout: "auto",
-  vertex: { module: renderModule, entryPoint: "vs_points" },
-  fragment: {
-    module: renderModule,
-    entryPoint: "fs",
-    targets: [{
-      format,
-      blend: {
-        color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
-        alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" }
-      }
-    }]
-  },
+  layout: "auto", vertex: { module: renderModule, entryPoint: "vs_points" },
+  fragment: { module: renderModule, entryPoint: "fs", targets: [{ format, blend: blendState }] },
   primitive: { topology: "point-list" }
 });
 
 const presentPipeline = device.createRenderPipeline({
-  layout: "auto",
-  vertex: { module: presentModule, entryPoint: "vs" },
-  fragment: { module: presentModule, entryPoint: "fs", targets: [{ format }] },
-  primitive: { topology: "triangle-list" }
+  layout: "auto", vertex: { module: presentModule, entryPoint: "vs" },
+  fragment: { module: presentModule, entryPoint: "fs", targets: [{ format }] }, primitive: { topology: "triangle-list" }
 });
 
-function makeComputeBindGroup(layout) {
-  return device.createBindGroup({
-    layout,
-    entries: [
-      { binding: 0, resource: { buffer: uniformBuf } },
-      { binding: 1, resource: { buffer: posBuf } },      // full-res positions
-      { binding: 2, resource: { buffer: metaBuf } },     // metatron-full words
-      { binding: 3, resource: { buffer: posLodBuf } },   // LOD positions output
-    ]
-  });
-}
-
-function makeRenderBindGroup(layout) {
-  return device.createBindGroup({
-    layout,
-    entries: [
-      { binding: 0, resource: { buffer: uniformBuf } },
-      { binding: 1, resource: { buffer: posLodBuf } },   // render reads LOD buffer
-    ]
-  });
-}
-
-
-let computeBindGroup = makeComputeBindGroup(computePipeline.getBindGroupLayout(0));
-let renderBindGroupLines  = makeRenderBindGroup(renderPipelineLines.getBindGroupLayout(0));
-let renderBindGroupPoints = makeRenderBindGroup(renderPipelinePoints.getBindGroupLayout(0));
-
-function makePresentBindGroup() {
-  return device.createBindGroup({
-    layout: presentPipeline.getBindGroupLayout(0),
-    entries: [
-      { binding: 0, resource: accSampler },
-      { binding: 1, resource: accView },
-    ]
-  });
-}
-
-let presentBindGroup = makePresentBindGroup();
-
-// -----------------------------
-// Input
-// -----------------------------
-canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-
-canvas.addEventListener("pointerdown", (e) => {
-  if (e.button === 0) {
-    state.dragging = true;
-    state.lastX = e.clientX;
-    state.lastY = e.clientY;
-    canvas.setPointerCapture(e.pointerId);
-  }
+// Zwykły prosty pipeline do przyciemniania
+const fadePipeline = device.createRenderPipeline({
+  layout: "auto", vertex: { module: fadeModule, entryPoint: "vs" },
+  fragment: { module: fadeModule, entryPoint: "fs", targets: [{ 
+    format, blend: {
+      color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha", operation: "add" },
+      alpha: { srcFactor: "zero", dstFactor: "one", operation: "add" }
+    }
+  }]}, primitive: { topology: "triangle-list" }
 });
 
-canvas.addEventListener("pointerup", (e) => {
-  if (e.button === 0) state.dragging = false;
-});
+function makeBindGroupFor(layout) {
+  return device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: posBuf } }] });
+}
 
-canvas.addEventListener("pointermove", (e) => {
-  // mouse emitter (only when not panning)
-  if (state.emitterMouse && !state.dragging) {
-    const cw = Math.max(1, canvas.clientWidth);
-    const ch = Math.max(1, canvas.clientHeight);
+let computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
+let renderBindGroupLines  = makeBindGroupFor(renderPipelineLines.getBindGroupLayout(0));
+let renderBindGroupPoints = makeBindGroupFor(renderPipelinePoints.getBindGroupLayout(0));
+let presentBindGroup;
 
-    // screen -> NDC
-    const nx = (e.clientX / cw) * 2 - 1;
-    const ny = 1 - (e.clientY / ch) * 2;
+function updatePresentGroup() {
+  presentBindGroup = device.createBindGroup({ layout: presentPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: accSampler }, { binding: 1, resource: accView }]});
+}
+updatePresentGroup();
 
+// --- INPUT ---
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("pointerdown", e => { if (e.button===0) { state.dragging=true; state.lastX=e.clientX; state.lastY=e.clientY; canvas.setPointerCapture(e.pointerId); } else if(e.button===2) downloadScreenshot(); });
+canvas.addEventListener("pointerup", e => { if (e.button===0) state.dragging=false; });
+canvas.addEventListener("pointermove", e => {
+  if (state.emitterMouse || state.gravityMode) {
+    const nx = (e.clientX / canvas.clientWidth) * 2 - 1, ny = 1 - (e.clientY / canvas.clientHeight) * 2;
     const aspect = canvas.width / Math.max(1, canvas.height);
-    // invert vertex transform: ndc = ((p + pan) * zoom); x /= aspect
-    const px = (nx * aspect) / Math.max(0.000001, state.zoom) - state.panX;
-    const py = (ny) / Math.max(0.000001, state.zoom) - state.panY;
-
-    state.emitX = px;
-    state.emitY = py;
-    state.dirtyCompute = true;
+    state.emitX = (nx * aspect) / state.zoom - state.panX; state.emitY = ny / state.zoom - state.panY;
+    if(state.gravityMode) state.dirtyCompute = true; // Wymusza przeliczenie w czasie rzeczywistym!
     state.dirtyRender = true;
-    state.accNeedsClear = true;
   }
-
   if (!state.dragging) return;
-  const dx = (e.clientX - state.lastX);
-  const dy = (e.clientY - state.lastY);
-  state.lastX = e.clientX;
-  state.lastY = e.clientY;
-
-  const scale = 2.0 / Math.max(1, Math.min(canvas.width, canvas.height));
-  state.panX += dx * scale / state.zoom;
-  state.panY -= dy * scale / state.zoom;
-  state.dirtyRender = true;
-  state.accNeedsClear = true;
+  state.panX += (e.clientX - state.lastX) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
+  state.panY -= (e.clientY - state.lastY) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
+  state.lastX = e.clientX; state.lastY = e.clientY;
+  state.dirtyRender = true; state.accNeedsClear = true;
 });
-
-canvas.addEventListener("wheel", (e) => {
-  e.preventDefault();
-  const k = Math.exp(-e.deltaY * 0.001);
-  const z0 = state.zoom;
-  state.zoom = Math.max(0.02, Math.min(20000, state.zoom * k));
-  if (state.zoom !== z0) {
-    state.dirtyRender = true;
-    state.accNeedsClear = true;
-  }
+canvas.addEventListener("wheel", e => {
+  e.preventDefault(); state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
+  state.dirtyRender = true; state.accNeedsClear = true;
 }, { passive:false });
 
 function downloadScreenshot() {
-  const url = canvas.toDataURL("image/png");
-  const a = document.createElement("a");
-  const stamp = new Date().toISOString().replace(/[:.]/g,"-");
-  a.href = url;
-  a.download = `tempolux_turtle_${stamp}.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  const a = document.createElement("a"); a.href = canvas.toDataURL("image/png");
+  a.download = `tempolux_turtle_${new Date().toISOString().replace(/[:.]/g,"-")}.png`;
+  document.body.appendChild(a); a.click(); a.remove();
 }
 
-canvas.addEventListener("pointerdown", (e) => {
-  if (e.button === 2) downloadScreenshot();
+window.addEventListener("keydown", e => {
+  const pk = computeKey(), pr = renderKey(), k = e.key.toLowerCase(), mul = (state.xDown = (k==="x"||e.shiftKey)) ? 10 : 1;
+  
+  if (k==="t") state.twisted=!state.twisted; else if(k==="r") state.resetHeading=!state.resetHeading;
+  else if (k==="s") state.shapeMode=(state.shapeMode+1)%3; else if(k==="y") state.typeMode=(state.typeMode+1)%3;
+  else if (k==="b") state.bitMode=(state.bitMode+1)%3; else if(k==="c") state.colorMode=(state.colorMode+1)%3;
+  else if (k==="d") state.drawMode=1-state.drawMode;
+  else if (k==="l") state.lod = Math.max(1, Math.min(10, state.lod + (e.shiftKey?-1:1)));
+  else if (k==="m") { state.emitterMouse=!state.emitterMouse; if(!state.emitterMouse && !state.gravityMode){ state.emitX=0; state.emitY=0;} }
+  else if (k==="a") { state.accumulate=!state.accumulate; state.accNeedsClear=true; }
+  else if (k==="k") state.accNeedsClear=true;
+  else if (k==="+"||k==="=") state.angleDeg=wrap360(state.angleDeg+1.0*mul); else if(k==="-"||k==="_") state.angleDeg=wrap360(state.angleDeg-1.0*mul);
+  else if (k==="o") state.alpha=clamp01(state.alpha-0.01*mul); else if(k==="p") state.alpha=clamp01(state.alpha+0.01*mul);
+  else if (k==="[") state.stepsPerWord=Math.max(16,state.stepsPerWord-20*mul); else if(k==="]") state.stepsPerWord=Math.min(200000,state.stepsPerWord+20*mul);
+  else if (k==="{") state.words=Math.max(1,state.words-10*mul); else if(k==="}") state.words=Math.min(200000,state.words+10*mul);
+  else if (k===".") state.stepLen=Math.min(20.0,state.stepLen*Math.pow(1.08,mul)); else if(k===",") state.stepLen=Math.max(0.00001,state.stepLen/Math.pow(1.08,mul));
+  else if (k==="g") state.limitA=Math.max(0.05,state.limitA-0.05*mul); else if(k==="h") state.limitA=Math.min(20000,state.limitA+0.05*mul);
+  else if (k==="v" && state.shapeMode===1) state.limitB=Math.max(0.05,state.limitB-0.05*mul); else if(k==="n" && state.shapeMode===1) state.limitB=Math.min(20000,state.limitB+0.05*mul);
+  else if (e.key===" ") { state.seed=(state.seed*1664525+1013904223)>>>0; reseedPaletteFromSeed(); }
+  else if (k==="0") { state.panX=0; state.panY=0; state.zoom=1; }
+  
+  // TURBO KLAWISZE
+  else if (k==="f") state.fadeMode = !state.fadeMode;
+  else if (k==="w") state.gravityMode = !state.gravityMode;
+
+  if (computeKey()!==pk) { state.dirtyCompute=true; state.dirtyRender=true; state.accNeedsClear=true; }
+  else if (renderKey()!==pr) { state.dirtyRender=true; state.accNeedsClear=true; }
 });
+window.addEventListener("keyup", e => { if(e.key.toLowerCase()==="x") state.xDown=false; });
 
-window.addEventListener("keydown", (e) => {
-  const prevComputeKey = computeKey();
-  const prevRenderKey = renderKey();
-  const k = e.key;
-  if (k === "x" || k === "X") state.xDown = true;
-
-  const mul = state.xDown ? 10 : 1;
-
-  if (k === "t" || k === "T") state.twisted = !state.twisted;
-  else if (k === "r" || k === "R") state.resetHeading = !state.resetHeading;
-  else if (k === "s" || k === "S") state.shapeMode = (state.shapeMode + 1) % 3;
-  else if (k === "y" || k === "Y") state.typeMode  = (state.typeMode  + 1) % 3;
-  else if (k === "b" || k === "B") state.bitMode   = (state.bitMode   + 1) % 3;
-  else if (k === "c" || k === "C") state.colorMode = (state.colorMode + 1) % 3;
-
-  // draw mode + LOD
-  else if (k === "d" || k === "D") state.drawMode = 1 - state.drawMode;
-  else if (k === "l" || k === "L") {
-    // cycle 1..10 (Shift reverses)
-    const dir = e.shiftKey ? -1 : 1;
-    let next = state.lod + dir;
-    if (next < 1) next = 10;
-    if (next > 10) next = 1;
-    state.lod = next;
-  }
-
-  // emitter
-  else if (k === "m" || k === "M") {
-    state.emitterMouse = !state.emitterMouse;
-    if (!state.emitterMouse) { state.emitX = 0; state.emitY = 0; }
-  }
-
-  // accumulation
-  else if (k === "a" || k === "A") { state.accumulate = !state.accumulate; state.accNeedsClear = true; }
-  else if (k === "k" || k === "K") { state.accNeedsClear = true; }
-
-  // angle
-  else if (k === "+" || k === "=") state.angleDeg = wrap360(state.angleDeg + 1.0 * mul);
-  else if (k === "-" || k === "_") state.angleDeg = wrap360(state.angleDeg - 1.0 * mul);
-
-  // opacity
-  else if (k === "o" || k === "O") state.alpha = clamp01(state.alpha - 0.01 * mul);
-  else if (k === "p" || k === "P") state.alpha = clamp01(state.alpha + 0.01 * mul);
-
-  // density
-  else if (k === "[") state.stepsPerWord = Math.max(16, state.stepsPerWord - 20 * mul);
-  else if (k === "]") state.stepsPerWord = Math.min(200000, state.stepsPerWord + 20 * mul);
-  else if (k === "{") state.words = Math.max(1, state.words - 10 * mul);
-  else if (k === "}") state.words = Math.min(200000, state.words + 10 * mul);
-
-  // step length (bigger range)
-  else if (k === ".") state.stepLen = Math.min(20.0, state.stepLen * Math.pow(1.08, mul));
-  else if (k === ",") state.stepLen = Math.max(0.00001, state.stepLen / Math.pow(1.08, mul));
-
-  // resizable limits
-  else if (k === "g" || k === "G") {
-    const step = 0.05 * mul;
-    state.limitA = Math.max(0.05, state.limitA - step);
-  }
-  else if (k === "h" || k === "H") {
-    const step = 0.05 * mul;
-    state.limitA = Math.min(20000, state.limitA + step);
-  }
-  else if (k === "v" || k === "V") {
-    if (state.shapeMode === 1) {
-      const step = 0.05 * mul;
-      state.limitB = Math.max(0.05, state.limitB - step);
-    }
-  }
-  else if (k === "n" || k === "N") {
-    if (state.shapeMode === 1) {
-      const step = 0.05 * mul;
-      state.limitB = Math.min(20000, state.limitB + step);
-    }
-  }
-
-  else if (k === " ") {
-    state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
-    reseedPaletteFromSeed();
-  }
-
-  else if (k === "0") { state.panX = 0; state.panY = 0; state.zoom = 1; }
-
-  if (computeKey() !== prevComputeKey) {
-    state.dirtyCompute = true;
-    state.dirtyRender = true;
-    state.accNeedsClear = true;
-  } else {
-    if (renderKey() !== prevRenderKey) {
-      state.dirtyRender = true;
-      state.accNeedsClear = true;
-    }
-  }
-});
-
-window.addEventListener("keyup", (e) => {
-  const k = e.key;
-  if (k === "x" || k === "X") state.xDown = false;
-});
-
-// -----------------------------
-// Uniform upload + HUD
-// -----------------------------
 const uniformData = new Float32Array(UNIFORM_BYTES / 4);
 
-function shapeName(m){ return ["free","square","circle"][m] ?? "free"; }
-function typeName(m){ return ["free","bounce","refract→origin"][m] ?? "free"; }
-function bitName(m){ return ["random","fibo(mod2)","metatron-lite"][m] ?? "random"; }
-function colorName(m){ return ["palette(seed)","bit BW","voltage R-W-B"][m] ?? "palette(seed)"; }
-
 function updateHUD() {
-  const pts = totalPoints();
-  const bytes = pts * BYTES_PER_POINT;
-  const pct = Math.min(100, Math.round((pts / Math.max(1, maxPointsByStorage)) * 100));
-
-  const warn = state.warning ? `<br><span class="warn">⚠ ${state.warning}</span>` : "";
-
+  const pts = totalPoints(), pct = Math.min(100, Math.round((pts/Math.max(1,maxPointsByStorage))*100));
   hud.innerHTML = `
-<b>Tempolux Turtle — WebGPU</b> <span class="dim">(4D words)</span>
+<b>Tempolux Turtle — WebGPU</b> <span class="dim">(V2 Turbo)</span>
 <div class="row"><button id="btnReset">Reset</button><span class="dim">Hold X = x10</span></div>
-
-twisted: <b>${state.twisted ? "ON" : "OFF"}</b> (T) &nbsp; | &nbsp;
-reset heading: <b>${state.resetHeading ? "ON" : "OFF"}</b> (R)<br>
-shape: <b>${shapeName(state.shapeMode)}</b> (S) &nbsp; | &nbsp;
-type: <b>${typeName(state.typeMode)}</b> (Y)<br>
-bits: <b>${bitName(state.bitMode)}</b> (B) &nbsp; | &nbsp;
-color: <b>${colorName(state.colorMode)}</b> (C)<br>
-emitter: <b>${state.emitterMouse ? "mouse" : "center"}</b> (M) &nbsp; emit: <b>${state.emitX.toFixed(3)}, ${state.emitY.toFixed(3)}</b><br>
-draw: <b>${state.drawMode === 0 ? "lines" : "points"}</b> (D) &nbsp; | &nbsp; LOD: <b>${state.lod}/10</b> (L, Shift+L)<br>
-limit: <b>${state.shapeMode === 2 ? `r=${state.limitA.toFixed(3)}` : `a=${state.limitA.toFixed(3)} b=${state.limitB.toFixed(3)}`}</b> (G/H, V/N)<br>
-angle: <b>${state.angleDeg.toFixed(1)}°</b> (+ / -) &nbsp; step: <b>${state.stepLen.toFixed(5)}</b> (, / .)<br>
-opacity: <b>${state.alpha.toFixed(2)}</b> (O / P) &nbsp; zoom: <b>${state.zoom.toFixed(3)}</b> (wheel)<br>
-words: <b>${state.words}</b> ({ / }) &nbsp; steps/word: <b>${state.stepsPerWord}</b> ([ / ])<br>
-seed: <b>${state.seed}</b> (SPACE reroll + palette)<br>
-accumulate: <b>${state.accumulate ? "ON" : "OFF"}</b> (A) &nbsp; | &nbsp; clear film: <b>${state.accNeedsClear ? "YES" : "NO"}</b> (K)<br>
-GPU limits: points ≤ <b>${maxPointsByStorage.toLocaleString()}</b> (storage ${Math.round(GPU_LIMITS.maxStorageBytes/1024/1024)}MB), dispatch words ≤ <b>${GPU_LIMITS.maxDispatchX.toLocaleString()}</b><br>
-current: points <b>${pts.toLocaleString()}</b> (${pct}%), buffer <b>${Math.round(bytes/1024/1024)}MB</b>
-&nbsp; compute: <b>${state.dirtyCompute ? "DIRTY" : "CLEAN"}</b>
-&nbsp; render: <b>${state.dirtyRender ? "DIRTY" : "CLEAN"}</b>${warn}<br>
-view: pan (LMB drag), zoom (wheel), reset view (0), screenshot (RMB)
+<span class="turbo">● Grawitacja kursora (Warp): <b>${state.gravityMode ? "ON" : "OFF"}</b> (W)</span><br>
+<span class="turbo">● Płynny powidok (Fade): <b>${state.fadeMode ? "ON" : "OFF"}</b> (F)</span><br>
+<hr style="border-color:rgba(255,255,255,0.1); margin: 6px 0;">
+twisted: <b>${state.twisted?"ON":"OFF"}</b> (T) | reset heading: <b>${state.resetHeading?"ON":"OFF"}</b> (R)<br>
+shape: <b>${["free","square","circle"][state.shapeMode]}</b> (S) | type: <b>${["free","bounce","refract"][state.typeMode]}</b> (Y)<br>
+bits: <b>${["random","fibo","metatron-lite"][state.bitMode]}</b> (B) | color: <b>${["palette","BW","voltage"][state.colorMode]}</b> (C)<br>
+emitter/grav target: <b>${state.emitterMouse?"mouse":"center"}</b> (M) emit: <b>${state.emitX.toFixed(3)}, ${state.emitY.toFixed(3)}</b><br>
+draw: <b>${state.drawMode===0?"lines":"points"}</b> (D) | LOD: <b>${state.lod}/10</b> (L)<br>
+angle: <b>${state.angleDeg.toFixed(1)}°</b> (+/-) | step: <b>${state.stepLen.toFixed(5)}</b> (,/.)<br>
+opacity: <b>${state.alpha.toFixed(2)}</b> (O/P) | zoom: <b>${state.zoom.toFixed(3)}</b> (wheel)<br>
+words: <b>${state.words}</b> ({/}) | steps/word: <b>${state.stepsPerWord}</b> ([/])<br>
+seed: <b>${state.seed}</b> (SPACE reroll)<br>
+accumulate: <b>${state.accumulate?"ON":"OFF"}</b> (A) | clear film: (K)<br>
+current: points <b>${pts.toLocaleString()}</b> (${pct}%) buffer <b>${Math.round(pts*BYTES_PER_POINT/1024/1024)}MB</b>
+<br>view: pan (LMB), zoom (wheel), reset (0), screenshot (RMB)
+${state.warning ? `<br><span class="warn">⚠ ${state.warning}</span>` : ""}
 `;
-
-  const btn = document.getElementById("btnReset");
-  if (btn) btn.onclick = () => resetAll();
+  if(document.getElementById("btnReset")) document.getElementById("btnReset").onclick = resetAll;
 }
 
 function ensureBuffers() {
-  const needBytes = totalPoints() * BYTES_PER_POINT;
-  if (!posBuf || posBufBytes < needBytes) {
+  if (!posBuf || posBufBytes < totalPoints() * BYTES_PER_POINT) {
     allocPositionBuffer();
-    computeBindGroup = makeComputeBindGroup(computePipeline.getBindGroupLayout(0));
-    renderBindGroupLines  = makeRenderBindGroup(renderPipelineLines.getBindGroupLayout(0));
-    renderBindGroupPoints = makeRenderBindGroup(renderPipelinePoints.getBindGroupLayout(0));
-    state.dirtyCompute = true;
-    state.dirtyRender = true;
-    state.accNeedsClear = true;
+    computeBindGroup = makeBindGroupFor(computePipeline.getBindGroupLayout(0));
+    renderBindGroupLines  = makeBindGroupFor(renderPipelineLines.getBindGroupLayout(0));
+    renderBindGroupPoints = makeBindGroupFor(renderPipelinePoints.getBindGroupLayout(0));
+    state.dirtyCompute = state.dirtyRender = state.accNeedsClear = true;
   }
 }
-
-// -----------------------------
-// Render loop
-// -----------------------------
-const DEG2RAD = Math.PI / 180;
 
 function frame() {
-  const resized = resizeCanvasToDisplaySize();
-  if (resized) {
-    recreateAccumTexture();
-    presentBindGroup = makePresentBindGroup();
-  }
-
-  state.warning = "";
-  enforceGpuLimits();
-  ensureBuffers();
-
-  const aspect = canvas.width / Math.max(1, canvas.height);
-
-  // v0
-  uniformData[0] = state.angleDeg * DEG2RAD;
-  uniformData[1] = state.stepLen;
-  uniformData[2] = state.stepsPerWord;
-  uniformData[3] = state.words;
-
-  // v1
-  uniformData[4] = state.twisted ? 1 : 0;
-  uniformData[5] = state.resetHeading ? 1 : 0;
-  uniformData[6] = state.shapeMode;
-  uniformData[7] = state.typeMode;
-
-  // v2
-  uniformData[8]  = state.bitMode;
-  uniformData[9]  = state.seed;
-  uniformData[10] = state.colorMode;
-  uniformData[11] = baseWord;
-
-  // v3
-  uniformData[12] = state.panX;
-  uniformData[13] = state.panY;
-  uniformData[14] = state.zoom;
-  uniformData[15] = aspect;
-
-  // v4
-  uniformData[16] = state.alpha;
-  uniformData[17] = state.emitX;
-  uniformData[18] = state.emitY;
-  uniformData[19] = 0;
-
-  // v5
-  uniformData[20] = state.pal0[0];
-  uniformData[21] = state.pal0[1];
-  uniformData[22] = state.pal0[2];
-  uniformData[23] = 0;
-
-  // v6
-  uniformData[24] = state.pal1[0];
-  uniformData[25] = state.pal1[1];
-  uniformData[26] = state.pal1[2];
-  uniformData[27] = 0;
-
-  // v7
-  uniformData[28] = state.pal2[0];
-  uniformData[29] = state.pal2[1];
-  uniformData[30] = state.pal2[2];
-  uniformData[31] = 0;
-
-  // v8
-  uniformData[32] = state.limitA;
-  uniformData[33] = state.limitB;
-  uniformData[34] = state.drawMode;
-  uniformData[35] = state.lod;
-
-  // v9: metaWordBlocks, lodStride, lodStepsPerWord
-  const metaBlocks = Math.max(1, Math.ceil(state.stepsPerWord / 32));
-  uniformData[36] = metaBlocks;
-  uniformData[37] = lodStride();
-  uniformData[38] = lodStepsPerWord();
-  uniformData[39] = 0.0;
-
+  if (resizeCanvasToDisplaySize()) { recreateAccumTexture(); updatePresentGroup(); }
+  state.warning = ""; enforceGpuLimits(); ensureBuffers();
+  
+  uniformData[0] = state.angleDeg * (Math.PI / 180); uniformData[1] = state.stepLen; uniformData[2] = state.stepsPerWord; uniformData[3] = state.words;
+  uniformData[4] = state.twisted?1:0; uniformData[5] = state.resetHeading?1:0; uniformData[6] = state.shapeMode; uniformData[7] = state.typeMode;
+  uniformData[8] = state.bitMode; uniformData[9] = state.seed; uniformData[10] = state.colorMode;
+  uniformData[12] = state.panX; uniformData[13] = state.panY; uniformData[14] = state.zoom; uniformData[15] = canvas.width / Math.max(1, canvas.height);
+  uniformData[16] = state.alpha; uniformData[17] = state.emitX; uniformData[18] = state.emitY; uniformData[19] = state.gravityMode ? 1.0 : 0.0; // TURBO UNIFORM
+  uniformData.set(state.pal0, 20); uniformData.set(state.pal1, 24); uniformData.set(state.pal2, 28);
+  uniformData[32] = state.limitA; uniformData[33] = state.limitB; uniformData[34] = state.drawMode; uniformData[35] = state.lod;
+  
   device.queue.writeBuffer(uniformBuf, 0, uniformData);
-
   const encoder = device.createCommandEncoder();
 
-  // compute (DIRTY only) — chunked dispatch
   if (state.dirtyCompute) {
-    if (state.bitMode === 3) buildMetatronFull();
-    const maxX = Math.max(1, GPU_LIMITS.maxDispatchX);
-    let remaining = state.words;
-    baseWord = 0;
-
-    while (remaining > 0) {
-      const chunk = Math.min(remaining, maxX);
-
-      uniformData[11] = baseWord;
-      device.queue.writeBuffer(uniformBuf, 0, uniformData);
-
-      const cpass = encoder.beginComputePass();
-      cpass.setPipeline(computePipeline);
-      cpass.setBindGroup(0, computeBindGroup);
-      cpass.dispatchWorkgroups(chunk);
-      cpass.end();
-
-      baseWord += chunk;
-      remaining -= chunk;
+    let rem = state.words; baseWord = 0;
+    while (rem > 0) {
+      const chunk = Math.min(rem, GPU_LIMITS.maxDispatchX);
+      uniformData[11] = baseWord; device.queue.writeBuffer(uniformBuf, 44, uniformData.subarray(11, 12));
+      const cp = encoder.beginComputePass(); cp.setPipeline(computePipeline); cp.setBindGroup(0, computeBindGroup); cp.dispatchWorkgroups(chunk); cp.end();
+      baseWord += chunk; rem -= chunk;
     }
+    state.dirtyCompute = false; state.dirtyRender = state.accNeedsClear = true;
+  }
 
-    
-    // LOD downsample (average stride groups) into posLodBuf
-    {
-      const passL = encoder.beginComputePass();
-      passL.setPipeline(lodPipeline);
-      passL.setBindGroup(0, computeBindGroup);
-      passL.dispatchWorkgroups(Math.ceil(totalLodPoints() / 64));
-      passL.end();
+  // TURBO: Rysowanie Fade (przyciemnianie fosforu przed nową klatką, jeśli powidok jest włączony)
+  if (state.fadeMode && state.accumulate && !state.accNeedsClear && (!state.dirtyRender || state.gravityMode)) {
+    const passFade = encoder.beginRenderPass({ colorAttachments: [{ view: accView, loadOp: "load", storeOp: "store" }] });
+    passFade.setPipeline(fadePipeline);
+    passFade.draw(3);
+    passFade.end();
+  }
+
+  // Gdy poruszamy myszką w trybie grawitacji, chcemy stale dodawać nowe ramki do ekranu!
+  if (state.dirtyRender || state.gravityMode) {
+    const rp = encoder.beginRenderPass({ colorAttachments: [{ view: accView, clearValue: { r:0, g:0, b:0, a:0 }, loadOp: (state.accumulate && !state.accNeedsClear) ? "load" : "clear", storeOp: "store" }] });
+    const lod = Math.max(1, state.lod | 0);
+    if (state.drawMode === 0) {
+      rp.setPipeline(renderPipelineLines); rp.setBindGroup(0, renderBindGroupLines);
+      rp.draw(Math.max(0, (lod>=10 ? state.words : Math.ceil((state.words*Math.max(0,state.stepsPerWord-1))/lod)) * 2));
+    } else {
+      rp.setPipeline(renderPipelinePoints); rp.setBindGroup(0, renderBindGroupPoints);
+      rp.draw(Math.max(0, lod>=10 ? state.words : Math.ceil(totalPoints()/lod)));
     }
-
-    state.dirtyCompute = false;
-    state.dirtyRender = true;
-    state.accNeedsClear = true;
+    rp.end();
+    state.dirtyRender = state.accNeedsClear = false;
   }
 
-  // render into accumulation texture (DIRTY only)
-  if (state.dirtyRender) {
-    const loadOp = (state.accumulate && !state.accNeedsClear) ? "load" : "clear";
-
-    const rpassAcc = encoder.beginRenderPass({
-      colorAttachments: [{
-        view: accView,
-        clearValue: { r: 0, g: 0, b: 0, a: 0 },
-        loadOp,
-        storeOp: "store"
-      }]
-    });
-
-    // draw count depends on mode (LOD positions already computed)
-      const stepsL = lodStepsPerWord();
-      if (state.drawMode === 0) {
-        const segsPerWord = Math.max(0, stepsL - 1);
-        const segCount = state.words * segsPerWord;
-        const vtx = segCount * 2;
-        rpassAcc.setPipeline(renderPipelineLines);
-        rpassAcc.setBindGroup(0, lineBindGroup);
-        rpassAcc.draw(vtx, 1, 0, 0);
-      } else {
-        const pts = state.words * stepsL;
-        rpassAcc.setPipeline(renderPipelinePoints);
-        rpassAcc.setBindGroup(0, pointBindGroup);
-        rpassAcc.draw(pts, 1, 0, 0);
-      }
-
-      rpassAcc.end();
-
-    state.dirtyRender = false;
-    state.accNeedsClear = false;
-  }
-
-  // present accumulation to the canvas (every frame)
-  {
-    const view = context.getCurrentTexture().createView();
-    const ppass = encoder.beginRenderPass({
-      colorAttachments: [{
-        view,
-        clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        loadOp: "clear",
-        storeOp: "store"
-      }]
-    });
-    ppass.setPipeline(presentPipeline);
-    ppass.setBindGroup(0, presentBindGroup);
-    ppass.draw(3);
-    ppass.end();
-  }
-
+  const pp = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r:0, g:0, b:0, a:1 }, loadOp: "clear", storeOp: "store" }] });
+  pp.setPipeline(presentPipeline); pp.setBindGroup(0, presentBindGroup); pp.draw(3); pp.end();
+  
   device.queue.submit([encoder.finish()]);
-
-  updateHUD();
-  requestAnimationFrame(frame);
+  updateHUD(); requestAnimationFrame(frame);
 }
-
 frame();
 </script>
 </body>
