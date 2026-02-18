@@ -3,33 +3,41 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — WebGPU Turtle (V5 Orbital-Turbo)</title>
+<title>Tempolux — WebGPU Turtle (V6 Groovebox)</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;}
   canvas{width:100vw;height:100vh;display:block;}
   .hud{
-    position:fixed; left:12px; top:12px;
-    color:rgba(255,255,255,.8); background:rgba(0,0,0,.4);
-    padding:12px 16px; border:1px solid rgba(255,255,255,.15);
+    position:fixed; left:12px; top:12px; width: 340px;
+    color:rgba(255,255,255,.85); background:rgba(0,0,0,.5);
+    padding:12px; border:1px solid rgba(255,255,255,.15);
     border-radius:12px; user-select:none; backdrop-filter: blur(10px);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.6);
-    display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.8);
+    display: flex; flex-direction: column; gap: 4px; font-size: 11px;
     max-height: 90vh; overflow-y: auto; scrollbar-width: none;
   }
   .hud b{color:#fff; font-weight:700;}
-  .hud .dim{color:rgba(255,255,255,.5);}
-  .hud hr{border:none; border-top:1px solid rgba(255,255,255,.1); margin: 6px 0; width:100%;}
-  .hud .title{color:#78ffd2; font-size: 14px; font-weight: bold; text-shadow: 0 0 8px rgba(120,255,210,0.4); margin-bottom: 4px;}
-  .ui-row{display:flex; justify-content:space-between; align-items:center; gap: 20px;}
-  .ui-label{color:rgba(255,255,255,.6);}
-  .ui-val{text-align: right; font-weight: bold;}
-  .ui-hotkey{display:inline-block; background:rgba(255,255,255,.1); padding:1px 5px; border-radius:4px; font-size:10px; margin-left:6px; color:#aaa;}
-  button {
-    appearance:none; border:1px solid rgba(255,255,255,.2); background:rgba(255,255,255,.1);
-    color:#fff; padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; transition: 0.2s;
+  .hud hr{border:none; border-top:1px solid rgba(255,255,255,.15); margin: 6px 0; width:100%;}
+  .hud .title{color:#ff5e94; font-size: 14px; font-weight: bold; text-shadow: 0 0 10px rgba(255,94,148,0.5); margin-bottom: 2px;}
+  
+  /* Groovebox Tracks */
+  .tracks{display:flex; gap: 6px; margin: 8px 0; justify-content: space-between;}
+  .tk{
+    flex:1; height: 32px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.2);
+    border-radius: 6px; display:flex; align-items:center; justify-content:center;
+    font-weight:bold; font-size:14px; color:#555; position: relative; overflow: hidden;
   }
-  button:hover{background:rgba(255,255,255,.25); box-shadow: 0 0 10px rgba(255,255,255,0.1);}
-  button:active{transform:translateY(1px)}
+  .tk.active { color: #fff; box-shadow: inset 0 0 10px rgba(255,255,255,0.2); }
+  .tk.playing { background: rgba(120,255,210,.15); border-color: #78ffd2; color: #78ffd2; }
+  .tk.selected { border-width: 2px; border-color: #fff; transform: translateY(-2px); }
+  .tk-progress { position: absolute; bottom: 0; left: 0; height: 4px; background: #ff5e94; width: 0%; transition: width 0.1s; }
+
+  /* UI Menu */
+  .ui-row{display:flex; justify-content:space-between; align-items:center; padding: 3px 6px; border-radius: 4px;}
+  .ui-row.cursor { background: rgba(255,255,255,0.15); border-left: 3px solid #ff5e94; }
+  .ui-label{color:rgba(255,255,255,.6);}
+  .ui-val{text-align: right; font-weight: bold; color: #fff;}
+  .hotkey{color:#ff5e94; font-size:10px; margin-left: 6px;}
 </style>
 </head>
 <body>
@@ -55,116 +63,187 @@ const context = canvas.getContext("webgpu");
 const format = navigator.gpu.getPreferredCanvasFormat();
 context.configure({ device, format, alphaMode: "premultiplied" });
 
-const GPU_LIMITS = { maxStorageBytes: device.limits.maxStorageBufferBindingSize, maxDispatchX: device.limits.maxComputeWorkgroupsPerDimension };
+// 8 Channels limit
+const NUM_TRACKS = 8;
+const MAX_PTS_PER_TRACK = 524288; // ~4M points total = 64MB buffer
 const BYTES_PER_POINT = 16;
-const maxPointsByStorage = Math.floor(GPU_LIMITS.maxStorageBytes / BYTES_PER_POINT);
-
-// --- STATE ---
-const DEFAULTS = {
-  words: 220, stepsPerWord: 420, stepLen: 0.02, angleDeg: 10.0, alpha: 0.65,
-  twisted: true, resetHeading: true, shapeMode: 2, typeMode: 1, bitMode: 0, colorMode: 0,
-  bgMode: 0, seed: 1337, limitA: 1.0, limitB: 1.0, panX: 0, panY: 0, zoom: 1.0, drawMode: 0, lod: 1,
-  emitterFollowsMouse: false, gravityFollowsMouse: false, accumulate: true,
-};
-
-const state = {
-  ...DEFAULTS,
-  emitters: [], gravities: [], 
-  mouseX: 0, mouseY: 0, xDown: false, zDown: false, dragging: false, lastX: 0, lastY: 0,
-  dirtyCompute: true, dirtyRender: true, accNeedsClear: true, warning: "",
-  palA: [0.5,0.5,0.5], palB: [0.5,0.5,0.5], palC: [1,1,1], palD: [0,0.3,0.6], bgCol: [0,0,0]
-};
-
-function clamp01(x){ return Math.max(0, Math.min(1, x)); }
-function wrap360(deg){ let d = deg % 360; if (d < 0) d += 360; return d; }
-function totalPoints() { return state.words * state.stepsPerWord; }
-
-// --- UI TEMPLATE ENGINE ---
-const lists = {
-  shape: ['Free', 'Square', 'Circle'], type: ['Free', 'Bounce', 'Refract'],
-  bits: ['Random', 'Fibo', 'Metatron'], color: ['Cos-Palette', 'BW', 'Voltage'],
-  bg: ['Black', 'White', 'Transparent', 'Grid', 'Random Color']
-};
-
-const UI_DEF = [
-  { type: 'title', label: 'Tempolux Turtle', sub: '(V5 Orbital-Turbo)' },
-  { type: 'custom', id: 'stats', html: () => `<span class="dim">Points: ${totalPoints().toLocaleString()} | Buf: ${Math.round(totalPoints()*16/1024/1024)}MB</span>` },
-  { type: 'custom', id: 'warn', html: () => state.warning ? `<span style="color:#ffd278">⚠ ${state.warning}</span>` : '' },
-  { type: 'row', html: `<button id="btnReset">Factory Reset</button> <span class="dim">Hold X = x10 | Hold Z = x0.1</span>` },
-  { type: 'hr' },
-  { type: 'info', label: 'Emitters (Max 4)', key: 'emitters', hotkey: 'E (Drop) | Shift+E (Clear) | M (Follow)' },
-  { type: 'info', label: 'Gravities (Max 4)', key: 'gravities', hotkey: 'W (Take/Drop) | Shift+W (Clear)' },
-  { type: 'hr' },
-  { type: 'toggle', label: 'Twisted', key: 'twisted', hotkey: 'T' },
-  { type: 'toggle', label: 'Reset Heading', key: 'resetHeading', hotkey: 'R' },
-  { type: 'toggle', label: 'Accumulate Film', key: 'accumulate', hotkey: 'A | K (Clear Film)' },
-  { type: 'list', label: 'Shape', key: 'shapeMode', opts: lists.shape, hotkey: 'S' },
-  { type: 'list', label: 'Boundary', key: 'typeMode', opts: lists.type, hotkey: 'Y' },
-  { type: 'list', label: 'Bit Source', key: 'bitMode', opts: lists.bits, hotkey: 'B' },
-  { type: 'list', label: 'Color Mode', key: 'colorMode', opts: lists.color, hotkey: 'C' },
-  { type: 'list', label: 'Background', key: 'bgMode', opts: lists.bg, hotkey: 'U' },
-  { type: 'list', label: 'Draw Mode', key: 'drawMode', opts: ['Lines', 'Points'], hotkey: 'D' },
-  { type: 'val', label: 'LOD (Detail)', key: 'lod', fmt: v => `${v}/10`, hotkey: 'L / Shift+L' },
-  { type: 'val', label: 'Angle', key: 'angleDeg', fmt: v => v.toFixed(2)+'°', hotkey: '- / =' },
-  { type: 'val', label: 'Step Length', key: 'stepLen', fmt: v => v.toFixed(5), hotkey: ', / .' },
-  { type: 'val', label: 'Opacity', key: 'alpha', fmt: v => v.toFixed(2), hotkey: 'O / P' },
-  { type: 'val', label: 'Zoom', key: 'zoom', fmt: v => v.toFixed(3), hotkey: 'Wheel | 0 (Reset)' },
-  { type: 'val', label: 'Words (Paths)', key: 'words', fmt: v => v, hotkey: '; / \'' },
-  { type: 'val', label: 'Steps per Word', key: 'stepsPerWord', fmt: v => v, hotkey: '[ / ]' },
-  { type: 'val', label: 'Limits (Size)', key: 'limitA', fmt: () => `A:${state.limitA.toFixed(2)} B:${state.limitB.toFixed(2)}`, hotkey: 'G/H | V/N' },
-  { type: 'val', label: 'Seed (Palette)', key: 'seed', fmt: v => v, hotkey: 'SPACE' },
-];
-
-function buildUI() {
-  hud.innerHTML = UI_DEF.map(item => {
-    if (item.type === 'title') return `<div class="title">${item.label} <span style="font-weight:normal; opacity:0.7">${item.sub}</span></div>`;
-    if (item.type === 'hr') return `<hr>`;
-    if (item.type === 'row') return `<div class="ui-row" style="justify-content:flex-start">${item.html}</div>`;
-    if (item.type === 'custom') return `<div id="ui_${item.id}"></div>`;
-    let valStr = `<span id="ui_${item.key}" class="ui-val"></span>`;
-    let labelStr = `<span class="ui-label">${item.label}</span>`;
-    let hotkeyStr = item.hotkey ? `<span class="ui-hotkey">${item.hotkey}</span>` : '';
-    if (item.type === 'info') return `<div style="margin-top:6px; color:#fff">${item.label} ${hotkeyStr}<div id="ui_${item.key}" style="color:#aaa; margin-bottom:4px"></div></div>`;
-    return `<div class="ui-row"><div>${labelStr} ${hotkeyStr}</div>${valStr}</div>`;
-  }).join('');
-  
-  document.getElementById("btnReset").onclick = () => {
-    Object.assign(state, DEFAULTS); state.emitters=[]; state.gravities=[];
-    state.seed = (Date.now()>>>0)^0x9e3779b9; reseedPalette();
-    state.dirtyCompute=true; state.dirtyRender=true; state.accNeedsClear=true;
-    updateUI();
-  };
-}
-
-function updateUI() {
-  UI_DEF.forEach(item => {
-    const el = document.getElementById(`ui_${item.key || item.id}`);
-    if (!el) return;
-    if (item.type === 'custom') el.innerHTML = item.html();
-    if (item.type === 'toggle') el.innerText = state[item.key] ? 'ON' : 'OFF';
-    if (item.type === 'list') el.innerText = item.opts[state[item.key]];
-    if (item.type === 'val') el.innerText = item.fmt(state[item.key]);
-    if (item.type === 'info') {
-      const arr = state[item.key];
-      let txt = arr.length === 0 ? 'None' : arr.map(p => `[${p.x.toFixed(2)}, ${p.y.toFixed(2)}]`).join(' ');
-      if (item.key === 'emitters' && state.emitterFollowsMouse) txt = `[Mouse Follow] ` + txt;
-      if (item.key === 'gravities' && state.gravityFollowsMouse) txt = `[Mouse Follow] ` + txt;
-      el.innerText = txt;
-    }
-  });
-}
 
 function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-function reseedPalette() {
-  const rnd = mulberry32(state.seed >>> 0);
-  state.palC = [1.0 + rnd()*1.5, 1.0 + rnd()*1.5, 1.0 + rnd()*1.5]; 
-  state.palD = [rnd(), rnd(), rnd()];
-  state.bgCol = [rnd(), rnd(), rnd()];
+function createTrack(id) {
+  const rnd = mulberry32(1337 + id * 100);
+  return {
+    active: false, words: 120, stepsPerWord: 400, stepLen: 0.02, angleDeg: 10.0 + id*5, alpha: 0.65,
+    twisted: true, resetHeading: true, shapeMode: 0, typeMode: 1, bitMode: 0, colorMode: 0,
+    limitA: 1.0, limitB: 1.0, emitX: 0, emitY: 0, seed: (Date.now()>>>0) ^ (id * 0x9e3779b9),
+    palC: [1.0+rnd(), 1.0+rnd(), 1.0+rnd()], palD: [rnd(), rnd(), rnd()]
+  };
 }
-reseedPalette(); buildUI();
 
-// --- WEBGPU BUFFERS ---
+const state = {
+  tracks: Array.from({length: NUM_TRACKS}, (_, i) => createTrack(i)),
+  selTrack: 0, uiCursor: 0, gravities: [],
+  panX: 0, panY: 0, zoom: 1.0, bgMode: 0, bgCol: [0,0,0], drawMode: 0, lod: 1, accumulate: true,
+  mouseX: 0, mouseY: 0, xDown: false, zDown: false, dirtyCompute: true, dirtyRender: true, accNeedsClear: true
+};
+state.tracks[0].active = true; // Turn on first track
+
+const lists = {
+  shape: ['Free', 'Square', 'Circle'], type: ['Free', 'Bounce', 'Refract'],
+  bits: ['Random', 'Fibo', 'Metatron'], color: ['Cos-Palette', 'BW', 'Voltage'],
+  bg: ['Black', 'White', 'Transparent', 'Grid', 'Random']
+};
+
+const MENU = [
+  { id: 'words', lbl: 'Paths (Words)', step: 10, min: 1, max: 200000, trk: true },
+  { id: 'stepsPerWord', lbl: 'Steps/Path', step: 20, min: 2, max: MAX_PTS_PER_TRACK, trk: true },
+  { id: 'angleDeg', lbl: 'Angle', step: 1.0, fmt: v=>v.toFixed(2)+'°', min: -3600, max: 3600, trk: true },
+  { id: 'stepLen', lbl: 'Step Length', step: 0.005, fmt: v=>v.toFixed(5), min: 0.00001, max: 10, trk: true },
+  { id: 'alpha', lbl: 'Opacity', step: 0.05, fmt: v=>v.toFixed(2), min: 0.01, max: 1.0, trk: true },
+  { id: 'shapeMode', lbl: 'Shape', type: 'list', opts: lists.shape, trk: true },
+  { id: 'limitA', lbl: 'Size (Radius/W)', step: 0.05, fmt: v=>v.toFixed(2), min: 0.05, max: 100, trk: true },
+  { id: 'limitB', lbl: 'Height (Square)', step: 0.05, fmt: v=>v.toFixed(2), min: 0.05, max: 100, trk: true },
+  { id: 'typeMode', lbl: 'Boundary', type: 'list', opts: lists.type, trk: true },
+  { id: 'twisted', lbl: 'Twisted', type: 'bool', trk: true },
+  { id: 'resetHeading', lbl: 'Reset Heading', type: 'bool', trk: true },
+  { id: 'bitMode', lbl: 'Bit Source', type: 'list', opts: lists.bits, trk: true },
+  { id: 'colorMode', lbl: 'Color Mode', type: 'list', opts: lists.color, trk: true },
+  { id: 'drawMode', lbl: 'Draw Mode', type: 'list', opts: ['Lines', 'Points'], trk: false },
+  { id: 'lod', lbl: 'LOD (Detail)', step: 1, min: 1, max: 10, fmt: v=>`${v}/10`, trk: false },
+  { id: 'bgMode', lbl: 'Background', type: 'list', opts: lists.bg, trk: false },
+];
+
+let holdTimers = {};
+let holdProgress = {};
+
+function reseed(id) {
+  const rnd = mulberry32(state.tracks[id].seed);
+  state.tracks[id].palC = [1.0+rnd(), 1.0+rnd(), 1.0+rnd()];
+  state.tracks[id].palD = [rnd(), rnd(), rnd()];
+  if(state.bgMode===4) state.bgCol = [rnd(), rnd(), rnd()];
+}
+
+function renderUI() {
+  const t = state.tracks[state.selTrack];
+  let tracksHtml = '<div class="tracks">';
+  for(let i=0; i<8; i++) {
+    let classes = ['tk'];
+    if(state.tracks[i].active) classes.push('playing', 'active');
+    if(i === state.selTrack) classes.push('selected');
+    let w = holdProgress[i] || 0;
+    tracksHtml += `<div class="${classes.join(' ')}">${i+1}<div class="tk-progress" style="width:${w}%"></div></div>`;
+  }
+  tracksHtml += '</div>';
+
+  let menuHtml = MENU.map((m, i) => {
+    let val = m.trk ? t[m.id] : state[m.id];
+    let vStr = m.type==='bool' ? (val?'ON':'OFF') : m.type==='list' ? m.opts[val] : (m.fmt ? m.fmt(val) : val);
+    let rowClass = i === state.uiCursor ? "ui-row cursor" : "ui-row";
+    return `<div class="${rowClass}"><span class="ui-label">${m.lbl} ${m.trk?'':'<span class="dim">(Global)</span>'}</span><span class="ui-val">${vStr}</span></div>`;
+  }).join('');
+
+  hud.innerHTML = `
+    <div class="title">Tempolux Groovebox <span class="dim" style="font-weight:normal; font-size:10px">(V6 Colliders)</span></div>
+    <div style="display:flex; justify-content:space-between; margin-bottom: 6px;">
+      <span class="dim">Arrows = Menu</span>
+      <span class="dim">Hold X/Z = Speed</span>
+    </div>
+    ${tracksHtml}
+    <div style="font-size:10px; text-align:center; color:#ff5e94; margin-bottom: 8px;">
+      M: Mute | E: Emitter | W: Gravity | Space: Seed
+    </div>
+    ${menuHtml}
+  `;
+}
+
+window.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (k === "x") { state.xDown = true; return; }
+  if (k === "z") { state.zDown = true; return; }
+  
+  // Track Select & Hold Reset
+  if (k >= '1' && k <= '8') {
+    let idx = parseInt(k) - 1;
+    if (state.selTrack !== idx) { state.selTrack = idx; renderUI(); }
+    if (!holdTimers[idx]) {
+      let start = Date.now();
+      holdTimers[idx] = setInterval(() => {
+        let p = (Date.now() - start) / 1000.0;
+        holdProgress[idx] = Math.min(100, p * 100);
+        if (p >= 1.0) { 
+          state.tracks[idx] = createTrack(idx); state.dirtyCompute = state.dirtyRender = state.accNeedsClear = true;
+          clearInterval(holdTimers[idx]); holdTimers[idx] = null; holdProgress[idx] = 0;
+        }
+        renderUI();
+      }, 50);
+    }
+    return;
+  }
+
+  const mul = state.xDown ? 10 : (state.zDown ? 0.1 : 1);
+  const m = MENU[state.uiCursor];
+  let chgC = false, chgR = false;
+  let target = m.trk ? state.tracks[state.selTrack] : state;
+
+  if (e.key === "ArrowUp") { state.uiCursor = (state.uiCursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
+  if (e.key === "ArrowDown") { state.uiCursor = (state.uiCursor + 1) % MENU.length; renderUI(); return; }
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    let dir = e.key === "ArrowRight" ? 1 : -1;
+    if (m.type === 'bool') target[m.id] = !target[m.id];
+    else if (m.type === 'list') target[m.id] = (target[m.id] + dir + m.opts.length) % m.opts.length;
+    else {
+      let step = m.step * mul;
+      if(m.id === 'words' || m.id === 'stepsPerWord') step = Math.max(1, Math.round(step));
+      target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + step * dir));
+    }
+    if(m.trk || m.id==='lod') chgC=true; else chgR=true;
+  }
+
+  if (k === "m") { state.tracks[state.selTrack].active = !state.tracks[state.selTrack].active; chgC=true; }
+  if (k === "e") { 
+    if(e.shiftKey) { state.tracks[state.selTrack].emitX = 0; state.tracks[state.selTrack].emitY = 0; }
+    else { state.tracks[state.selTrack].emitX = state.mouseX; state.tracks[state.selTrack].emitY = state.mouseY; }
+    chgC=true;
+  }
+  if (k === "w") {
+    if(e.shiftKey) state.gravities = [];
+    else { state.gravities.push({x: state.mouseX, y: state.mouseY}); if(state.gravities.length>8) state.gravities.shift(); }
+    chgC=true;
+  }
+  if (k === " ") { state.tracks[state.selTrack].seed = (Date.now()>>>0); reseed(state.selTrack); chgC=true; }
+  if (k === "a") { state.accumulate = !state.accumulate; state.accNeedsClear=true; }
+  if (k === "k") { state.accNeedsClear=true; }
+  if (k === "0") { state.panX = state.panY = 0; state.zoom = 1; chgR=true; }
+
+  // Quick Opacity
+  if (k === "o") { state.tracks[state.selTrack].alpha = Math.max(0.01, state.tracks[state.selTrack].alpha - 0.05*mul); chgR=true; }
+  if (k === "p") { state.tracks[state.selTrack].alpha = Math.min(1.0, state.tracks[state.selTrack].alpha + 0.05*mul); chgR=true; }
+
+  if(chgC) { state.dirtyCompute = state.dirtyRender = state.accNeedsClear = true; }
+  else if(chgR) { state.dirtyRender = state.accNeedsClear = true; }
+  renderUI();
+});
+
+window.addEventListener("keyup", e => {
+  const k = e.key.toLowerCase();
+  if (k === "x") state.xDown = false;
+  if (k === "z") state.zDown = false;
+  if (k >= '1' && k <= '8') {
+    let idx = parseInt(k) - 1;
+    clearInterval(holdTimers[idx]); holdTimers[idx] = null; holdProgress[idx] = 0; renderUI();
+  }
+});
+
+canvas.addEventListener("pointerdown", e => { if(e.button===0) state.xDown=true; else if(e.button===2) { e.preventDefault(); const a=document.createElement("a"); a.href=canvas.toDataURL("image/png"); a.download=`tempolux_${Date.now()}.png`; a.click(); }});
+canvas.addEventListener("pointerup", e => { if(e.button===0) state.xDown=false; });
+canvas.addEventListener("pointermove", e => {
+  const aspect = canvas.width / Math.max(1, canvas.height);
+  state.mouseX = ((e.clientX / canvas.clientWidth) * 2 - 1) * aspect / state.zoom - state.panX; 
+  state.mouseY = (1 - (e.clientY / canvas.clientHeight) * 2) / state.zoom - state.panY;
+});
+canvas.addEventListener("wheel", e => { e.preventDefault(); state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001))); state.dirtyRender = state.accNeedsClear = true; renderUI(); }, { passive:false });
+
+// --- WEBGPU ENGINE ---
 let accTex = null, accView = null;
 const accSampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 function recreateAccumTexture() {
@@ -173,371 +252,270 @@ function recreateAccumTexture() {
 }
 recreateAccumTexture();
 
-const UNIFORM_BYTES = 4 * 4 * 19;
-let uniformBuf = device.createBuffer({ size: UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-let posBuf = null, posBufBytes = 0;
+const BYTES_POS = 8 * MAX_PTS_PER_TRACK * BYTES_PER_POINT;
+const posBuf = device.createBuffer({ size: BYTES_POS, usage: GPUBufferUsage.STORAGE });
 
-function ensureBuffers() {
-  const bytes = totalPoints() * BYTES_PER_POINT;
-  if (!posBuf || posBufBytes < bytes) {
-    posBuf = device.createBuffer({ size: bytes, usage: GPUBufferUsage.STORAGE }); posBufBytes = bytes;
-    computeBindGroup = makeBindGroup(computePipeline.getBindGroupLayout(0));
-    renderBindGroupLines = makeBindGroup(renderPipelineLines.getBindGroupLayout(0));
-    renderBindGroupPoints = makeBindGroup(renderPipelinePoints.getBindGroupLayout(0));
-    state.dirtyCompute = state.dirtyRender = state.accNeedsClear = true;
-  }
-}
+// UBO: Global (4 vec4) + 8 Gravities (8 vec4) + 8 Tracks (8 * 6 vec4 = 48 vec4) = 60 vec4s = 960 bytes.
+const uniformBuf = device.createBuffer({ size: 1024, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
-// --- SHADERS ---
 const computeWGSL = /* wgsl */`
-struct Params {
-  v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, v3: vec4<f32>,
-  v4: vec4<f32>, v5: vec4<f32>, v6: vec4<f32>, v7: vec4<f32>, v8: vec4<f32>,
-  v9: vec4<f32>, // limitA, limitB, numEmitters, numGravities
-  emitters: array<vec4<f32>, 4>,
-  gravities: array<vec4<f32>, 4>,
-  v18: vec4<f32>, // bgMode, bgR, bgG, bgB
+struct Track {
+  geom: vec4<f32>,   // x:angleRad, y:stepLen, z:steps, w:words
+  flags: vec4<f32>,  // x:twist, y:resetH, z:shape, w:type
+  style: vec4<f32>,  // x:bitMode, y:seed, z:colMode, w:alpha
+  bounds: vec4<f32>, // x:limA, y:limB, z:emitX, w:emitY
+  palC: vec4<f32>,   // rgb, w: active (1.0 or 0.0)
+  palD: vec4<f32>,   // rgb, w: unused
 };
+
+struct Params {
+  global1: vec4<f32>, // panX, panY, zoom, aspect
+  global2: vec4<f32>, // bgMode, drawMode, lod, numGravs
+  global3: vec4<f32>, // bgR, bgG, bgB, unused
+  global4: vec4<f32>, // unused
+  gravs: array<vec4<f32>, 8>,
+  tracks: array<Track, 8>,
+};
+
 @group(0) @binding(0) var<uniform> P : Params;
-@group(0) @binding(1) var<storage, read_write> positions : array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> posBuf : array<vec4<f32>>;
 
 fn uhash(x: u32) -> u32 { var y = x; y ^= y >> 16u; y *= 0x7feb352du; y ^= y >> 15u; y *= 0x846ca68bu; y ^= y >> 16u; return y; }
 fn bit_random(w: u32, i: u32, s: u32) -> f32 { return f32(uhash(s ^ (w * 0x9e3779b9u) ^ (i * 0x85ebca6bu)) & 1u); }
 fn bit_fibo(i: u32) -> f32 { return select(1.0, 0.0, (i % 3u) == 0u); }
 struct Meta { bit: u32, l: u32, g: u32 };
-fn bit_metatron(lIn: u32, gIn: u32) -> Meta {
-  var l = lIn; var g = gIn; let par = countOneBits(l & g) & 1u;
-  return Meta(par, (l << 1u) ^ par, (g >> 1u) ^ (par << 31u));
-}
+fn bit_meta(lIn: u32, gIn: u32) -> Meta { var l=lIn; var g=gIn; let par=countOneBits(l&g)&1u; return Meta(par, (l<<1u)^par, (g>>1u)^(par<<31u)); }
 
-fn apply_bounds(pos: vec2<f32>, shp: u32, typ: u32, la: f32, lb: f32, emitPos: vec2<f32>) -> vec2<f32> {
+// Fizyka Kolizji
+fn apply_own(pos: vec2<f32>, shp: u32, typ: u32, la: f32, lb: f32, em: vec2<f32>) -> vec2<f32> {
   if (shp == 0u || typ == 0u) { return pos; }
-  let in_shp = select(dot(pos,pos) <= la*la, (pos.x >= -la) && (pos.x <= la) && (pos.y >= -lb) && (pos.y <= lb), shp == 1u);
-  if (in_shp) { return pos; }
-  if (typ == 2u) { return emitPos; }
-  var p = pos;
-  if (shp == 1u) {
-    if (p.x > la) { p.x = 2.0 * la - p.x; } else if (p.x < -la) { p.x = -2.0 * la - p.x; }
-    if (p.y > lb) { p.y = 2.0 * lb - p.y; } else if (p.y < -lb) { p.y = -2.0 * lb - p.y; }
-    return p;
+  var p = pos - em;
+  if (shp == 2u) {
+    let r2 = dot(p,p); if (r2 <= la*la) { return pos; }
+    if (typ == 2u) { return em; }
+    return em + p / sqrt(r2) * la;
   }
-  let r2 = dot(p, p); return select(p, p / sqrt(r2) * la, r2 > la*la);
+  var sq = p; var out = false;
+  if (sq.x > la) { sq.x = 2.0*la - sq.x; out = true; } else if (sq.x < -la) { sq.x = -2.0*la - sq.x; out = true; }
+  if (sq.y > lb) { sq.y = 2.0*lb - sq.y; out = true; } else if (sq.y < -lb) { sq.y = -2.0*lb - sq.y; out = true; }
+  if (out && typ == 2u) { return em; }
+  return em + sq;
 }
 
-@compute @workgroup_size(1)
+fn apply_obstacles(pos: vec2<f32>, myId: u32) -> vec2<f32> {
+  var p = pos;
+  for (var t = 0u; t < 8u; t++) {
+    if (t == myId || P.tracks[t].palC.w < 0.5) { continue; }
+    let shp = u32(P.tracks[t].flags.z);
+    let typ = u32(P.tracks[t].flags.w);
+    let la = P.tracks[t].bounds.x;
+    let lb = P.tracks[t].bounds.y;
+    let em = P.tracks[t].bounds.zw;
+    if (shp == 0u || typ == 0u) { continue; }
+    
+    let rel = p - em;
+    if (shp == 2u) {
+      let r2 = dot(rel, rel);
+      if (r2 < la*la) { 
+        if(typ==2u) { p = em + rel*1.5; } else { p = em + rel / sqrt(r2) * la; } 
+      }
+    } else if (shp == 1u) {
+      if (rel.x > -la && rel.x < la && rel.y > -lb && rel.y < lb) {
+        let dx = select(la - rel.x, rel.x - (-la), rel.x > 0.0);
+        let dy = select(lb - rel.y, rel.y - (-lb), rel.y > 0.0);
+        var res = rel;
+        if (dx < dy) { res.x = select(-la, la, rel.x > 0.0); } else { res.y = select(-lb, lb, rel.y > 0.0); }
+        if(typ==2u) { p = em + res*1.5; } else { p = em + res; }
+      }
+    }
+  }
+  return p;
+}
+
+@compute @workgroup_size(64, 1, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let word = u32(P.v2.w) + gid.x;
-  if (word >= u32(P.v0.w)) { return; }
-
-  let steps = u32(P.v0.z); let seed = u32(P.v2.y);
-  let numE = max(1u, u32(P.v9.z));
-  let eIdx = word % numE;
-  let startPos = P.emitters[eIdx].xy;
+  let tIdx = gid.y; let wIdx = gid.x;
+  if (tIdx >= 8u) { return; }
+  let T = P.tracks[tIdx];
+  if (T.palC.w < 0.5) { return; } // Muted
+  if (wIdx >= u32(T.geom.w)) { return; } // out of words
   
-  var pos = startPos;
-  var head = select((f32(uhash(seed ^ (word * 0x27d4eb2du)) % 6283u) / 1000.0) - 3.1415, 0.0, u32(P.v1.y) != 0u);
+  let steps = u32(T.geom.z); let seed = u32(T.style.y);
+  var pos = T.bounds.zw;
+  var head = select((f32(uhash(seed ^ (wIdx * 0x27d4eb2du)) % 6283u) / 1000.0) - 3.1415, 0.0, u32(T.flags.y) != 0u);
   var spin = 0.0; var volt = 0.0;
-  var l = uhash(seed ^ (word * 0x9e3779b9u)); var g = uhash(seed ^ (word * 0x85ebca6bu) ^ 0xA5A5A5A5u);
-  let base = word * steps;
-  positions[base] = vec4<f32>(pos, 0.0, volt);
+  var l = uhash(seed ^ (wIdx * 0x9e3779b9u)); var g = uhash(seed ^ (wIdx * 0x85ebca6bu) ^ 0xA5A5A5A5u);
+  
+  let base = tIdx * 524288u + wIdx * steps;
+  posBuf[base] = vec4<f32>(pos, 0.0, volt);
 
-  let numG = u32(P.v9.w);
-  let angStep = P.v0.x; let stpLen = P.v0.y;
+  let numG = u32(P.global2.w);
+  let aStep = T.geom.x; let len = T.geom.y;
 
   for (var i = 1u; i < steps; i++) {
     var bit = 0.0;
-    if (u32(P.v2.x) == 0u) { bit = bit_random(word, i, seed); }
-    else if (u32(P.v2.x) == 1u) { bit = bit_fibo(i); }
-    else { let r = bit_metatron(l, g); bit = f32(r.bit); l = r.l; g = r.g; }
+    if (u32(T.style.x) == 0u) { bit = bit_random(wIdx, i, seed); }
+    else if (u32(T.style.x) == 1u) { bit = bit_fibo(i); }
+    else { let r = bit_meta(l, g); bit = f32(r.bit); l = r.l; g = r.g; }
 
     volt += select(-1.0, 1.0, bit > 0.5);
-    let turn = select(-angStep, angStep, bit > 0.5);
-    if (u32(P.v1.x) != 0u) { spin += turn; head += spin; } else { head += turn; }
+    let turn = select(-aStep, aStep, bit > 0.5);
+    if (u32(T.flags.x) != 0u) { spin += turn; head += spin; } else { head += turn; }
 
     if (numG > 0u) {
       var pull = 0.0;
       for(var j=0u; j<numG; j++) {
-        let toG = P.gravities[j].xy - pos;
+        let toG = P.gravs[j].xy - pos;
         if (length(toG) > 0.001) {
-          var diff = atan2(toG.y, toG.x) - head;
-          diff = diff - 6.283185 * floor(diff / 6.283185 + 0.5);
-          pull += diff * 0.04; 
+          var diff = atan2(toG.y, toG.x) - head; diff = diff - 6.283185 * floor(diff / 6.283185 + 0.5); pull += diff * 0.04; 
         }
       }
       head += pull;
     }
 
-    pos += vec2<f32>(cos(head), sin(head)) * stpLen;
-    pos = apply_bounds(pos, u32(P.v1.z), u32(P.v1.w), max(0.0001, P.v9.x), max(0.0001, P.v9.y), startPos);
-    positions[base + i] = vec4<f32>(pos, bit, volt);
+    pos += vec2<f32>(cos(head), sin(head)) * len;
+    
+    // ZDERZENIA! (Najpierw przeszkody innych, potem własna klatka)
+    pos = apply_obstacles(pos, tIdx);
+    pos = apply_own(pos, u32(T.flags.z), u32(T.flags.w), T.bounds.x, T.bounds.y, T.bounds.zw);
+    
+    posBuf[base + i] = vec4<f32>(pos, bit, volt);
   }
 }
 `;
 
 const renderWGSL = /* wgsl */`
-struct Params { v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, v3: vec4<f32>, v4: vec4<f32>, v5: vec4<f32>, v6: vec4<f32>, v7: vec4<f32>, v8: vec4<f32>, v9: vec4<f32>, e: array<vec4<f32>,4>, g: array<vec4<f32>,4>, v18: vec4<f32> };
+struct Track { geom: vec4<f32>, flags: vec4<f32>, style: vec4<f32>, bounds: vec4<f32>, palC: vec4<f32>, palD: vec4<f32> };
+struct Params { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gravs: array<vec4<f32>,8>, tracks: array<Track,8> };
 @group(0) @binding(0) var<uniform> P : Params;
 @group(0) @binding(1) var<storage, read> posBuf : array<vec4<f32>>;
 struct VSOut { @builtin(position) pos: vec4<f32>, @location(0) col: vec4<f32> };
 
-fn get_col(word: u32, p: vec4<f32>) -> vec4<f32> {
-  let tW = f32(word) / max(1.0, f32(u32(P.v0.w) - 1u)); var rgb = vec3<f32>(1.0);
-  if (u32(P.v2.z) == 0u) {
-    rgb = P.v5.xyz + P.v6.xyz * cos(6.283185 * (P.v7.xyz * (tW + p.z*0.15) + P.v8.xyz));
+fn get_col(T: Track, word: u32, p: vec4<f32>) -> vec4<f32> {
+  let tW = f32(word) / max(1.0, f32(u32(T.geom.w) - 1u)); var rgb = vec3<f32>(1.0);
+  if (u32(T.style.z) == 0u) {
+    rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(6.283185 * (T.palC.xyz * (tW + p.z*0.15) + T.palD.xyz));
     rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (0.85 + 0.25 * p.z);
-  } else if (u32(P.v2.z) == 1u) {
-    rgb = vec3<f32>(select(0.04, 1.0, p.z > 0.5));
+  } else if (u32(T.style.z) == 1u) { rgb = vec3<f32>(select(0.04, 1.0, p.z > 0.5));
   } else {
-    let n = clamp(p.w / max(1.0, f32(u32(P.v0.z) - 1u)), -1.0, 1.0);
+    let n = clamp(p.w / max(1.0, f32(u32(T.geom.z) - 1u)), -1.0, 1.0);
     rgb = select(mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.0, 0.0), abs(n)), mix(vec3<f32>(1.0), vec3<f32>(0.0, 0.35, 1.0), abs(n)), n >= 0.0);
   }
-  return vec4<f32>(rgb, P.v4.x);
+  return vec4<f32>(rgb, T.style.w); // Alpha z kanału!
 }
-fn to_clip(p: vec4<f32>) -> vec4<f32> { var xy = (p.xy + P.v3.xy) * P.v3.z; xy.x /= max(0.0001, P.v3.w); return vec4<f32>(xy, 0.0, 1.0); }
 
-@vertex fn vs_lines(@builtin(vertex_index) vid: u32) -> VSOut {
-  let sP = max(0u, u32(P.v0.z) - 1u); let stride = max(1u, u32(P.v4.z));
-  let safeS = select(min((vid / 2u) * stride, max(0u, u32(P.v0.w) * sP - 1u)), min(vid / 2u, max(0u, u32(P.v0.w) - 1u)) * sP + max(0u, sP - 1u), stride >= 10u);
-  let p = posBuf[(safeS / sP) * u32(P.v0.z) + (safeS % sP) + (vid % 2u)];
-  return VSOut(to_clip(p), get_col(safeS / sP, p));
+@vertex fn vs_lines(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VSOut {
+  let T = P.tracks[iid];
+  if(T.palC.w < 0.5) { return VSOut(vec4<f32>(2.0,2.0,2.0,0.0), vec4<f32>(0.0)); } // Muted
+  
+  let sP = max(0u, u32(T.geom.z) - 1u); let stride = max(1u, u32(P.g2.z));
+  let safeS = select(min((vid / 2u) * stride, max(0u, u32(T.geom.w) * sP - 1u)), min(vid / 2u, max(0u, u32(T.geom.w) - 1u)) * sP + max(0u, sP - 1u), stride >= 10u);
+  let p = posBuf[iid * 524288u + (safeS / sP) * u32(T.geom.z) + (safeS % sP) + (vid % 2u)];
+  
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= max(0.0001, P.g1.w);
+  return VSOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, safeS / sP, p));
 }
-@vertex fn vs_points(@builtin(vertex_index) vid: u32) -> VSOut {
-  let st = max(1u, u32(P.v4.z));
-  let idx = select(min(vid * st, max(0u, u32(P.v0.w) * u32(P.v0.z) - 1u)), min(vid, max(0u, u32(P.v0.w) - 1u)) * u32(P.v0.z) + max(0u, u32(P.v0.z) - 1u), st >= 10u);
-  return VSOut(to_clip(posBuf[idx]), get_col(idx / u32(P.v0.z), posBuf[idx]));
+
+@vertex fn vs_points(@builtin(vertex_index) vid: u32, @builtin(instance_index) iid: u32) -> VSOut {
+  let T = P.tracks[iid];
+  if(T.palC.w < 0.5) { return VSOut(vec4<f32>(2.0), vec4<f32>(0.0)); }
+  
+  let st = max(1u, u32(P.g2.z));
+  let idx = select(min(vid * st, max(0u, u32(T.geom.w) * u32(T.geom.z) - 1u)), min(vid, max(0u, u32(T.geom.w) - 1u)) * u32(T.geom.z) + max(0u, u32(T.geom.z) - 1u), st >= 10u);
+  let p = posBuf[iid * 524288u + idx];
+  
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= max(0.0001, P.g1.w);
+  return VSOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, idx / u32(T.geom.z), p));
 }
 @fragment fn fs(in: VSOut) -> @location(0) vec4<f32> { return in.col; }
 `;
 
 const presentWGSL = /* wgsl */`
-struct Params { v0: vec4<f32>, v1: vec4<f32>, v2: vec4<f32>, v3: vec4<f32>, v4: vec4<f32>, v5: vec4<f32>, v6: vec4<f32>, v7: vec4<f32>, v8: vec4<f32>, v9: vec4<f32>, e: array<vec4<f32>,4>, g: array<vec4<f32>,4>, v18: vec4<f32> };
+struct Params { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32> };
 @group(0) @binding(0) var samp : sampler; @group(0) @binding(1) var tex  : texture_2d<f32>; @group(0) @binding(2) var<uniform> P : Params;
 struct VSOut { @builtin(position) pos : vec4<f32>, @location(0) uv : vec2<f32> };
-
 @vertex fn vs(@builtin(vertex_index) vid: u32) -> VSOut {
   var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
   var u = array<vec2<f32>, 3>(vec2<f32>(0.0, 1.0), vec2<f32>(2.0, 1.0), vec2<f32>(0.0, -1.0));
   return VSOut(vec4<f32>(p[vid], 0.0, 1.0), u[vid]);
 }
-
 @fragment fn fs(in: VSOut) -> @location(0) vec4<f32> { 
-  let fg = textureSample(tex, samp, in.uv);
-  let mode = u32(P.v18.x);
-  if (mode == 2u) { return fg; }
-  var bg = vec3<f32>(0.0);
+  let fg = textureSample(tex, samp, in.uv); let mode = u32(P.g2.x);
+  if (mode == 2u) { return fg; } var bg = vec3<f32>(0.0);
   if (mode == 1u) { bg = vec3<f32>(1.0); }
-  else if (mode == 3u) {
-     let px = in.uv * vec2<f32>(40.0 * P.v3.w, 40.0);
-     bg = vec3<f32>(select(0.08, 0.2, (px.x % 1.0 < 0.05) || (px.y % 1.0 < 0.05)));
-  }
-  else if (mode == 4u) { bg = P.v18.yzw; }
+  else if (mode == 3u) { let px = in.uv * vec2<f32>(40.0 * P.g1.w, 40.0); bg = vec3<f32>(select(0.08, 0.2, (px.x % 1.0 < 0.05) || (px.y % 1.0 < 0.05))); }
+  else if (mode == 4u) { bg = P.g3.xyz; }
   return vec4<f32>(mix(bg, fg.rgb, clamp(fg.a, 0.0, 1.0)), 1.0);
 }
 `;
 
-async function compile(code, lbl) {
-  const m = device.createShaderModule({ code, label: lbl });
-  const info = await m.getCompilationInfo();
-  if (info.messages.some(msg => msg.type === "error")) throw new Error(`${lbl} WGSL error`);
-  return m;
-}
+async function compile(code) { const m = device.createShaderModule({code}); await m.getCompilationInfo(); return m; }
+const cMod = await compile(computeWGSL), rMod = await compile(renderWGSL), pMod = await compile(presentWGSL);
+const cp = device.createComputePipeline({ layout: "auto", compute: { module: cMod, entryPoint: "main" }});
+const blend = { color: { srcFactor: "src-alpha", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" } };
+const rpL = device.createRenderPipeline({ layout: "auto", vertex: { module: rMod, entryPoint: "vs_lines" }, fragment: { module: rMod, entryPoint: "fs", targets: [{ format, blend }] }, primitive: { topology: "line-list" }});
+const rpP = device.createRenderPipeline({ layout: "auto", vertex: { module: rMod, entryPoint: "vs_points" }, fragment: { module: rMod, entryPoint: "fs", targets: [{ format, blend }] }, primitive: { topology: "point-list" }});
+const pp = device.createRenderPipeline({ layout: "auto", vertex: { module: pMod, entryPoint: "vs" }, fragment: { module: pMod, entryPoint: "fs", targets: [{ format }] }, primitive: { topology: "triangle-list" }});
 
-const computeModule = await compile(computeWGSL, "compute");
-const renderModule  = await compile(renderWGSL,  "render");
-const presentModule = await compile(presentWGSL, "present");
+const cBG = device.createBindGroup({ layout: cp.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: posBuf } }]});
+const rBGL = device.createBindGroup({ layout: rpL.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: posBuf } }]});
+const rBGP = device.createBindGroup({ layout: rpP.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: posBuf } }]});
+let pBG; function updatePresent() { pBG = device.createBindGroup({ layout: pp.getBindGroupLayout(0), entries: [{ binding: 0, resource: accSampler }, { binding: 1, resource: accView }, { binding: 2, resource: { buffer: uniformBuf } }]}); } updatePresent();
 
-const computePipeline = device.createComputePipeline({ layout: "auto", compute: { module: computeModule, entryPoint: "main" }});
-const blendState = { color: { srcFactor: "src-alpha", dstFactor: "one", operation: "add" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" } };
-
-const renderPipelineLines = device.createRenderPipeline({ layout: "auto", vertex: { module: renderModule, entryPoint: "vs_lines" }, fragment: { module: renderModule, entryPoint: "fs", targets: [{ format, blend: blendState }] }, primitive: { topology: "line-list" }});
-const renderPipelinePoints = device.createRenderPipeline({ layout: "auto", vertex: { module: renderModule, entryPoint: "vs_points" }, fragment: { module: renderModule, entryPoint: "fs", targets: [{ format, blend: blendState }] }, primitive: { topology: "point-list" }});
-const presentPipeline = device.createRenderPipeline({ layout: "auto", vertex: { module: presentModule, entryPoint: "vs" }, fragment: { module: presentModule, entryPoint: "fs", targets: [{ format }] }, primitive: { topology: "triangle-list" }});
-
-function makeBindGroup(layout) { return device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: uniformBuf } }, { binding: 1, resource: { buffer: posBuf } }] }); }
-let computeBindGroup, renderBindGroupLines, renderBindGroupPoints, presentBindGroup;
-
-function updatePresentGroup() {
-  presentBindGroup = device.createBindGroup({ layout: presentPipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: accSampler }, { binding: 1, resource: accView }, { binding: 2, resource: { buffer: uniformBuf } }]});
-}
-updatePresentGroup();
-
-// --- INPUTS ---
-canvas.addEventListener("contextmenu", e => e.preventDefault());
-canvas.addEventListener("pointerdown", e => { if (e.button===0) { state.dragging=true; state.lastX=e.clientX; state.lastY=e.clientY; canvas.setPointerCapture(e.pointerId); } else if(e.button===2) downloadScreenshot(); });
-canvas.addEventListener("pointerup", e => { if (e.button===0) state.dragging=false; });
-canvas.addEventListener("pointermove", e => {
-  const aspect = canvas.width / Math.max(1, canvas.height);
-  state.mouseX = ((e.clientX / canvas.clientWidth) * 2 - 1) * aspect / state.zoom - state.panX; 
-  state.mouseY = (1 - (e.clientY / canvas.clientHeight) * 2) / state.zoom - state.panY;
-
-  if (state.emitterFollowsMouse || state.gravityFollowsMouse) { state.dirtyCompute = state.dirtyRender = true; }
-  if (!state.dragging) return;
-  state.panX += (e.clientX - state.lastX) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
-  state.panY -= (e.clientY - state.lastY) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
-  state.lastX = e.clientX; state.lastY = e.clientY;
-  state.dirtyRender = state.accNeedsClear = true;
-});
-canvas.addEventListener("wheel", e => {
-  e.preventDefault(); state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
-  state.dirtyRender = state.accNeedsClear = true;
-}, { passive:false });
-
-function downloadScreenshot() {
-  const a = document.createElement("a"); a.href = canvas.toDataURL("image/png");
-  a.download = `tempolux_${new Date().toISOString().replace(/[:.]/g,"-")}.png`;
-  document.body.appendChild(a); a.click(); a.remove();
-}
-
-window.addEventListener("keydown", e => {
-  if (e.target.tagName === "BUTTON") return;
-  const k = e.key.toLowerCase();
-  
-  if (k === "x") { state.xDown = true; return; }
-  if (k === "z") { state.zDown = true; return; }
-
-  const mul = state.xDown ? 10 : (state.zDown ? 0.1 : 1);
-  const intMul10 = Math.max(1, Math.round(10 * mul));
-  const intMul20 = Math.max(1, Math.round(20 * mul));
-  
-  let chgC = false, chgR = false;
-
-  if (k==="t") { state.twisted=!state.twisted; chgC=true; }
-  else if (k==="r") { state.resetHeading=!state.resetHeading; chgC=true; }
-  else if (k==="s") { state.shapeMode=(state.shapeMode+1)%3; chgC=true; }
-  else if (k==="y") { state.typeMode=(state.typeMode+1)%3; chgC=true; }
-  else if (k==="b") { state.bitMode=(state.bitMode+1)%3; chgC=true; }
-  else if (k==="c") { state.colorMode=(state.colorMode+1)%3; chgR=true; }
-  else if (k==="u") { state.bgMode=(state.bgMode+1)%5; chgR=true; }
-  else if (k==="d") { state.drawMode=1-state.drawMode; chgR=true; }
-  else if (k==="l") { state.lod = Math.max(1, Math.min(10, state.lod + (e.shiftKey?-1:1))); chgR=true; }
-  else if (k==="a") { state.accumulate=!state.accumulate; state.accNeedsClear=true; }
-  else if (k==="k") { state.accNeedsClear=true; }
-  
-  // Twarde mapowanie Kąta
-  else if (k==="-"||k==="_") { state.angleDeg = wrap360(state.angleDeg - 1.0 * mul); chgC=true; }
-  else if (k==="="||k==="+") { state.angleDeg = wrap360(state.angleDeg + 1.0 * mul); chgC=true; }
-  
-  else if (k==="o") { state.alpha=clamp01(state.alpha-0.01*mul); chgR=true; }
-  else if (k==="p") { state.alpha=clamp01(state.alpha+0.01*mul); chgR=true; }
-  
-  // Słowa bez shifta
-  else if (k===";") { state.words=Math.max(1,state.words - intMul10); chgC=true; }
-  else if (k==="'") { state.words=Math.min(200000,state.words + intMul10); chgC=true; }
-  else if (k==="[") { state.stepsPerWord=Math.max(16,state.stepsPerWord - intMul20); chgC=true; }
-  else if (k==="]") { state.stepsPerWord=Math.min(200000,state.stepsPerWord + intMul20); chgC=true; }
-  
-  else if (k===".") { state.stepLen=Math.min(20.0,state.stepLen*Math.pow(1.08,mul)); chgC=true; }
-  else if (k===",") { state.stepLen=Math.max(0.00001,state.stepLen/Math.pow(1.08,mul)); chgC=true; }
-  else if (k==="g") { state.limitA=Math.max(0.05,state.limitA-0.05*mul); chgC=true; }
-  else if (k==="h") { state.limitA=Math.min(20000,state.limitA+0.05*mul); chgC=true; }
-  else if (k==="v" && state.shapeMode===1) { state.limitB=Math.max(0.05,state.limitB-0.05*mul); chgC=true; }
-  else if (k==="n" && state.shapeMode===1) { state.limitB=Math.min(20000,state.limitB+0.05*mul); chgC=true; }
-  else if (e.key===" ") { state.seed=(state.seed*1664525+1013904223)>>>0; reseedPalette(); chgC=chgR=true; }
-  else if (k==="0") { state.panX=state.panY=0; state.zoom=1; chgR=true; }
-  
-  // Multi Systems
-  else if (k==="m") { state.emitterFollowsMouse = !state.emitterFollowsMouse; chgC=true; }
-  else if (k==="e") { 
-    if(e.shiftKey) state.emitters = []; 
-    else { state.emitters.push({x: state.mouseX, y: state.mouseY}); if(state.emitters.length>4) state.emitters.shift(); }
-    chgC=true;
-  }
-  else if (k==="w") {
-    if(e.shiftKey) { state.gravities = []; state.gravityFollowsMouse = false; }
-    else { 
-      if (!state.gravityFollowsMouse) state.gravityFollowsMouse = true;
-      else { state.gravityFollowsMouse = false; state.gravities.push({x: state.mouseX, y: state.mouseY}); if(state.gravities.length>4) state.gravities.shift(); }
-    }
-    chgC=true;
-  }
-
-  if (chgC) { state.dirtyCompute=true; state.dirtyRender=true; state.accNeedsClear=true; }
-  else if (chgR) { state.dirtyRender=true; state.accNeedsClear=true; }
-  if (chgC || chgR) updateUI();
-});
-window.addEventListener("keyup", e => { 
-  const k = e.key.toLowerCase();
-  if(k==="x") state.xDown=false; 
-  if(k==="z") state.zDown=false; 
-});
-
-// --- RENDER LOOP ---
-const uniformData = new Float32Array(UNIFORM_BYTES / 4);
+const uData = new Float32Array(1024 / 4);
 
 function frame() {
-  if (resizeCanvas()) { recreateAccumTexture(); updatePresentGroup(); }
-  state.warning = "";
-  if (state.words > GPU_LIMITS.maxDispatchX) { state.words = GPU_LIMITS.maxDispatchX; state.warning = `words capped by GPU: ${state.words}`; updateUI(); }
-  ensureBuffers();
+  if (resizeCanvas()) { recreateAccumTexture(); updatePresent(); }
   
-  if(state.emitterFollowsMouse) {
-    if(state.emitters.length===0) state.emitters.push({x: state.mouseX, y: state.mouseY});
-    else { state.emitters[0].x = state.mouseX; state.emitters[0].y = state.mouseY; }
-    state.dirtyCompute = state.dirtyRender = true;
-  }
-
-  uniformData[0] = state.angleDeg*(Math.PI/180); uniformData[1] = state.stepLen; uniformData[2] = state.stepsPerWord; uniformData[3] = state.words;
-  uniformData[4] = state.twisted?1:0; uniformData[5] = state.resetHeading?1:0; uniformData[6] = state.shapeMode; uniformData[7] = state.typeMode;
-  uniformData[8] = state.bitMode; uniformData[9] = state.seed; uniformData[10] = state.colorMode;
-  uniformData[12] = state.panX; uniformData[13] = state.panY; uniformData[14] = state.zoom; uniformData[15] = canvas.width/Math.max(1,canvas.height);
-  uniformData[16] = state.alpha; uniformData[17] = state.drawMode; uniformData[18] = state.lod;
+  uData[0]=state.panX; uData[1]=state.panY; uData[2]=state.zoom; uData[3]=canvas.width/Math.max(1,canvas.height);
+  uData[4]=state.bgMode; uData[5]=state.drawMode; uData[6]=state.lod; uData[7]=state.gravities.length;
+  uData[8]=state.bgCol[0]; uData[9]=state.bgCol[1]; uData[10]=state.bgCol[2];
   
-  uniformData.set(state.palA, 20); uniformData.set(state.palB, 24); uniformData.set(state.palC, 28); uniformData.set(state.palD, 32);
-  uniformData[36] = state.limitA; uniformData[37] = state.limitB; 
-  uniformData[38] = Math.max(1, state.emitters.length);
+  for(let i=0; i<8; i++) { const g = state.gravities[i]||{x:0,y:0}; uData[16 + i*4]=g.x; uData[17 + i*4]=g.y; }
   
-  // Gravities Compilation
-  let activeGravs = [...state.gravities];
-  if (state.gravityFollowsMouse) activeGravs.push({x: state.mouseX, y: state.mouseY});
-  const finalGravs = activeGravs.slice(-4);
-  uniformData[39] = finalGravs.length;
-  
-  for(let i=0; i<4; i++) {
-    const e = state.emitters[i] || {x:0, y:0};
-    uniformData[40 + i*4] = e.x; uniformData[41 + i*4] = e.y;
-  }
-  for(let i=0; i<4; i++) {
-    const g = finalGravs[i] || {x:0, y:0};
-    uniformData[56 + i*4] = g.x; uniformData[57 + i*4] = g.y;
+  let maxW = 1;
+  for(let i=0; i<8; i++) {
+    const t = state.tracks[i]; const off = 48 + i*24;
+    uData[off] = t.angleDeg*(Math.PI/180); uData[off+1] = t.stepLen; uData[off+2] = t.stepsPerWord; uData[off+3] = t.words;
+    uData[off+4] = t.twisted?1:0; uData[off+5] = t.resetHeading?1:0; uData[off+6] = t.shapeMode; uData[off+7] = t.typeMode;
+    uData[off+8] = t.bitMode; uData[off+9] = t.seed; uData[off+10] = t.colorMode; uData[off+11] = t.alpha;
+    uData[off+12] = t.limitA; uData[off+13] = t.limitB; uData[off+14] = t.emitX; uData[off+15] = t.emitY;
+    uData[off+16] = t.palC[0]; uData[off+17] = t.palC[1]; uData[off+18] = t.palC[2]; uData[off+19] = t.active?1.0:0.0;
+    uData[off+20] = t.palD[0]; uData[off+21] = t.palD[1]; uData[off+22] = t.palD[2];
+    if (t.active && t.words > maxW) maxW = t.words;
   }
   
-  uniformData[72] = state.bgMode;
-  uniformData[73] = state.bgCol[0]; uniformData[74] = state.bgCol[1]; uniformData[75] = state.bgCol[2];
-
-  device.queue.writeBuffer(uniformBuf, 0, uniformData);
+  device.queue.writeBuffer(uniformBuf, 0, uData);
   const encoder = device.createCommandEncoder();
 
   if (state.dirtyCompute) {
-    let rem = state.words, bw = 0;
-    while (rem > 0) {
-      const chunk = Math.min(rem, GPU_LIMITS.maxDispatchX);
-      uniformData[11] = bw; device.queue.writeBuffer(uniformBuf, 44, uniformData.subarray(11, 12));
-      const cp = encoder.beginComputePass(); cp.setPipeline(computePipeline); cp.setBindGroup(0, computeBindGroup); cp.dispatchWorkgroups(chunk); cp.end();
-      bw += chunk; rem -= chunk;
-    }
+    const pass = encoder.beginComputePass(); pass.setPipeline(cp); pass.setBindGroup(0, cBG);
+    pass.dispatchWorkgroups(Math.ceil(maxW / 64), 8, 1); pass.end();
     state.dirtyCompute = false; state.dirtyRender = state.accNeedsClear = true;
   }
 
-  if (state.dirtyRender || finalGravs.length > 0) {
+  if (state.dirtyRender || state.gravities.length > 0) {
     const rp = encoder.beginRenderPass({ colorAttachments: [{ view: accView, clearValue: { r:0, g:0, b:0, a:0 }, loadOp: (state.accumulate && !state.accNeedsClear) ? "load" : "clear", storeOp: "store" }] });
     const lod = Math.max(1, state.lod | 0);
     if (state.drawMode === 0) {
-      rp.setPipeline(renderPipelineLines); rp.setBindGroup(0, renderBindGroupLines);
-      rp.draw(Math.max(0, (lod>=10 ? state.words : Math.ceil((state.words*Math.max(0,state.stepsPerWord-1))/lod)) * 2));
+      rp.setPipeline(rpL); rp.setBindGroup(0, rBGL);
+      let maxSegs = 0;
+      for(let i=0; i<8; i++){ if(state.tracks[i].active) maxSegs = Math.max(maxSegs, state.tracks[i].words * Math.max(0, state.tracks[i].stepsPerWord-1)); }
+      rp.draw(Math.max(0, (lod>=10 ? maxW : Math.ceil(maxSegs/lod)) * 2), 8);
     } else {
-      rp.setPipeline(renderPipelinePoints); rp.setBindGroup(0, renderBindGroupPoints);
-      rp.draw(Math.max(0, lod>=10 ? state.words : Math.ceil(totalPoints()/lod)));
+      rp.setPipeline(rpP); rp.setBindGroup(0, rBGP);
+      let maxPts = 0;
+      for(let i=0; i<8; i++){ if(state.tracks[i].active) maxPts = Math.max(maxPts, state.tracks[i].words * state.tracks[i].stepsPerWord); }
+      rp.draw(Math.max(0, lod>=10 ? maxW : Math.ceil(maxPts/lod)), 8);
     }
-    rp.end();
-    state.dirtyRender = state.accNeedsClear = false;
+    rp.end(); state.dirtyRender = state.accNeedsClear = false;
   }
 
-  const pp = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r:0, g:0, b:0, a:1 }, loadOp: "clear", storeOp: "store" }] });
-  pp.setPipeline(presentPipeline); pp.setBindGroup(0, presentBindGroup); pp.draw(3); pp.end();
-  device.queue.submit([encoder.finish()]);
-  requestAnimationFrame(frame);
+  const ppass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r:0, g:0, b:0, a:1 }, loadOp: "clear", storeOp: "store" }] });
+  ppass.setPipeline(pp); ppass.setBindGroup(0, pBG); ppass.draw(3); ppass.end();
+  device.queue.submit([encoder.finish()]); requestAnimationFrame(frame);
 }
-frame();
+renderUI(); frame();
 </script>
 </body>
 </html>
