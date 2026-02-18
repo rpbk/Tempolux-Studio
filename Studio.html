@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7 Glass Terminal</title>
+<title>Tempolux — V7.2 Glass Terminal</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -11,44 +11,45 @@
   /* GLASS TERMINAL UI */
   .hud{
     position:fixed; left:12px; top:12px;
-    width: fit-content; min-width: 260px;
+    width: fit-content; min-width: 240px;
     color: #ccc;
     background: rgba(0, 0, 0, 0.6);
-    padding: 10px 14px;
+    padding: 8px 12px;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 4px;
+    border-radius: 2px;
     backdrop-filter: blur(12px);
     box-shadow: 0 10px 40px rgba(0,0,0,0.8);
-    display: flex; flex-direction: column; gap: 2px;
-    font-size: 11px; user-select:none; pointer-events: none; /* Click through for panning */
+    display: flex; flex-direction: column; gap: 1px;
+    font-size: 11px; user-select:none; pointer-events: none;
   }
   
-  .title { color: #fff; font-weight: bold; margin-bottom: 6px; letter-spacing: 1px; }
+  .header { display:flex; justify-content:space-between; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px; }
+  .title { color: #fff; font-weight: bold; letter-spacing: 1px; }
+  .info-bit { font-size: 9px; color: #777; margin-left: 8px; }
+  .info-active { color: #ff5e94; font-weight:bold; }
+  
   .dim { color: #666; }
   .accent { color: #78ffd2; }
   .warn { color: #ff5e94; }
 
-  /* Track Selector ASCII Style */
+  /* Track Selector */
   .tracks { 
-    display: flex; gap: 8px; margin-bottom: 8px; font-size: 12px; 
-    font-weight: bold; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;
+    display: flex; gap: 10px; margin-bottom: 6px; font-size: 12px; 
+    font-weight: bold; padding-bottom: 4px; border-bottom: 1px solid rgba(255,255,255,0.05);
   }
-  .tk { color: #444; transition: color 0.1s; }
+  .tk { color: #444; transition: color 0.1s; cursor:pointer; }
   .tk.active { color: #aaa; }
   .tk.selected { color: #fff; text-shadow: 0 0 8px rgba(255,255,255,0.5); }
-  .tk.following { color: #78ffd2; }
+  .tk.muted { color: #333; text-decoration: line-through; }
 
   /* Menu Rows */
   .ui-row {
-    display: flex; justify-content: space-between; align-items: center; gap: 24px;
-    padding: 2px 4px; border-radius: 2px; transition: background 0.1s;
+    display: flex; justify-content: space-between; align-items: center; gap: 20px;
+    padding: 1px 4px; border-radius: 2px; transition: background 0.05s;
   }
-  .ui-row.cursor { border-left: 2px solid #78ffd2; padding-left: 2px; background: rgba(255,255,255,0.05); }
-  .ui-row.flash { background: rgba(255,255,255,0.4) !important; color: #000; }
-  .key-hint { color: #555; font-size: 9px; margin-right: 4px; display: inline-block; width: 12px; text-align: center;}
-  
-  /* Status Line */
-  .status { margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 6px; color: #777; font-size: 10px; line-height: 1.4; }
+  .ui-row.cursor { border-left: 2px solid #78ffd2; padding-left: 2px; background: rgba(255,255,255,0.08); }
+  .ui-row.flash { background: #fff !important; color: #000 !important; }
+  .key-hint { color: #555; font-size: 9px; margin-right: 6px; display: inline-block; width: 14px; text-align: center;}
 </style>
 </head>
 <body>
@@ -101,7 +102,7 @@ const state = {
   panX: 0, panY: 0, zoom: 1.0, 
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, xDown: false, zDown: false,
-  ePhase: 0, wPhase: 0 // 0=idle, 1=following
+  ePhase: 0, wPhase: 0
 };
 
 // --- UI DEFINITION ---
@@ -111,7 +112,6 @@ const lists = {
   bg: ['Blk', 'Wht', 'Trn', 'Grd', 'Rnd'], draw: ['Lines', 'Points']
 };
 
-// Menu structure with hotkeys mapping
 const MENU = [
   { id: 'words', lbl: 'Words', min: 1, max: 200000, step: 10, trk: true, key: '; \'' },
   { id: 'steps', lbl: 'Steps', min: 2, max: MAX_PTS, step: 20, trk: true, key: '[ ]' },
@@ -127,13 +127,12 @@ const MENU = [
   { id: 'bits', lbl: 'Src', type: 'list', opts: lists.bits, trk: true, key: 'b' },
   { id: 'colMode', lbl: 'Col', type: 'list', opts: lists.col, trk: true, key: 'c' },
   { id: 'drawMode', lbl: 'Draw', type: 'list', opts: lists.draw, trk: true, key: 'd' },
-  { id: 'lod', lbl: 'LOD', min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' }, // Local LOD!
+  { id: 'lod', lbl: 'LOD', min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' },
   { id: 'bgMode', lbl: 'BG', type: 'list', opts: lists.bg, trk: false, key: 'u' },
 ];
 
 function flashRow(idx) {
-  state.cursor = idx; 
-  renderUI();
+  state.cursor = idx; renderUI();
   const rows = document.querySelectorAll('.ui-row');
   if(rows[idx]) {
     rows[idx].classList.add('flash');
@@ -144,18 +143,16 @@ function flashRow(idx) {
 function renderUI() {
   const t = state.tracks[state.sel];
   
-  // Track Line
   let trkHtml = state.tracks.map((trk, i) => {
-    let char = trk.active ? (i+1) : '.';
+    let char = (i+1);
     if (i === state.sel) char = `[${char}]`;
     let cls = 'tk';
     if (trk.active) cls += ' active';
+    else cls += ' muted'; // Wizualnie przekreślone jak wyłączone
     if (i === state.sel) cls += ' selected';
-    if (i === state.sel && state.ePhase === 1) cls += ' following';
     return `<span class="${cls}">${char}</span>`;
-  }).join(' ');
+  }).join('');
 
-  // Menu Lines
   let menuHtml = MENU.map((m, i) => {
     let val = m.trk ? t[m.id] : state[m.id];
     let vStr = m.type==='bool' ? (val?'ON':'OFF') : m.type==='list' ? m.opts[val] : (m.fmt ? m.fmt(val) : val);
@@ -163,21 +160,22 @@ function renderUI() {
     return `<div class="${cls}"><span><span class="key-hint">${m.key.split(' ')[0]}</span>${m.lbl}</span><span class="accent">${vStr}</span></div>`;
   }).join('');
 
-  const gravInfo = state.wPhase===1 ? "GRAV[Mouse]" : `GRAV[${state.gravities.length}]`;
+  // Compact info in header
+  const emitInfo = state.ePhase===1 ? '<span class="info-active">EMIT:MOUSE</span>' : '';
+  const gravInfo = state.wPhase===1 ? '<span class="info-active">GRAV:MOUSE</span>' : (state.gravities.length>0 ? `<span class="dim">GRAV:${state.gravities.length}</span>`:'');
 
   hud.innerHTML = `
-    <div class="title">TEMPOLUX <span class="dim">V7</span></div>
+    <div class="header">
+      <span class="title">TEMPOLUX <span class="dim">V7.2</span></span>
+      <span>${emitInfo} ${gravInfo}</span>
+    </div>
     <div class="tracks">${trkHtml}</div>
     ${menuHtml}
-    <div class="status">
-      ${state.ePhase===1 ? '<span class="warn">EMIT[Foll]</span>' : 'EMIT[Fix]'} | ${gravInfo} | SD:${t.seed}<br>
-      <span class="dim">ARROWS: Nav | M: Mute | E/W: Phase | SPACE: Seed</span>
-    </div>
   `;
 }
 
 // --- INPUT LOGIC ---
-let keyTimers = {};
+let lastKeyTime = {}; 
 
 function handleValChange(m, dir, mul) {
   let target = m.trk ? state.tracks[state.sel] : state;
@@ -188,36 +186,39 @@ function handleValChange(m, dir, mul) {
     if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
     target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
   }
-  state.accClear = true;
-  renderUI();
+  state.accClear = true; renderUI();
 }
 
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
+  const now = Date.now();
   if (k === "x") { state.xDown = true; return; }
   if (k === "z") { state.zDown = true; return; }
   
-  // Track Select (1-8)
+  // 1-8 Logic: Single click = Select & Activate. Double click = Mute/Deactivate.
   if (k >= '1' && k <= '8') {
     let idx = parseInt(k) - 1;
-    if (state.sel !== idx) { state.sel = idx; renderUI(); }
-    if (!keyTimers['trk'+idx]) {
-      keyTimers['trk'+idx] = setTimeout(() => { // Hold to reset
-        state.tracks[idx] = createTrack(idx); state.tracks[idx].active=true; state.accClear = true; renderUI();
-      }, 3000);
+    const lastTime = lastKeyTime[k] || 0;
+    const isDouble = (now - lastTime) < 250;
+    
+    if (isDouble) {
+      // Double Click -> Deactivate (Mute)
+      state.tracks[idx].active = false;
+    } else {
+      // Single Click -> Select & Activate
+      state.sel = idx;
+      state.tracks[idx].active = true;
     }
+    
+    lastKeyTime[k] = now;
+    state.accClear = true; 
+    renderUI();
     return;
   }
 
-  // Phase Logic (E / W)
-  if (k === 'e' && !keyTimers['e']) {
-    keyTimers['e'] = Date.now();
-  }
-  if (k === 'w' && !keyTimers['w']) {
-    keyTimers['w'] = Date.now();
-  }
+  if (k === 'e' && !lastKeyTime['e']) lastKeyTime['e'] = now;
+  if (k === 'w' && !lastKeyTime['w']) lastKeyTime['w'] = now;
 
-  // Arrows
   const mul = state.xDown ? 10 : (state.zDown ? 0.1 : 1);
   if (e.key === "ArrowUp") { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowDown") { state.cursor = (state.cursor + 1) % MENU.length; renderUI(); return; }
@@ -225,7 +226,6 @@ window.addEventListener("keydown", e => {
     handleValChange(MENU[state.cursor], e.key==="ArrowRight"?1:-1, mul); return;
   }
 
-  // Hotkeys Mapping
   const map = {
     ';':['words',-1], '\'':['words',1], '[':['steps',-1], ']':['steps',1],
     '-':['angle',-1], '=':['angle',1], ',':['stepLen',-1], '.':['stepLen',1],
@@ -241,7 +241,6 @@ window.addEventListener("keydown", e => {
     flashRow(mIdx);
   }
 
-  // Global Actions
   if (k === 'm') { state.tracks[state.sel].active = !state.tracks[state.sel].active; renderUI(); state.accClear = true; }
   if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; state.accClear = true; renderUI(); }
   if (k === 'a') { state.accumulate = !state.accumulate; state.accClear = true; renderUI(); }
@@ -253,54 +252,34 @@ window.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
   if (k === "x") state.xDown = false;
   if (k === "z") state.zDown = false;
-  if (k >= '1' && k <= '8') clearTimeout(keyTimers['trk'+(parseInt(k)-1)]);
   
-  // Phase Release Logic
   if (k === 'e') {
-    const dur = Date.now() - keyTimers['e'];
-    keyTimers['e'] = null;
-    if (dur > 400) { // Long press: Reset
-      state.tracks[state.sel].emitX = 0; state.tracks[state.sel].emitY = 0; 
-    } else { // Short press: Toggle Phase
-      state.ePhase = 1 - state.ePhase;
-    }
+    const dur = Date.now() - lastKeyTime['e']; lastKeyTime['e'] = null;
+    if (dur > 400) { state.tracks[state.sel].emitX = 0; state.tracks[state.sel].emitY = 0; } 
+    else { state.ePhase = 1 - state.ePhase; }
     renderUI(); state.accClear = true;
   }
   if (k === 'w') {
-    const dur = Date.now() - keyTimers['w'];
-    keyTimers['w'] = null;
-    if (dur > 400) { // Long press: Clear
-      state.gravities = []; state.wPhase = 0;
-    } else { // Short press: Toggle Phase
+    const dur = Date.now() - lastKeyTime['w']; lastKeyTime['w'] = null;
+    if (dur > 400) { state.gravities = []; state.wPhase = 0; } 
+    else { 
       state.wPhase = 1 - state.wPhase;
-      if (state.wPhase === 0) { // Dropping
-        state.gravities.push({x: state.mouseX, y: state.mouseY});
-        if(state.gravities.length > 8) state.gravities.shift();
-      }
+      if (state.wPhase === 0) { state.gravities.push({x: state.mouseX, y: state.mouseY}); if(state.gravities.length > 8) state.gravities.shift(); }
     }
     renderUI(); state.accClear = true;
   }
 });
 
-// Mouse Pan vs Follow
-canvas.addEventListener("pointerdown", e => {
-  if (e.button===0) { state.dragging=true; state.lastX=e.clientX; state.lastY=e.clientY; }
-});
+canvas.addEventListener("pointerdown", e => { if (e.button===0) { state.dragging=true; state.lastX=e.clientX; state.lastY=e.clientY; }});
 canvas.addEventListener("pointerup", e => state.dragging=false);
 canvas.addEventListener("pointermove", e => {
   const asp = canvas.width / canvas.height;
-  // Mouse in sim coords
   const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
   const ny = (1 - (e.clientY / canvas.clientHeight) * 2) / state.zoom - state.panY;
   state.mouseX = nx; state.mouseY = ny;
 
-  // Emitter Follow
-  if (state.ePhase === 1) {
-    state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny;
-    state.accClear = true;
-  }
+  if (state.ePhase === 1) { state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny; state.accClear = true; }
   
-  // Panning
   if (state.dragging) {
     state.panX += (e.clientX - state.lastX) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
     state.panY -= (e.clientY - state.lastY) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
@@ -308,10 +287,7 @@ canvas.addEventListener("pointermove", e => {
     state.accClear = true;
   }
 });
-canvas.addEventListener("wheel", e => {
-  state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
-  state.accClear = true;
-}, {passive:false});
+canvas.addEventListener("wheel", e => { state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001))); state.accClear = true; }, {passive:false});
 
 // --- SHADERS & BUFFERS ---
 let accTex, accView, accSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
@@ -322,31 +298,31 @@ function recreateAcc() {
 recreateAcc();
 
 const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE});
-const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST}); // Increased size
+const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 
-const wgslCommon = `
-struct Trk { 
-  g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, 
-  pc: vec4<f32>, pd: vec4<f32> 
-};
+// Helper for struct definitions only
+const structsWGSL = `
+struct Trk { g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32> };
 struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
-@group(0) @binding(0) var<uniform> P: Glob;
-@group(0) @binding(1) var<storage,read_write> pos: array<vec4<f32>>;
 fn uhash(x:u32)->u32 { var y=x; y^=y>>16u; y*=0x7feb352du; y^=y>>15u; y*=0x846ca68bu; y^=y>>16u; return y; }
 fn rnd(w:u32,i:u32,s:u32)->f32 { return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u); }
 `;
 
+// Compute Shader - Explicit READ_WRITE
 const compShader = `
-${wgslCommon}
+${structsWGSL}
+@group(0) @binding(0) var<uniform> P: Glob;
+@group(0) @binding(1) var<storage,read_write> pos: array<vec4<f32>>; 
+
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let tIdx = id.y; let wIdx = id.x;
   if(tIdx >= 8u) { return; }
   let T = P.tr[tIdx];
-  if(T.pc.w < 0.5) { return; } // Inactive
+  if(T.pc.w < 0.5) { return; }
   if(wIdx >= u32(T.g.w)) { return; }
 
   let steps = u32(T.g.z); let seed = u32(T.s.y);
-  var p = T.b.zw; // emit
+  var p = T.b.zw;
   var head = select((f32(uhash(seed^(wIdx*0x27d4eb2du))%6283u)/1000.0)-3.1415, 0.0, u32(T.f.y)!=0u);
   var spin = 0.0; var volt = 0.0;
   var l=uhash(seed^(wIdx*0x9e3779b9u)); var g=uhash(seed^(wIdx*0x85ebca6bu)^0xA5A5A5A5u);
@@ -379,16 +355,16 @@ ${wgslCommon}
 
     p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
 
-    // Obstacles (7 others)
+    // Obstacles
     for(var k=0u; k<8u; k++) {
       if(k==tIdx || P.tr[k].pc.w < 0.5) { continue; }
       let OT = P.tr[k]; let shp=u32(OT.f.z); let typ=u32(OT.f.w);
       if(shp==0u||typ==0u) { continue; }
       let rel = p - OT.b.zw;
-      if(shp==2u) { // Circle
+      if(shp==2u) { 
         let r2=dot(rel,rel);
         if(r2 < OT.b.x*OT.b.x) { p = OT.b.zw + rel/sqrt(r2)*OT.b.x; }
-      } else { // Square
+      } else { 
         if(abs(rel.x)<OT.b.x && abs(rel.y)<OT.b.y) {
            let dx=OT.b.x-abs(rel.x); let dy=OT.b.y-abs(rel.y);
            if(dx<dy) { p.x = OT.b.zw.x + sign(rel.x)*OT.b.x; } else { p.y = OT.b.zw.y + sign(rel.y)*OT.b.y; }
@@ -420,65 +396,49 @@ ${wgslCommon}
 }
 `;
 
+// Render Shader - Explicit READ (No write!)
 const rendShader = `
-${wgslCommon}
+${structsWGSL}
+@group(0) @binding(0) var<uniform> P: Glob;
+@group(0) @binding(1) var<storage,read> pos: array<vec4<f32>>; 
+
 struct VOut { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> };
 struct Inst { @builtin(instance_index) id: u32 };
+
+fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
+  let tw = f32(word)/max(1.0, T.g.w);
+  var rgb = vec3<f32>(1.0);
+  if(u32(T.s.z)==0u) {
+     rgb = 0.5 + 0.5*cos(6.28*(T.pc.xyz*(tw+p.z*0.1) + T.pd.xyz));
+     rgb *= (0.8+0.2*p.z);
+  } else if(u32(T.s.z)==1u) { rgb = vec3<f32>(select(0.1,1.0,p.z>0.5)); }
+  else {
+     let v = clamp(p.w/T.g.z, -1.0, 1.0);
+     rgb = mix(vec3<f32>(1,1,1), select(vec3<f32>(0,0.5,1), vec3<f32>(1,0,0), v>0.0), abs(v));
+  }
+  return vec4<f32>(rgb, T.s.w);
+}
 
 @vertex fn vs_ln(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
   let T = P.tr[i.id];
   let sP = max(0u, u32(T.g.z)-1u);
-  // Manual stride/lod logic
-  let lod = clamp(u32(P.g2.z), 1u, 10u); // This acts as a fallback or passed via uniform if needed, but we used local in JS
-  // Actually, wait, uniform P.g2.z is unused for local LOD. We rely on JS drawing correct segments.
-  // But shader needs to skip points? 
-  // SIMPLIFICATION: We just draw points linearly from buffer. JS controls 'vertex_count'.
-  // However, we need to map vid to buffer index correctly if we want LOD skipping.
-  // For V7 Glass, let's keep it simple: Linear draw.
-  
-  let pIdx = i.id*524288u + (vid/2u) + (vid%2u); 
-  // Wait, line list need vid/2 and vid/2+1.
-  // Correct map:
+  // Manual Stride/LOD
   let w = (vid/2u) / sP;
   let s = (vid/2u) % sP;
   let idx = i.id*524288u + w*u32(T.g.z) + s + (vid%2u);
 
-  let pos = pos[idx];
-  var xy = (pos.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
-  
-  // Color
-  let tw = f32(w)/max(1.0, T.g.w);
-  var rgb = vec3<f32>(1.0);
-  if(u32(T.s.z)==0u) {
-     rgb = 0.5 + 0.5*cos(6.28*(T.pc.xyz*(tw+pos.z*0.1) + T.pd.xyz));
-     rgb *= (0.8+0.2*pos.z);
-  } else if(u32(T.s.z)==1u) { rgb = vec3<f32>(select(0.1,1.0,pos.z>0.5)); }
-  else {
-     let v = clamp(pos.w/T.g.z, -1.0, 1.0);
-     rgb = mix(vec3<f32>(1,1,1), select(vec3<f32>(0,0.5,1), vec3<f32>(1,0,0), v>0.0), abs(v));
-  }
-  return VOut(vec4<f32>(xy, 0.0, 1.0), vec4<f32>(rgb, T.s.w));
+  let p = pos[idx];
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
+  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
 @vertex fn vs_pt(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
   let T = P.tr[i.id];
   let idx = i.id*524288u + vid;
-  let pos = pos[idx];
-  var xy = (pos.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
-  
-  // Same color logic
+  let p = pos[idx];
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
   let w = vid / u32(T.g.z);
-  let tw = f32(w)/max(1.0, T.g.w);
-  var rgb = vec3<f32>(1.0);
-  if(u32(T.s.z)==0u) {
-     rgb = 0.5 + 0.5*cos(6.28*(T.pc.xyz*(tw+pos.z*0.1) + T.pd.xyz));
-     rgb *= (0.8+0.2*pos.z);
-  } else if(u32(T.s.z)==1u) { rgb = vec3<f32>(select(0.1,1.0,pos.z>0.5)); }
-  else {
-     let v = clamp(pos.w/T.g.z, -1.0, 1.0);
-     rgb = mix(vec3<f32>(1,1,1), select(vec3<f32>(0,0.5,1), vec3<f32>(1,0,0), v>0.0), abs(v));
-  }
-  return VOut(vec4<f32>(xy, 0.0, 1.0), vec4<f32>(rgb, T.s.w));
+  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> { return in.c; }
@@ -486,19 +446,21 @@ struct Inst { @builtin(instance_index) id: u32 };
 
 const presShader = `
 @group(0) @binding(0) var s: sampler; @group(0) @binding(1) var t: texture_2d<f32>;
-@group(0) @binding(2) var<uniform> P: Glob;
+struct Uni { mode: vec4<f32>, col: vec4<f32>, asp: vec4<f32> }; // Simplified Present uniform
+@group(0) @binding(2) var<uniform> U: Uni;
+
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
   var p=array<vec2<f32>,3>(vec2<f32>(-1,-1), vec2<f32>(3,-1), vec2<f32>(-1,3));
-  return VOut(vec4<f32>(p[i],0,1), vec4<f32>(p[i]*0.5+0.5,0,0)); // uv in loc0 xy
+  return VOut(vec4<f32>(p[i],0,1), vec4<f32>(p[i]*0.5+0.5,0,0));
 }
-struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
   let fg = textureSample(t,s,in.uv.xy);
   var bg = vec3<f32>(0.0);
-  let m = u32(P.g2.x);
+  let m = u32(U.mode.x);
   if(m==1u){ bg=vec3<f32>(1.0); }
-  else if(m==3u){ let g=step(0.95, fract(in.uv.xy*40.0)); bg=vec3<f32>(max(g.x,g.y)*0.2); }
-  else if(m==4u){ bg=P.g3.xyz; }
+  else if(m==3u){ let g=step(0.95, fract(in.uv.xy*vec2<f32>(40.0*U.asp.x, 40.0))); bg=vec3<f32>(max(g.x,g.y)*0.2); }
+  else if(m==4u){ bg=U.col.xyz; }
   if(m==2u){ return fg; }
   return vec4<f32>(mix(bg, fg.rgb, fg.a), 1.0);
 }
@@ -517,16 +479,18 @@ const cBG = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:
 const rBGL = device.createBindGroup({layout:rPipeL.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
 const rBGP = device.createBindGroup({layout:rPipeP.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
 
+const presUniBuf = device.createBuffer({size: 48, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+const pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0), entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]});
+
 const uArr = new Float32Array(2048/4);
+const pArr = new Float32Array(12);
 
 function loop() {
-  if (canvas.width !== accTex.width || canvas.height !== accTex.height) recreateAcc();
+  if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); }
   
-  // Update Uniforms
-  let maxW = 0;
   // Globals
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
-  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=state.gravities.length + (state.wPhase?1:0); // Total gravs
+  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=state.gravities.length + (state.wPhase?1:0);
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
   
   // Gravities
@@ -534,8 +498,8 @@ function loop() {
   state.gravities.forEach(g => { uArr[16+gCount*4]=g.x; uArr[17+gCount*4]=g.y; gCount++; });
   if(state.wPhase===1) { uArr[16+gCount*4]=state.mouseX; uArr[17+gCount*4]=state.mouseY; }
 
-  // Tracks (Offset 48, stride 24 floats (96 bytes))
-  // We align struct Trk to 6 vec4s = 96 bytes.
+  // Tracks
+  let maxW = 0;
   for(let i=0; i<8; i++) {
     const t = state.tracks[i];
     const o = 48 + i*24;
@@ -549,53 +513,49 @@ function loop() {
   }
   device.queue.writeBuffer(uniBuf, 0, uArr);
 
+  // Present Uniforms
+  pArr[0]=state.bgMode; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
+  pArr[8]=canvas.width/canvas.height;
+  device.queue.writeBuffer(presUniBuf, 0, pArr);
+
   const enc = device.createCommandEncoder();
   
-  // Compute
-  if (state.accClear || state.ePhase || state.wPhase) { // Simple check, ideally check dirty flags
+  if (state.accClear || state.ePhase || state.wPhase || state.dirtyCompute) { 
      const pass = enc.beginComputePass();
      pass.setPipeline(cPipe); pass.setBindGroup(0, cBG);
      pass.dispatchWorkgroups(Math.ceil(maxW/64), 8);
      pass.end();
   }
 
-  // Render Accumulate
-  if (state.accClear || state.gravities.length>0 || state.ePhase || state.wPhase) {
+  if (state.accClear || state.gravities.length>0 || state.ePhase || state.wPhase || state.dirtyRender) {
     const pass = enc.beginRenderPass({
       colorAttachments:[{view:accView, loadOp: (state.accumulate && !state.accClear)?'load':'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}]
     });
     
-    // Draw each track locally
     for(let i=0; i<8; i++) {
       const t = state.tracks[i];
       if(!t.active) continue;
-      
       const isLines = (t.drawMode === 0);
       pass.setPipeline(isLines ? rPipeL : rPipeP);
       pass.setBindGroup(0, isLines ? rBGL : rBGP);
       
       let count = 0;
-      // Local LOD Logic
       const stride = Math.max(1, t.lod); 
       if (isLines) {
         const segs = t.words * Math.max(0, t.steps-1);
-        count = Math.ceil(segs / stride) * 2; // *2 vertices per line
+        count = Math.ceil(segs / stride) * 2; 
       } else {
         const pts = t.words * t.steps;
         count = Math.ceil(pts / stride);
       }
-      
-      // Draw this instance (i) only
       pass.draw(count, 1, 0, i); 
     }
     pass.end();
     state.accClear = false;
   }
 
-  // Present
-  const pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0), entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:uniBuf}]});
-  const pass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]});
-  pass.setPipeline(pPipe); pass.setBindGroup(0, pBG); pass.draw(3); pass.end();
+  const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]});
+  pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end();
   
   device.queue.submit([enc.finish()]);
   requestAnimationFrame(loop);
