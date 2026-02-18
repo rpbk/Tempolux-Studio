@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7.5 Glass Fixed</title>
+<title>Tempolux — V7.6 Final</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -22,7 +22,9 @@
     display: flex; flex-direction: column; gap: 1px;
     font-size: 11px; user-select:none; pointer-events: none;
     white-space: nowrap;
+    transition: opacity 0.2s;
   }
+  .hud.hidden { opacity: 0; }
   
   .header { display:flex; justify-content:space-between; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px; gap: 15px;}
   .title { color: #fff; font-weight: bold; letter-spacing: 1px; }
@@ -111,7 +113,8 @@ const state = {
   panX: 0, panY: 0, zoom: 1.0, 
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, xDown: false, zDown: false,
-  ePhase: 0, wPhase: 0
+  ePhase: 0, wPhase: 0,
+  showHud: true
 };
 
 // --- UI DEFINITION ---
@@ -130,7 +133,7 @@ const MENU = [
   { id: 'twist', lbl: 'Twist', type: 'bool', trk: true, key: 't' },
   { id: 'resetH', lbl: 'RstH', type: 'bool', trk: true, key: 'r' },
   { id: 'shape', lbl: 'Shp', type: 'list', opts: lists.shape, trk: true, key: 's' },
-  { id: 'limitA', lbl: 'Sz/R', min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'g h' },
+  { id: 'limitA', lbl: 'Sz/R', min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'g j' }, // Remapped to J!
   { id: 'limitB', lbl: 'Hght', min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'v n' },
   { id: 'type', lbl: 'Bnd', type: 'list', opts: lists.type, trk: true, key: 'y' },
   { id: 'bits', lbl: 'Src', type: 'list', opts: lists.bits, trk: true, key: 'b' },
@@ -141,6 +144,7 @@ const MENU = [
 ];
 
 function flashRow(idx) {
+  if(!state.showHud) return;
   state.cursor = idx; renderUI();
   const rows = document.querySelectorAll('.ui-row');
   if(rows[idx]) {
@@ -150,6 +154,9 @@ function flashRow(idx) {
 }
 
 function renderUI() {
+  if (!state.showHud) { hud.classList.add('hidden'); return; }
+  hud.classList.remove('hidden');
+  
   const t = state.tracks[state.sel];
   
   let trkHtml = state.tracks.map((trk, i) => {
@@ -174,7 +181,7 @@ function renderUI() {
 
   hud.innerHTML = `
     <div class="header">
-      <span class="title">TEMPOLUX <span class="dim">V7.5</span></span>
+      <span class="title">TEMPOLUX <span class="dim">V7.6</span></span>
       <span>${emitInfo} ${gravInfo}</span>
     </div>
     <div class="tracks">${trkHtml}</div>
@@ -221,11 +228,12 @@ window.addEventListener("keydown", e => {
     handleValChange(MENU[state.cursor], e.key==="ArrowRight"?1:-1, mul); return;
   }
 
+  // Remapped G/H to G/J for Size, added H for HUD
   const map = {
     ';':['words',-1], '\'':['words',1], '[':['steps',-1], ']':['steps',1],
     '-':['angle',-1], '=':['angle',1], ',':['stepLen',-1], '.':['stepLen',1],
     'o':['alpha',-1], 'p':['alpha',1], 't':['twist',1], 'r':['resetH',1],
-    's':['shape',1], 'g':['limitA',-1], 'h':['limitA',1], 'v':['limitB',-1], 'n':['limitB',1],
+    's':['shape',1], 'g':['limitA',-1], 'j':['limitA',1], 'v':['limitB',-1], 'n':['limitB',1],
     'y':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1], 'u':['bgMode',1]
   };
 
@@ -241,6 +249,9 @@ window.addEventListener("keydown", e => {
   if (k === 'a') { state.accumulate = !state.accumulate; state.accClear = true; renderUI(); }
   if (k === 'k') { state.accClear = true; }
   if (k === '0') { state.panX=state.panY=0; state.zoom=1; state.accClear=true; }
+  
+  // H for Hide HUD
+  if (k === 'h') { state.showHud = !state.showHud; renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
@@ -276,8 +287,10 @@ canvas.addEventListener("pointermove", e => {
   if (state.ePhase === 1) { state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny; state.accClear = true; }
   
   if (state.dragging) {
-    state.panX += (e.clientX - state.lastX) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
-    state.panY -= (e.clientY - state.lastY) * (2.0 / Math.max(canvas.width, canvas.height)) / state.zoom;
+    const scale = 2.0 / Math.max(canvas.width, canvas.height) / state.zoom;
+    state.panX += (e.clientX - state.lastX) * scale;
+    // INVERTED Y FIX: Panning down (dy>0) should move view UP (increase PanY) to feel like dragging the canvas
+    state.panY += (e.clientY - state.lastY) * scale; 
     state.lastX = e.clientX; state.lastY = e.clientY;
     state.accClear = true;
   }
@@ -295,9 +308,6 @@ recreateAcc();
 const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE});
 const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 
-// FIX: Added g4 to ensure alignment matches the JS offset (48 bytes for globals, then gr at 64)
-// Wait, JS uArr[16] is byte 64. 
-// Struct: g1 (0), g2 (16), g3 (32). If I add g4 (48), then gr starts at 64. PERFECT.
 const structsWGSL = `
 struct Trk { g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32> };
 struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
