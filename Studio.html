@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7.4 Glass Fixed</title>
+<title>Tempolux — V7.5 Glass Fixed</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -174,7 +174,7 @@ function renderUI() {
 
   hud.innerHTML = `
     <div class="header">
-      <span class="title">TEMPOLUX <span class="dim">V7.4</span></span>
+      <span class="title">TEMPOLUX <span class="dim">V7.5</span></span>
       <span>${emitInfo} ${gravInfo}</span>
     </div>
     <div class="tracks">${trkHtml}</div>
@@ -295,9 +295,12 @@ recreateAcc();
 const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE});
 const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 
+// FIX: Added g4 to ensure alignment matches the JS offset (48 bytes for globals, then gr at 64)
+// Wait, JS uArr[16] is byte 64. 
+// Struct: g1 (0), g2 (16), g3 (32). If I add g4 (48), then gr starts at 64. PERFECT.
 const structsWGSL = `
 struct Trk { g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32> };
-struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
+struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
 fn uhash(x:u32)->u32 { var y=x; y^=y>>16u; y*=0x7feb352du; y^=y>>15u; y*=0x846ca68bu; y^=y>>16u; return y; }
 fn rnd(w:u32,i:u32,s:u32)->f32 { return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u); }
 `;
