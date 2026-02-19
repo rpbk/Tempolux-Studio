@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7.6 Final</title>
+<title>Tempolux — V7.7 Refactored</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -17,6 +17,7 @@
     transition: opacity 0.15s;
   }
   .hud.hidden { opacity: 0; }
+  .hud * { box-sizing: border-box; } /* Zapobiega skakaniu UI przy dodawaniu ramek */
 </style>
 </head>
 <body>
@@ -37,14 +38,12 @@ function resizeOv() {
 resizeOv();
 window.addEventListener("resize", resizeOv);
 
-// World → screen (CSS pixels)
 function w2s(wx, wy) {
   const asp = canvas.width / canvas.height;
   const sx = ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width;
   const sy = ((wy + state.panY) * state.zoom + 1) / 2 * ov.height;
   return [sx, sy];
 }
-// World scalar → screen scalar (for radii etc)
 function w2sr(r) {
   return r * state.zoom / (canvas.width / canvas.height) * ov.width / 2;
 }
@@ -60,16 +59,15 @@ function drawInspect() {
     const col = TRACK_COLORS[i];
     const sel = i === state.sel;
 
-    // ── Limit shape ──────────────────────────
-    if (t.shape !== 0 && t.type !== 0) {
+    if (t.shape !== 0 && t.type !== 0 && t.emState !== 'off') {
       const [cx, cy] = w2s(t.emX || 0, t.emY || 0);
       ovCtx.strokeStyle = col + (sel ? 'cc' : '55');
       ovCtx.lineWidth = sel ? 1.5 : 0.8;
       ovCtx.setLineDash([4, 4]);
       ovCtx.beginPath();
-      if (t.shape === 2) {  // circle
+      if (t.shape === 2) {
         ovCtx.arc(cx, cy, w2sr(t.limitA), 0, Math.PI * 2);
-      } else {  // square
+      } else {
         const rw = w2sr(t.limitA) * (canvas.width / canvas.height);
         const rh = w2sr(t.limitB) * (canvas.width / canvas.height);
         ovCtx.rect(cx - rw, cy - rh, rw * 2, rh * 2);
@@ -78,12 +76,11 @@ function drawInspect() {
       ovCtx.setLineDash([]);
     }
 
-    // ── Emitter ──────────────────────────────
     if (t.emState !== 'off') {
       const [ex, ey] = w2s(t.emX, t.emY);
-      const r = sel ? 8 : 5;
+      const r = sel && state.selSub === 'em' ? 8 : 5;
       ovCtx.strokeStyle = t.emState === 'muted' ? col + '66' : col;
-      ovCtx.lineWidth = sel ? 2 : 1;
+      ovCtx.lineWidth = sel && state.selSub === 'em' ? 2 : 1;
       ovCtx.beginPath();
       ovCtx.moveTo(ex - r, ey); ovCtx.lineTo(ex + r, ey);
       ovCtx.moveTo(ex, ey - r); ovCtx.lineTo(ex, ey + r);
@@ -91,19 +88,17 @@ function drawInspect() {
       ovCtx.beginPath();
       ovCtx.arc(ex, ey, r * 0.5, 0, Math.PI * 2);
       ovCtx.stroke();
-      // label
       ovCtx.fillStyle = col;
       ovCtx.font = `${sel ? 11 : 9}px Menlo, monospace`;
       ovCtx.fillText(`T${i+1}`, ex + r + 3, ey - 3);
     }
 
-    // ── Graviton ─────────────────────────────
     if (t.gravState !== 'off') {
       const [gx, gy] = w2s(t.gravX, t.gravY);
-      const r = sel ? 9 : 6;
+      const r = sel && state.selSub === 'grav' ? 9 : 6;
       const dim = t.gravState === 'muted' ? '66' : 'ff';
       ovCtx.strokeStyle = col + dim;
-      ovCtx.lineWidth = sel ? 2 : 1;
+      ovCtx.lineWidth = sel && state.selSub === 'grav' ? 2 : 1;
       ovCtx.beginPath();
       ovCtx.moveTo(gx - r, gy - r); ovCtx.lineTo(gx + r, gy + r);
       ovCtx.moveTo(gx + r, gy - r); ovCtx.lineTo(gx - r, gy + r);
@@ -118,7 +113,6 @@ function drawInspect() {
   });
 }
 
-// --- UTILS ---
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
   canvas.width = Math.floor(window.innerWidth * dpr);
@@ -127,7 +121,6 @@ function resize() {
 }
 resize(); window.addEventListener("resize", resize);
 
-// --- WEBGPU INIT ---
 if (!navigator.gpu) throw new Error("No WebGPU");
 const adapter = await navigator.gpu.requestAdapter();
 const device = await adapter.requestDevice();
@@ -137,26 +130,25 @@ context.configure({ device, format, alphaMode: "premultiplied" });
 
 function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-// --- STATE ---
 const NUM_TRACKS = 8;
 const MAX_PTS = 524288;
 
 function createTrack(id) {
   const rnd = mulberry32(1337 + id * 999);
   return {
-    chanState: id === 0 ? 'on' : 'off',  // 'on' | 'muted' | 'off'
+    chanState: id === 0 ? 'on' : 'off',
     words: 160, steps: 400, stepLen: 0.02, angle: 10.0 + id*2, alpha: 0.65,
     twist: false, resetH: true,
     shape: 0, type: 1, limitA: 1.0, limitB: 1.0,
     bits: 0, colMode: 0, seed: (Date.now()>>>0)^(id*0x5555),
     palC: [1+rnd(), 1+rnd(), 1+rnd()], palD: [rnd(), rnd(), rnd()],
-    emitX: 0, emitY: 0, drawMode: 0, lod: 1,
+    drawMode: 0, lod: 1,
     gravStr: 0.04,
-    // emitter
-    emState: 'off',  // 'off' | 'on' | 'muted'
+    
+    emState: id === 0 ? 'on' : 'off',
     emX: 0, emY: 0, emAttached: false, _prevEmX: 0, _prevEmY: 0,
-    // graviton
-    gravState: 'off',  // 'off' | 'on' | 'muted'
+    
+    gravState: 'off',
     gravX: 0, gravY: 0, gravAttached: false, _prevGravX: 0, _prevGravY: 0,
   };
 }
@@ -168,14 +160,13 @@ const state = {
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, zDown: false,
   hudMode: 1,
-  selSub: 'none',    // 'none' | 'em' | 'grav'
-  flash: {},         // { target: 'chan_0'|'em_0'|'grav_0', t: Date.now() }
+  selSub: 'none', // 'none' (CH), 'em', 'grav'
+  flash: {},
   inspect: false,
   dirtyCompute: true, dirtyRender: true,
   pressedKeys: new Set()
 };
 
-// --- UI DEFINITION ---
 const lists = {
   shape: ['Free', 'Square', 'Circle'], type: ['Free', 'Bounce', 'Refract'],
   bits: ['Rnd', 'Fibo', 'Meta'], col: ['Volt', 'Pal', 'Grey', 'Hamm', 'Par', 'Acid', 'Qntm', 'Bit', 'BitInv'],
@@ -203,8 +194,6 @@ const MENU = [
   { id: 'zoom',     lbl: 'Zoom',   min: 0.02, max: 20000, step: 0.1, fmt: v=>v.toFixed(3), trk: false, key: 'i k' },
 ];
 
-
-
 function renderUI() {
   const mode = state.hudMode;
   if (mode === 0) { hud.classList.add('hidden'); return; }
@@ -219,20 +208,18 @@ function renderUI() {
     const age = now - state.flash.t;
     if (age > 400) return null;
     const a = 1 - age / 400;
-    return `rgb(255,${Math.round(255*a)},0)`;
+    return `rgba(255,${Math.round(255*a)},0,${a})`;
   }
 
-  // ── MINIMAL ────────────────────────────────────────────────────────────────
   if (mode === 2) {
     hud.style.top = ''; hud.style.bottom = '10px'; hud.style.left = '10px';
     const lines = state.tracks.map((tr, i) => {
       const sel = i === state.sel;
-      const fc = flashCol(`chan_${i}`) || (sel ? '#bbb' : '#444');
       const nc = sel ? '#7fd' : '#555';
       const cs = {'on':'●','muted':'◌','off':'○'}[tr.chanState];
       const es = {'on':'t','muted':'ẗ','off':'-'}[tr.emState];
       const gs = {'on':'x','muted':'ẋ','off':'-'}[tr.gravState];
-      return `<span style="color:${fc}">${i+1}${cs}${es}${gs} ` +
+      return `<span style="color:${sel ? '#bbb' : '#444'}">${i+1}${cs}${es}${gs} ` +
         `<span style="color:${nc}">fot:${tr.words} krk:${tr.steps} kąt:${tr.angle.toFixed(1)}° lin:${tr.stepLen.toFixed(4)} ` +
         `op:${tr.alpha.toFixed(2)} src:${lists.bits[tr.bits]} col:${lists.col[tr.colMode]} ` +
         `shp:${lists.shape[tr.shape]} bnd:${lists.type[tr.type]} tw:${tr.twist?'Y':'N'} gstr:${tr.gravStr.toFixed(3)}</span></span>`;
@@ -241,46 +228,55 @@ function renderUI() {
     return;
   }
 
-  // ── FULL ───────────────────────────────────────────────────────────────────
   hud.style.bottom = ''; hud.style.top = '10px'; hud.style.left = '10px';
 
-  function cell(char, cellState, selected, flashTarget) {
+  // Komórka matrycy o stałych wymiarach żeby zapobiec "skakaniu" pikseli
+  function cell(char, cellState, isFocusTarget, isRowTarget, flashTarget) {
     const fc = flashCol(flashTarget);
-    let bg='', fg='', border='';
-    if (fc) { fg=fc; border=`1px solid ${fc}`; }
-    else if (cellState === 'on') {
-      if (selected) { bg='#fff'; fg='#000'; }
-      else { fg='#bbb'; }
-    } else if (cellState === 'muted') {
-      border = selected ? '1px solid #fff' : '1px solid #555';
-      fg = selected ? '#fff' : '#555';
+    let bg = 'transparent', fg = '#444', border = '1px solid transparent';
+
+    if (fc) { 
+      border = `1px solid ${fc}`; fg = '#ff0';
     } else {
-      fg = selected ? '#555' : '#333';
+      if (cellState === 'on') {
+        fg = isFocusTarget ? '#000' : (isRowTarget ? '#bbb' : '#888');
+        bg = isFocusTarget ? '#fff' : 'transparent';
+        border = isFocusTarget ? '1px solid #fff' : (isRowTarget ? '1px solid #666' : '1px solid transparent');
+      } else if (cellState === 'muted') {
+        fg = isFocusTarget ? '#fff' : '#666';
+        bg = 'transparent';
+        border = isFocusTarget ? '1px dashed #fff' : '1px dashed #555';
+      } else { // off
+        fg = isFocusTarget ? '#777' : '#333';
+        border = isFocusTarget ? '1px solid #555' : '1px solid transparent';
+      }
     }
-    const bs = border ? `border:${border};` : '';
-    return `<span style="display:inline-block;width:14px;text-align:center;${bs}background:${bg};color:${fg};">${char}</span>`;
+    
+    return `<span style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; border:${border}; background:${bg}; color:${fg};">${char}</span>`;
   }
 
-  const chanRow = state.tracks.map((tr, i) =>
-    cell(String(i+1), tr.chanState, i===state.sel && state.selSub==='none', `chan_${i}`)
-  ).join(' ');
-  const emRow = state.tracks.map((tr, i) =>
-    cell(tr.emAttached?'⊕':'t', tr.emState, i===state.sel && state.selSub==='em', `em_${i}`)
-  ).join(' ');
-  const gravRow = state.tracks.map((tr, i) =>
-    cell(tr.gravAttached?'⊗':'x', tr.gravState, i===state.sel && state.selSub==='grav', `grav_${i}`)
-  ).join(' ');
+  const defRows = [
+    { id: 'none', lbl: 'CH', fn: (tr,i) => cell(String(i+1), tr.chanState, i===state.sel && state.selSub==='none', i===state.sel, `chan_${i}`) },
+    { id: 'em',   lbl: 'EM', fn: (tr,i) => cell(tr.emAttached?'⊕':'t', tr.emState, i===state.sel && state.selSub==='em', i===state.sel, `em_${i}`) },
+    { id: 'grav', lbl: 'GR', fn: (tr,i) => cell(tr.gravAttached?'⊗':'x', tr.gravState, i===state.sel && state.selSub==='grav', i===state.sel, `grav_${i}`) }
+  ];
 
-  // key badge — always 2 fixed-width slots so single-key rows align with double-key rows
+  let matHTML = '';
+  defRows.forEach(r => {
+    const rowContent = state.tracks.map((tr, i) => r.fn(tr, i)).join(' ');
+    const lblCol = state.selSub === r.id ? '#7fd' : '#444';
+    matHTML += `<span style="display:inline-block; width:25px; color:${lblCol}">${r.lbl}</span> ${rowContent}\n`;
+  });
+
   function kbadge(keys) {
     const parts = (keys || '').split(' ').filter(Boolean);
     const slots = [parts[0]||'', parts[1]||''];
     return slots.map(k => {
-      if (!k) return `<span style="display:inline-block;width:16px;"></span>`;
+      if (!k) return `<span style="display:inline-block;width:16px;height:16px;border:1px solid transparent;"></span>`;
       const pressed = pk.has(k.toLowerCase());
       const col = pressed ? '#ff0' : '#555';
       const brd = pressed ? '1px solid #ff0' : '1px solid #333';
-      return `<span style="display:inline-block;width:16px;text-align:center;border:${brd};color:${col};font-size:10px;">${k}</span>`;
+      return `<span style="display:inline-block;width:16px;height:16px;line-height:14px;text-align:center;border:${brd};color:${col};font-size:10px;">${k}</span>`;
     }).join(' ');
   }
 
@@ -295,12 +291,10 @@ function renderUI() {
   }).join('\n');
 
   hud.innerHTML =
-    `<span style="color:#555">tempolux</span>  <span style="color:#333;font-size:10px">h</span>${state.inspect ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
-    chanRow + '\n' + emRow + '\n' + gravRow + '\n\n' +
+    `<span style="color:#555">tempolux v7.7</span>  <span style="color:#333;font-size:10px">h</span>${state.inspect ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
+    matHTML + '\n' +
     menuRows;
 }
-
-// --- INPUT LOGIC ---
 
 function reseed(id) {
   const rnd = mulberry32(state.tracks[id].seed);
@@ -325,7 +319,6 @@ function handleValChange(m, dir, mul) {
 
 function flash(target) {
   state.flash = { target, t: Date.now() };
-  // fade repaint over 400ms
   let start = Date.now();
   const tick = () => { renderUI(); if (Date.now() - start < 420) requestAnimationFrame(tick); };
   tick();
@@ -338,93 +331,74 @@ function dirty(compute=true) {
 
 function flashRow(idx) { state.cursor = idx; renderUI(); }
 
-// ── CHANNEL ──────────────────────────────────────────────────────────────────
-// tap 1-8: select + toggle on↔muted (if off → on)
-function chanTap(idx) {
-  const t = state.tracks[idx];
-  state.sel = idx; state.selSub = 'none';
-  if (t.chanState === 'off') t.chanState = 'on';
-  else if (t.chanState === 'on') t.chanState = 'muted';
-  else t.chanState = 'on';
-  flash(`chan_${idx}`); dirty(); renderUI();
-}
-// DEL with selSub=none → channel off
-function chanOff(idx) {
-  state.tracks[idx].chanState = 'off';
-  flash(`chan_${idx}`); dirty(); renderUI();
+// --- NOWA LOGIKA KONTROLI KLAWIATURY I MYSZY ---
+
+function toggleMuteTarget() {
+  const t = state.tracks[state.sel];
+  let flashed = false;
+  if (state.selSub === 'none') {
+    if (t.chanState !== 'off') { t.chanState = t.chanState === 'on' ? 'muted' : 'on'; flashed = `chan_${state.sel}`; }
+  } else if (state.selSub === 'em') {
+    if (t.emState !== 'off') { t.emState = t.emState === 'on' ? 'muted' : 'on'; flashed = `em_${state.sel}`; }
+  } else if (state.selSub === 'grav') {
+    if (t.gravState !== 'off') { t.gravState = t.gravState === 'on' ? 'muted' : 'on'; flashed = `grav_${state.sel}`; }
+  }
+  if (flashed) flash(flashed);
+  dirty(); renderUI();
 }
 
-// ── EMITTER ───────────────────────────────────────────────────────────────────
-// t: select sub=em + toggle on↔muted (if off → on)
-function emTap() {
+function deleteTarget() {
   const t = state.tracks[state.sel];
-  state.selSub = 'em';
-  if (t.emState === 'off') t.emState = 'on';
-  else if (t.emState === 'on') t.emState = 'muted';
-  else t.emState = 'on';
-  flash(`em_${state.sel}`); dirty(); renderUI();
-}
-// DEL with selSub=em → off + detach
-function emOff() {
-  const t = state.tracks[state.sel];
-  t.emState = 'off'; t.emAttached = false;
-  flash(`em_${state.sel}`); dirty(); renderUI();
-}
-// m key → attach/place emitter
-function emAttachPlace() {
-  const t = state.tracks[state.sel];
-  if (t.emState === 'off') return;
-  if (t.emAttached) {
-    t.emX = state.mouseX; t.emY = state.mouseY;
-    t.emitX = t.emX; t.emitY = t.emY;
-    t.emAttached = false;
-  } else {
-    t._prevEmX = t.emX; t._prevEmY = t.emY;
-    t.emAttached = true;
+  if (state.selSub === 'none') {
+    t.chanState = 'off'; flash(`chan_${state.sel}`);
+  } else if (state.selSub === 'em') {
+    t.emState = 'off'; t.emAttached = false; flash(`em_${state.sel}`);
+  } else if (state.selSub === 'grav') {
+    t.gravState = 'off'; t.gravAttached = false; flash(`grav_${state.sel}`);
   }
   dirty(); renderUI();
 }
 
-// ── GRAVITON ──────────────────────────────────────────────────────────────────
-// x: select sub=grav + toggle on↔muted
-function gravTap() {
+function handleCreateAttachPlace() {
   const t = state.tracks[state.sel];
-  state.selSub = 'grav';
-  if (t.gravState === 'off') t.gravState = 'on';
-  else if (t.gravState === 'on') t.gravState = 'muted';
-  else t.gravState = 'on';
-  flash(`grav_${state.sel}`); dirty(); renderUI();
-}
-// DEL with selSub=grav → off + detach
-function gravOff() {
-  const t = state.tracks[state.sel];
-  t.gravState = 'off'; t.gravAttached = false;
-  flash(`grav_${state.sel}`); dirty(); renderUI();
-}
-// e key → attach/place graviton
-function gravAttachPlace() {
-  const t = state.tracks[state.sel];
-  if (t.gravState === 'off') return;
-  if (t.gravAttached) {
-    t.gravX = state.mouseX; t.gravY = state.mouseY;
-    t.gravAttached = false;
-  } else {
-    t._prevGravX = t.gravX; t._prevGravY = t.gravY;
-    t.gravAttached = true;
+  if (state.selSub === 'none') return; // Cannot attach a whole channel
+
+  if (state.selSub === 'em') {
+    if (t.emState === 'off') {
+      t.emState = 'on'; t.chanState = 'on'; // Auto-on channel if needed
+      t.emAttached = true; t.emX = state.mouseX; t.emY = state.mouseY; t._prevEmX = 0; t._prevEmY = 0;
+    } else if (t.emAttached) {
+      t.emAttached = false;
+    } else {
+      t._prevEmX = t.emX; t._prevEmY = t.emY; t.emAttached = true;
+    }
+    flash(`em_${state.sel}`);
+  } else if (state.selSub === 'grav') {
+    if (t.gravState === 'off') {
+      t.gravState = 'on';
+      t.gravAttached = true; t.gravX = state.mouseX; t.gravY = state.mouseY; t._prevGravX = 0; t._prevGravY = 0;
+    } else if (t.gravAttached) {
+      t.gravAttached = false;
+    } else {
+      t._prevGravX = t.gravX; t._prevGravY = t.gravY; t.gravAttached = true;
+    }
+    flash(`grav_${state.sel}`);
   }
   dirty(); renderUI();
 }
 
-function doRightClick() {
-  const t = state.tracks[state.sel];
-  if (t.emAttached) {
-    t.emX = t._prevEmX; t.emY = t._prevEmY;
-    t.emitX = t.emX; t.emitY = t.emY;
-    t.emAttached = false; dirty(); renderUI();
-  } else if (t.gravAttached) {
-    t.gravX = t._prevGravX; t.gravY = t._prevGravY;
-    t.gravAttached = false; dirty(); renderUI();
+function doRightClickRevert() {
+  let modified = false;
+  for (let i=0; i<8; i++) {
+    const t = state.tracks[i];
+    if (t.emAttached) {
+      t.emX = t._prevEmX; t.emY = t._prevEmY; t.emAttached = false; modified = true;
+    }
+    if (t.gravAttached) {
+      t.gravX = t._prevGravX; t.gravY = t._prevGravY; t.gravAttached = false; modified = true;
+    }
   }
+  if (modified) { dirty(); renderUI(); }
 }
 
 window.addEventListener("keydown", e => {
@@ -434,31 +408,26 @@ window.addEventListener("keydown", e => {
   if (k === "z") { state.zDown = true; return; }
   const mul = e.shiftKey ? 10 : (state.zDown ? 0.1 : 1);
 
-  // State-toggle keys: block autorepeat
-  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','e','delete',' ','a','h','0','`']);
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','c','delete',' ','a','h','0','`']);
   if (e.repeat && noRepeat.has(k)) return;
 
-  // 1-8: channel select + on/muted toggle
-  if (k >= '1' && k <= '8') { chanTap(parseInt(k) - 1); return; }
-
-  // t = emitter sub-channel
-  if (k === 't') { emTap(); return; }
-  // x = graviton sub-channel
-  if (k === 'x') { gravTap(); return; }
-
-  // m = move emitter, e = move graviton
-  if (k === 'm') { emAttachPlace(); return; }
-  if (k === 'e') { gravAttachPlace(); return; }
-
-  // DEL: context-sensitive
-  if (k === 'delete') {
-    if (state.selSub === 'em')   emOff();
-    else if (state.selSub === 'grav') gravOff();
-    else chanOff(state.sel);
-    return;
+  // Wybór kanału
+  if (k >= '1' && k <= '8') { 
+    state.sel = parseInt(k) - 1; 
+    state.selSub = 'none'; 
+    flash(`chan_${state.sel}`); renderUI(); return; 
   }
 
-  // Arrow navigation
+  // Nawigacja po warstwach
+  if (k === 't') { state.selSub = state.selSub === 'em' ? 'none' : 'em'; renderUI(); return; }
+  if (k === 'x') { state.selSub = state.selSub === 'grav' ? 'none' : 'grav'; renderUI(); return; }
+
+  // Akcje
+  if (k === 'm') { toggleMuteTarget(); return; }
+  if (k === 'delete') { deleteTarget(); return; }
+  if (k === 'c') { handleCreateAttachPlace(); return; }
+
+  // Arrow navigation menu
   if (e.key === "ArrowUp")   { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowDown") { state.cursor = (state.cursor + 1) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -485,10 +454,7 @@ window.addEventListener("keydown", e => {
 
   if (k === ' ') {
     state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel);
-    // Random BG: if bgMode=Rnd (4), pick new random color
-    if (state.bgMode === 4) {
-      state.bgCol = [Math.random(), Math.random(), Math.random()];
-    }
+    if (state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
     dirty(); renderUI();
   }
   if (k === 'a') { state.accumulate = !state.accumulate; dirty(false); renderUI(); }
@@ -505,10 +471,16 @@ window.addEventListener("keyup", e => {
 });
 
 canvas.addEventListener("pointerdown", e => {
-  if (e.button === 2) { e.preventDefault(); doRightClick(); return; }
+  if (e.button === 2) { e.preventDefault(); doRightClickRevert(); return; }
   if (e.button === 0) {
-    const t = state.tracks[state.sel];
-    if (t.emAttached || t.gravAttached) { doAttachPlace(); return; }
+    let attachedFound = false;
+    for (let i=0; i<8; i++) {
+      if (state.tracks[i].emAttached) { state.tracks[i].emAttached = false; attachedFound = true; }
+      if (state.tracks[i].gravAttached) { state.tracks[i].gravAttached = false; attachedFound = true; }
+    }
+    if (attachedFound) { dirty(); renderUI(); return; } // LPM drops everything
+    
+    // Jeśli nic nie jest przypięte, włącz przeciąganie kamery
     state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY;
   }
 });
@@ -520,12 +492,13 @@ canvas.addEventListener("pointermove", e => {
   const ny = ((e.clientY / canvas.clientHeight) * 2 - 1) / state.zoom - state.panY;
   state.mouseX = nx; state.mouseY = ny;
 
-  // Update attached emitter/graviton
+  let movedAttached = false;
   for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
-    if (t.emAttached) { t.emX = nx; t.emY = ny; t.emitX = nx; t.emitY = ny; dirty(); }
-    if (t.gravAttached) { t.gravX = nx; t.gravY = ny; dirty(); }
+    if (t.emAttached) { t.emX = nx; t.emY = ny; movedAttached = true; }
+    if (t.gravAttached) { t.gravX = nx; t.gravY = ny; movedAttached = true; }
   }
+  if (movedAttached) dirty();
 
   if (state.dragging) {
     const asp2 = canvas.width / canvas.height;
@@ -586,7 +559,6 @@ ${structsWGSL}
     if(u32(T.s.x)==0u) { bit=rnd(wIdx,i,seed); }
     else if(u32(T.s.x)==1u) { bit=select(0.0,1.0,(i%3u)==0u); }
     else { 
-      // Galois LFSR 32-bit maximal length - two independent registers XOR'd
       let b = l & 1u;
       l = (l >> 1u) ^ (0xB4BCD35Cu * b);
       let b2 = g & 1u;
@@ -598,9 +570,8 @@ ${structsWGSL}
     let turn = select(-T.g.x, T.g.x, bit>0.5);
     if(u32(T.f.x)!=0u) { spin+=turn; head+=spin; } else { head+=turn; }
 
-    let nG = u32(P.g2.w); // (unused now, iterate all 8)
     for(var j=0u; j<8u; j++) {
-      if(P.gr[j].z < 0.5) { continue; }  // graviton not active for track j
+      if(P.gr[j].z < 0.5) { continue; }
       let gStr = P.tr[j].pd.w;
       let d = P.gr[j].xy - p;
       if(dot(d,d)>0.0001) {
@@ -613,7 +584,7 @@ ${structsWGSL}
     p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
 
     for(var k=0u; k<8u; k++) {
-      if(k==tIdx || P.tr[k].pc.w < 0.5) { continue; }  // skip off channels
+      if(k==tIdx || P.tr[k].pc.w < 0.5) { continue; }
       let OT = P.tr[k]; let shp=u32(OT.f.z); let typ=u32(OT.f.w);
       if(shp==0u||typ==0u) { continue; }
       let rel = p - OT.b.zw;
@@ -664,12 +635,7 @@ fn hsl2rgb(h: f32, s: f32, l: f32) -> vec3<f32> {
   let hp = h / 60.0;
   let x = c * (1.0 - abs(fract(hp*0.5)*2.0 - 1.0));
   var r=0.0; var g=0.0; var b=0.0;
-  if (hp < 1.0) { r=c; g=x; }
-  else if (hp < 2.0) { r=x; g=c; }
-  else if (hp < 3.0) { g=c; b=x; }
-  else if (hp < 4.0) { g=x; b=c; }
-  else if (hp < 5.0) { r=x; b=c; }
-  else { r=c; b=x; }
+  if (hp < 1.0) { r=c; g=x; } else if (hp < 2.0) { r=x; g=c; } else if (hp < 3.0) { g=c; b=x; } else if (hp < 4.0) { g=x; b=c; } else if (hp < 5.0) { r=x; b=c; } else { r=c; b=x; }
   let m = l - c*0.5;
   return vec3<f32>(r+m, g+m, b+m);
 }
@@ -682,33 +648,23 @@ fn opmap_color(T: Trk, colMode: u32, bit: f32, volt: f32, steps_f: f32, word: u3
   let ones_u = u32(ones_f);
   let tW = f32(word) / max(1.0, T.g.w - 1.0);
 
-  // 0 Volt
   if (colMode == 0u) {
     if (a < 0.0005) { return vec3<f32>(1.0); }
     let low = 0.31 - a*0.31;
     return select(vec3<f32>(low, low, 1.0), vec3<f32>(1.0, low, low), v > 0.0);
   }
-  // 1 Pal (cos-palette, uses per-track palC/palD)
   if (colMode == 1u) {
     var rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(6.283185 * (T.pc.xyz * (tW + bit*0.15) + T.pd.xyz));
     return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (0.85 + 0.25*bit);
   }
-  // 2 Grey
   if (colMode == 2u) { return vec3<f32>(1.0 - a * 0.78); }
-  // 3 Hamm
   if (colMode == 3u) { return vec3<f32>(ones_f / steps); }
-  // 4 Par
   if (colMode == 4u) { return vec3<f32>(f32(ones_u & 1u)); }
-  // 5 Acid — full rainbow per word
   if (colMode == 5u) { return hsl2rgb(tW * 360.0, 1.0, 0.5); }
-  // 6 Qntm — phase sinus per word
   if (colMode == 6u) {
-    let ph = tW * 6.2831853;
-    return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902));
+    let ph = tW * 6.2831853; return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902));
   }
-  // 7 Bit — 1→white, 0→nothing
   if (colMode == 7u) { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); }
-  // 8 BitInv — 0→white, 1→nothing
   return vec3<f32>(select(1.0, 0.0, bit > 0.5));
 }
 
@@ -789,13 +745,12 @@ function loop() {
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=0;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
 
-  // Per-track gravitons in gr[0..7]: .xy = pos, .z = active flag
   let anyAttached = false;
   for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
     uArr[16+i*4] = t.gravX;
     uArr[17+i*4] = t.gravY;
-    uArr[18+i*4] = t.gravState === 'on' ? 1.0 : 0.0;  // muted = off in shader
+    uArr[18+i*4] = t.gravState === 'on' ? 1.0 : 0.0;
     uArr[19+i*4] = 0;
     if (t.emAttached || t.gravAttached) anyAttached = true;
   }
@@ -804,17 +759,21 @@ function loop() {
   for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
     const o = 48 + i*24;
-    // chanState → pc.w: on=2, muted=1, off=0
-    const pcw = t.chanState === 'on' ? 2 : t.chanState === 'muted' ? 1 : 0;
+    
+    // Koncept Wrappera Kanału: Jeśli emiter jest 'off', cały kanał ignoruje compute/render
+    const emitActive = t.emState !== 'off';
+    const isChanActive = t.chanState !== 'off' && emitActive;
+    const pcw = isChanActive ? ((t.chanState === 'muted' || t.emState === 'muted') ? 1 : 2) : 0;
+
     uArr[o+0]=t.angle*(Math.PI/180); uArr[o+1]=t.stepLen; uArr[o+2]=t.steps; uArr[o+3]=t.words;
     uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
     uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha;
     uArr[o+12]=t.limitA; uArr[o+13]=t.limitB;
-    uArr[o+14]=t.emState === 'on' ? t.emX : 0;
-    uArr[o+15]=t.emState === 'on' ? t.emY : 0;
+    uArr[o+14]=t.emX;
+    uArr[o+15]=t.emY;
     uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
     uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
-    if (t.chanState !== 'off') maxW = Math.max(maxW, t.words);
+    if (pcw > 0) maxW = Math.max(maxW, t.words);
   }
   device.queue.writeBuffer(uniBuf, 0, uArr);
 
@@ -829,7 +788,7 @@ function loop() {
   if (state.dirtyCompute) {
     const pass = enc.beginComputePass();
     pass.setPipeline(cPipe); pass.setBindGroup(0, cBG);
-    pass.dispatchWorkgroups(Math.ceil(maxW/64), 8);
+    pass.dispatchWorkgroups(Math.ceil(Math.max(1, maxW)/64), 8);
     pass.end();
     state.dirtyCompute = false;
     state.dirtyRender = true; state.accClear = true;
@@ -841,7 +800,10 @@ function loop() {
     });
     for (let i = 0; i < 8; i++) {
       const t = state.tracks[i];
-      if (t.chanState !== 'on') continue;  // only render 'on' channels
+      if (t.chanState === 'off' || t.emState === 'off') continue;
+      // Wyciszony (muted) kanał nie będzie renderowany, ale shader go policzy żeby nie było przeskoku
+      if (t.chanState === 'muted' || t.emState === 'muted') continue;
+      
       const isLines = (t.drawMode === 0);
       pass.setPipeline(isLines ? rPipeL : rPipeP);
       pass.setBindGroup(0, isLines ? rBGL : rBGP);
