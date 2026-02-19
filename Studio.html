@@ -53,26 +53,32 @@ const MAX_PTS = 524288;
 function createTrack(id) {
   const rnd = mulberry32(1337 + id * 999);
   return {
-    active: id === 0, 
+    chanState: id === 0 ? 'on' : 'off',  // 'on' | 'muted' | 'off'
     words: 160, steps: 400, stepLen: 0.02, angle: 10.0 + id*2, alpha: 0.65,
-    twist: true, resetH: true, 
-    shape: 0, type: 1, limitA: 1.0, limitB: 1.0, 
+    twist: false, resetH: true,
+    shape: 0, type: 1, limitA: 1.0, limitB: 1.0,
     bits: 0, colMode: 0, seed: (Date.now()>>>0)^(id*0x5555),
     palC: [1+rnd(), 1+rnd(), 1+rnd()], palD: [rnd(), rnd(), rnd()],
     emitX: 0, emitY: 0, drawMode: 0, lod: 1,
-    gravStr: 0.04
+    gravStr: 0.04,
+    // emitter
+    emState: 'off',  // 'off' | 'on' | 'muted'
+    emX: 0, emY: 0, emAttached: false, _prevEmX: 0, _prevEmY: 0,
+    // graviton
+    gravState: 'off',  // 'off' | 'on' | 'muted'
+    gravX: 0, gravY: 0, gravAttached: false, _prevGravX: 0, _prevGravY: 0,
   };
 }
 
 const state = {
   tracks: Array.from({length: NUM_TRACKS}, (_, i) => createTrack(i)),
-  sel: 0, cursor: 0, gravities: [],
-  panX: 0, panY: 0, zoom: 1.0, 
+  sel: 0, cursor: 0,
+  panX: 0, panY: 0, zoom: 1.0,
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
-  mouseX: 0, mouseY: 0, xDown: false, zDown: false,
-  ePhase: 0, wPhase: 0,
+  mouseX: 0, mouseY: 0, zDown: false,
   showHud: true,
-  dirtyCompute: true, dirtyRender: true
+  dirtyCompute: true, dirtyRender: true,
+  pressedKeys: new Set()
 };
 
 // --- UI DEFINITION ---
@@ -83,26 +89,24 @@ const lists = {
 };
 
 const MENU = [
-  { id: 'words', lbl: 'Words', min: 1, max: 200000, step: 10, trk: true, key: '; \'' },
-  { id: 'steps', lbl: 'Steps', min: 2, max: MAX_PTS, step: 20, trk: true, key: '[ ]' },
-  { id: 'angle', lbl: 'Angle', min: -3600, max: 3600, step: 1, fmt: v=>v.toFixed(2)+'°', trk: true, key: '- =' },
-  { id: 'stepLen', lbl: 'Len', min: 0.0001, max: 10, step: 0.005, fmt: v=>v.toFixed(5), trk: true, key: ', .' },
-  { id: 'alpha', lbl: 'Opac', min: 0.01, max: 1, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'o p' },
-  { id: 'twist', lbl: 'Twist', type: 'bool', trk: true, key: 't' },
-  { id: 'resetH', lbl: 'RstH', type: 'bool', trk: true, key: 'r' },
-  { id: 'shape', lbl: 'Shp', type: 'list', opts: lists.shape, trk: true, key: 's' },
-  { id: 'limitA', lbl: 'Sz/R', min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'g j' }, // Remapped to J!
-  { id: 'limitB', lbl: 'Hght', min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'v n' },
-  { id: 'type', lbl: 'Bnd', type: 'list', opts: lists.type, trk: true, key: 'y' },
-  { id: 'bits', lbl: 'Src', type: 'list', opts: lists.bits, trk: true, key: 'b' },
-  { id: 'colMode', lbl: 'Col', type: 'list', opts: lists.col, trk: true, key: 'c' },
-  { id: 'drawMode', lbl: 'Draw', type: 'list', opts: lists.draw, trk: true, key: 'd' },
-  { id: 'lod', lbl: 'LOD', min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' },
-  { id: 'bgMode', lbl: 'BG', type: 'list', opts: lists.bg, trk: false, key: 'u' },
-  { id: 'gravStr', lbl: 'GravStr', min: 0, max: 1, step: 0.005, fmt: v=>v.toFixed(3), trk: true, key: 'f q' },
-  { id: 'zoom', lbl: 'Zoom', min: 0.02, max: 20000, step: 0.1, fmt: v=>v.toFixed(3), trk: false, key: 'i k' },
-  { id: 'panX', lbl: 'PanX', min: -1000, max: 1000, step: 0.01, fmt: v=>v.toFixed(3), trk: false, key: '' },
-  { id: 'panY', lbl: 'PanY', min: -1000, max: 1000, step: 0.01, fmt: v=>v.toFixed(3), trk: false, key: '' },
+  { id: 'words',    lbl: 'fot',     min: 1, max: 200000, step: 10,   trk: true,  key: "; '" },
+  { id: 'steps',    lbl: 'krk',     min: 2, max: MAX_PTS, step: 20,  trk: true,  key: '[ ]' },
+  { id: 'angle',    lbl: 'kąt',     min: -3600, max: 3600, step: 1, fmt: v=>v.toFixed(2)+'°', trk: true, key: '- =' },
+  { id: 'stepLen',  lbl: 'lin',     min: 0.0001, max: 10, step: 0.005, fmt: v=>v.toFixed(4), trk: true, key: ', .' },
+  { id: 'alpha',    lbl: 'Opac',    min: 0.01, max: 1, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'o p' },
+  { id: 'twist',    lbl: 'Twi',     type: 'bool', trk: true, key: 'w' },
+  { id: 'resetH',   lbl: 'RstH',   type: 'bool', trk: true, key: 'r' },
+  { id: 'shape',    lbl: 'Shp',     type: 'list', opts: lists.shape, trk: true, key: 's' },
+  { id: 'limitA',   lbl: 'Sz/R',   min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'g j' },
+  { id: 'limitB',   lbl: 'Hght',   min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'v n' },
+  { id: 'type',     lbl: 'Bnd',     type: 'list', opts: lists.type, trk: true, key: 'y' },
+  { id: 'bits',     lbl: 'Src',     type: 'list', opts: lists.bits, trk: true, key: 'b' },
+  { id: 'colMode',  lbl: 'Col',     type: 'list', opts: lists.col,  trk: true, key: 'c' },
+  { id: 'drawMode', lbl: 'Draw',   type: 'list', opts: lists.draw, trk: true, key: 'd' },
+  { id: 'lod',      lbl: 'LOD',     min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' },
+  { id: 'gravStr',  lbl: 'GStr',   min: 0, max: 1, step: 0.005, fmt: v=>v.toFixed(3), trk: true, key: 'f q' },
+  { id: 'bgMode',   lbl: 'BG',     type: 'list', opts: lists.bg, trk: false, key: 'u' },
+  { id: 'zoom',     lbl: 'Zoom',   min: 0.02, max: 20000, step: 0.1, fmt: v=>v.toFixed(3), trk: false, key: 'i k' },
 ];
 
 function reseed(id) {
@@ -118,42 +122,99 @@ function flashRow(idx) {
 function renderUI() {
   if (!state.showHud) { hud.classList.add('hidden'); return; }
   hud.classList.remove('hidden');
-  
   const t = state.tracks[state.sel];
-  
-  // Track row: show channel numbers, highlight selected, dim muted
-  const trkRow = state.tracks.map((trk, i) => {
-    const n = i + 1;
-    if (i === state.sel)   return `<span style="color:#fff;text-shadow:0 0 6px #fff">${n}</span>`;
-    if (trk.active)        return `<span style="color:#666">${n}</span>`;
-    return                        `<span style="color:#333"><s>${n}</s></span>`;
+  const pk = state.pressedKeys;
+
+  // --- Cell renderer: state × selected ---
+  function cell(char, cellState, selected, isKey) {
+    let bg='', fg='', border='', extra='';
+    if (cellState === 'on') {
+      if (selected) { bg='#fff'; fg='#000'; }
+      else { bg=''; fg='#bbb'; }
+    } else if (cellState === 'muted') {
+      if (selected) { border='1px solid #fff'; fg='#fff'; }
+      else { border='1px solid #555'; fg='#555'; }
+    } else { // off
+      fg = selected ? '#555' : '#333';
+    }
+    const bStyle = border ? `border:${border};` : '';
+    const style = `display:inline-block;padding:0 3px;${bStyle}background:${bg};color:${fg};`;
+    return `<span style="${style}">${char}</span>`;
+  }
+
+  // Key badge for menu
+  function keyBadge(k) {
+    if (!k) return '  ';
+    const keys = k.split(' ');
+    return keys.map(kk => {
+      const pressed = pk.has(kk.toLowerCase());
+      const col = pressed ? '#ff0' : '#555';
+      const bord = pressed ? '1px solid #ff0' : '1px solid #444';
+      return `<span style="border:${bord};color:${col};padding:0 2px;font-size:10px">${kk}</span>`;
+    }).join('');
+  }
+
+  // Row 1: channels
+  const chanRow = state.tracks.map((tr, i) => {
+    const sel = i === state.sel;
+    return cell(String(i+1), tr.chanState, sel);
   }).join(' ');
 
-  // Status
-  const emitTxt = state.ePhase === 1 ? ' <span style="color:#f5a">E</span>' : '';
-  const gravTxt = state.wPhase === 1 ? ' <span style="color:#af5">W</span>' : (state.gravities.length ? ` <span style="color:#555">G:${state.gravities.length}</span>` : '');
+  // Row 2: emitters (t)
+  const emRow = state.tracks.map((tr, i) => {
+    const sel = i === state.sel;
+    const st = tr.emState + (tr.emAttached ? '+' : '');
+    const disp = tr.emAttached ? '⊕' : 't';
+    return cell(disp, tr.emState, sel);
+  }).join(' ');
 
-  // Menu rows
+  // Row 3: gravitons (x)
+  const gravRow = state.tracks.map((tr, i) => {
+    const sel = i === state.sel;
+    const disp = tr.gravAttached ? '⊗' : 'x';
+    return cell(disp, tr.gravState, sel);
+  }).join(' ');
+
+  // Menu params
   const menuRows = MENU.map((m, i) => {
     let val = m.trk ? t[m.id] : state[m.id];
-    let vStr = m.type==='bool' ? (val?'ON':'--') : m.type==='list' ? m.opts[val] : (m.fmt ? m.fmt(val) : val);
+    let vStr = m.type==='bool' ? (val?'YES':'NO') : m.type==='list' ? m.opts[val] : (m.fmt ? m.fmt(val) : val);
     const isCur = i === state.cursor;
-    const keys = m.key.padEnd(5);
-    const label = m.lbl.padEnd(7);
     const cur = isCur ? '>' : ' ';
     const col = isCur ? '#ccc' : '#555';
-    const vcol = isCur ? '#7fd' : '#555';
-    return `<span style="color:${col}">${cur}<span style="color:#654">${keys}</span> ${label}<span style="color:${vcol}">${vStr}</span></span>`;
+    const vcol = isCur ? '#7fd' : '#666';
+    const keys = m.key ? m.key.split(' ') : [];
+    const kHtml = keys.length ? keys.map(k => {
+      const pressed = k && pk.has(k.toLowerCase());
+      const kc = pressed ? '#ff0' : '#555';
+      const kb = pressed ? '1px solid #ff0' : '1px solid #444';
+      return `<span style="border:${kb};color:${kc};padding:0 2px;font-size:10px">${k||' '}</span>`;
+    }).join('') : '     ';
+    const lbl = m.lbl.padEnd(4);
+    return `<span style="color:${col}">${cur}${kHtml} ${lbl} <span style="color:${vcol}">${vStr}</span></span>`;
   }).join('\n');
 
-  hud.innerHTML = 
-    `<span style="color:#777">TEMPOLUX</span> ${trkRow}${emitTxt}${gravTxt}  <span style="color:#333">H</span>\n` +
-    `\n` +
+  hud.innerHTML =
+    `<span style="color:#666">tempolux</span>  <span style="color:#333;font-size:10px">H</span>\n\n` +
+    chanRow + '\n' +
+    emRow + '\n' +
+    gravRow + '\n\n' +
     menuRows;
 }
 
 // --- INPUT LOGIC ---
-let lastKeyTime = {}; 
+let keyHoldTimers = {};
+
+function dirty(compute=true) {
+  if (compute) state.dirtyCompute = true;
+  state.dirtyRender = true; state.accClear = true;
+}
+
+function reseed(id) {
+  const rnd = mulberry32(state.tracks[id].seed);
+  state.tracks[id].palC = [1.0+rnd(), 1.0+rnd(), 1.0+rnd()];
+  state.tracks[id].palD = [rnd(), rnd(), rnd()];
+}
 
 function handleValChange(m, dir, mul) {
   let target = m.trk ? state.tracks[state.sel] : state;
@@ -166,109 +227,210 @@ function handleValChange(m, dir, mul) {
     if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
     target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
   }
-  state.accClear = true; state.dirtyCompute = true; state.dirtyRender = true; renderUI();
+  dirty(); renderUI();
 }
+
+// Channel state machine
+function channelCycle(idx) {
+  const t = state.tracks[idx];
+  if (t.chanState === 'off') t.chanState = 'on';
+  else if (t.chanState === 'on') t.chanState = 'muted';
+  else t.chanState = 'on';
+  dirty(); renderUI();
+}
+function channelOff(idx) {
+  state.tracks[idx].chanState = 'off';
+  dirty(); renderUI();
+}
+
+// Emitter state machine
+function emCycle(idx) {
+  const t = state.tracks[idx];
+  if (t.emState === 'off') t.emState = 'on';
+  else if (t.emState === 'on') t.emState = 'muted';
+  else t.emState = 'on';
+  dirty(); renderUI();
+}
+function emOff(idx) {
+  const t = state.tracks[idx];
+  t.emState = 'off'; t.emAttached = false;
+  dirty(); renderUI();
+}
+
+// Graviton state machine
+function gravCycle(idx) {
+  const t = state.tracks[idx];
+  if (t.gravState === 'off') t.gravState = 'on';
+  else if (t.gravState === 'on') t.gravState = 'muted';
+  else t.gravState = 'on';
+  dirty(); renderUI();
+}
+function gravOff(idx) {
+  const t = state.tracks[idx];
+  t.gravState = 'off'; t.gravAttached = false;
+  dirty(); renderUI();
+}
+
+// Attach / place logic (m key or left click while attached)
+function doAttachPlace() {
+  const t = state.tracks[state.sel];
+  // priority: if already attached → place
+  if (t.emAttached) {
+    t.emX = state.mouseX; t.emY = state.mouseY;
+    t.emitX = t.emX; t.emitY = t.emY;
+    t.emAttached = false; dirty(); renderUI(); return;
+  }
+  if (t.gravAttached) {
+    t.gravX = state.mouseX; t.gravY = state.mouseY;
+    t.gravAttached = false; dirty(); renderUI(); return;
+  }
+  // not attached → attach emitter first, then graviton
+  if (t.emState !== 'off') {
+    t._prevEmX = t.emX; t._prevEmY = t.emY;
+    t.emAttached = true; dirty(); renderUI(); return;
+  }
+  if (t.gravState !== 'off') {
+    t._prevGravX = t.gravX; t._prevGravY = t.gravY;
+    t.gravAttached = true; dirty(); renderUI();
+  }
+}
+
+function doRightClick() {
+  const t = state.tracks[state.sel];
+  if (t.emAttached) {
+    t.emX = t._prevEmX; t.emY = t._prevEmY;
+    t.emitX = t.emX; t.emitY = t.emY;
+    t.emAttached = false; dirty(); renderUI();
+  } else if (t.gravAttached) {
+    t.gravX = t._prevGravX; t.gravY = t._prevGravY;
+    t.gravAttached = false; dirty(); renderUI();
+  }
+}
+
+function doDelete() {
+  const t = state.tracks[state.sel];
+  if (t.emAttached) emOff(state.sel);
+  else if (t.gravAttached) gravOff(state.sel);
+}
+
+function flashRow(idx) { state.cursor = idx; renderUI(); }
 
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
-  const now = Date.now();
-  if (k === "x") { state.xDown = true; return; }
+  state.pressedKeys.add(k); renderUI();
+
   if (k === "z") { state.zDown = true; return; }
-  
+  const mul = e.shiftKey ? 10 : (state.zDown ? 0.1 : 1);
+
+  // Channel keys 1-8: tap = select+cycle, hold >2s = off
   if (k >= '1' && k <= '8') {
-    let idx = parseInt(k) - 1;
-    const lastTime = lastKeyTime[k] || 0;
-    const isDouble = (now - lastTime) < 250;
-    if (isDouble) { state.tracks[idx].active = false; } else { state.sel = idx; state.tracks[idx].active = true; }
-    lastKeyTime[k] = now; state.accClear = true; renderUI(); return;
+    const idx = parseInt(k) - 1;
+    state.sel = idx;
+    if (!keyHoldTimers[k]) {
+      channelCycle(idx);
+      keyHoldTimers[k] = setTimeout(() => { channelOff(idx); keyHoldTimers[k] = null; }, 2000);
+    }
+    return;
   }
 
-  if (k === 'e' && !lastKeyTime['e']) lastKeyTime['e'] = now;
-  if (k === 'w' && !lastKeyTime['w']) lastKeyTime['w'] = now;
+  // Emitter key t: tap = cycle, hold >2s = off
+  if (k === 't') {
+    if (!keyHoldTimers['t']) {
+      emCycle(state.sel);
+      keyHoldTimers['t'] = setTimeout(() => { emOff(state.sel); keyHoldTimers['t'] = null; }, 2000);
+    }
+    return;
+  }
 
-  const mul = state.xDown ? 10 : (state.zDown ? 0.1 : 1);
-  if (e.key === "ArrowUp") { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
+  // Graviton key x: tap = cycle, hold >2s = off
+  if (k === 'x') {
+    if (!keyHoldTimers['x']) {
+      gravCycle(state.sel);
+      keyHoldTimers['x'] = setTimeout(() => { gravOff(state.sel); keyHoldTimers['x'] = null; }, 2000);
+    }
+    return;
+  }
+
+  // m = attach/place
+  if (k === 'm') { doAttachPlace(); return; }
+  if (k === 'delete') { doDelete(); return; }
+
+  // Arrow nav
+  if (e.key === "ArrowUp")   { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowDown") { state.cursor = (state.cursor + 1) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-    handleValChange(MENU[state.cursor], e.key==="ArrowRight"?1:-1, mul); return;
+    handleValChange(MENU[state.cursor], e.key === "ArrowRight" ? 1 : -1, mul); return;
   }
 
-  // Remapped G/H to G/J for Size, added H for HUD
   const map = {
-    ';':['words',-1], '\'':['words',1], '[':['steps',-1], ']':['steps',1],
+    ';':['words',-1], "'":['words',1], '[':['steps',-1], ']':['steps',1],
     '-':['angle',-1], '=':['angle',1], ',':['stepLen',-1], '.':['stepLen',1],
-    'o':['alpha',-1], 'p':['alpha',1], 't':['twist',1], 'r':['resetH',1],
+    'o':['alpha',-1], 'p':['alpha',1],
+    'w':['twist',1], 'r':['resetH',1],
     's':['shape',1], 'g':['limitA',-1], 'j':['limitA',1], 'v':['limitB',-1], 'n':['limitB',1],
-    'y':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1], 'u':['bgMode',1],
+    'y':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1],
     'f':['gravStr',-1], 'q':['gravStr',1],
+    'u':['bgMode',1],
     'i':['zoom',1], 'k':['zoom',-1]
   };
-
   if (map[k]) {
     const [id, dir] = map[k];
     const mIdx = MENU.findIndex(x => x.id === id);
-    handleValChange(MENU[mIdx], dir, mul);
-    flashRow(mIdx);
+    if (mIdx >= 0) { handleValChange(MENU[mIdx], dir, mul); flashRow(mIdx); }
   }
 
-  if (k === 'm') { state.tracks[state.sel].active = !state.tracks[state.sel].active; renderUI(); state.dirtyRender = state.accClear = true; }
-  if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel); state.dirtyCompute = state.dirtyRender = state.accClear = true; renderUI(); }
-  if (k === 'a') { state.accumulate = !state.accumulate; state.dirtyRender = state.accClear = true; renderUI(); }
-  if (k === 'backspace') { state.dirtyRender = state.accClear = true; }
-  if (k === '0') { state.panX=state.panY=0; state.zoom=1; state.dirtyRender = state.accClear = true; renderUI(); }
-  
-  // H for Hide HUD
+  if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel); dirty(); renderUI(); }
+  if (k === 'a') { state.accumulate = !state.accumulate; dirty(false); renderUI(); }
+  if (k === 'backspace') { dirty(false); }
+  if (k === '0') { state.panX=state.panY=0; state.zoom=1; dirty(false); renderUI(); }
   if (k === 'h') { state.showHud = !state.showHud; renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
-  if (k === "x") state.xDown = false;
+  state.pressedKeys.delete(k); renderUI();
   if (k === "z") state.zDown = false;
-  
-  if (k === 'e') {
-    const dur = Date.now() - lastKeyTime['e']; lastKeyTime['e'] = null;
-    if (dur > 400) { state.tracks[state.sel].emitX = 0; state.tracks[state.sel].emitY = 0; } 
-    else { state.ePhase = 1 - state.ePhase; }
-    renderUI(); state.accClear = true;
-  }
-  if (k === 'w') {
-    const dur = Date.now() - lastKeyTime['w']; lastKeyTime['w'] = null;
-    if (dur > 400) { state.gravities = []; state.wPhase = 0; } 
-    else { 
-      state.wPhase = 1 - state.wPhase;
-      if (state.wPhase === 0) { state.gravities.push({x: state.mouseX, y: state.mouseY}); if(state.gravities.length > 8) state.gravities.shift(); }
-    }
-    renderUI(); state.dirtyRender = state.accClear = true;
-  }
+
+  // Cancel hold timer on key release (tap registered, not hold)
+  if (keyHoldTimers[k]) { clearTimeout(keyHoldTimers[k]); keyHoldTimers[k] = null; }
 });
 
-canvas.addEventListener("pointerdown", e => { if (e.button===0) { state.dragging=true; state.lastX=e.clientX; state.lastY=e.clientY; }});
-canvas.addEventListener("pointerup", e => state.dragging=false);
+canvas.addEventListener("pointerdown", e => {
+  if (e.button === 2) { e.preventDefault(); doRightClick(); return; }
+  if (e.button === 0) {
+    const t = state.tracks[state.sel];
+    if (t.emAttached || t.gravAttached) { doAttachPlace(); return; }
+    state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY;
+  }
+});
+canvas.addEventListener("pointerup", e => { state.dragging = false; });
+canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("pointermove", e => {
   const asp = canvas.width / canvas.height;
   const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
   const ny = ((e.clientY / canvas.clientHeight) * 2 - 1) / state.zoom - state.panY;
   state.mouseX = nx; state.mouseY = ny;
 
-  if (state.ePhase === 1) { state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny; state.dirtyCompute = state.dirtyRender = state.accClear = true; }
-  
+  // Update attached emitter/graviton
+  for (let i = 0; i < 8; i++) {
+    const t = state.tracks[i];
+    if (t.emAttached) { t.emX = nx; t.emY = ny; t.emitX = nx; t.emitY = ny; dirty(); }
+    if (t.gravAttached) { t.gravX = nx; t.gravY = ny; dirty(); }
+  }
+
   if (state.dragging) {
-    const dcx = e.clientX - state.lastX;
-    const dcy = e.clientY - state.lastY;
     const asp2 = canvas.width / canvas.height;
-    state.panX += (dcx * 2 * asp2) / (canvas.clientWidth * state.zoom);
-    state.panY += (dcy * 2) / (canvas.clientHeight * state.zoom);
+    state.panX += (e.clientX - state.lastX) * 2 * asp2 / (canvas.clientWidth * state.zoom);
+    state.panY += (e.clientY - state.lastY) * 2 / (canvas.clientHeight * state.zoom);
     state.lastX = e.clientX; state.lastY = e.clientY;
-    state.dirtyRender = state.accClear = true;
+    dirty(false);
   }
 });
-canvas.addEventListener("wheel", e => { 
+canvas.addEventListener("wheel", e => {
   e.preventDefault();
-  state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001))); 
-  state.dirtyRender = state.accClear = true;
-  renderUI();
-}, {passive:false});
+  state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
+  dirty(false); renderUI();
+}, {passive: false});
 
 // --- SHADERS & BUFFERS ---
 let accTex, accView, accSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
@@ -297,7 +459,7 @@ ${structsWGSL}
   let tIdx = id.y; let wIdx = id.x;
   if(tIdx >= 8u) { return; }
   let T = P.tr[tIdx];
-  if(T.pc.w < 0.5) { return; }
+  if(T.pc.w < 0.5) { return; }  // off = no compute
   if(wIdx >= u32(T.g.w)) { return; }
 
   let steps = u32(T.g.z); let seed = u32(T.s.y);
@@ -326,22 +488,22 @@ ${structsWGSL}
     let turn = select(-T.g.x, T.g.x, bit>0.5);
     if(u32(T.f.x)!=0u) { spin+=turn; head+=spin; } else { head+=turn; }
 
-    let nG = u32(P.g2.w);
-    if(nG>0u) {
-       for(var j=0u; j<nG; j++) {
-         let d = P.gr[j].xy - p;
-         if(dot(d,d)>0.0001) {
-           var dif = atan2(d.y,d.x)-head;
-           dif -= 6.283*floor(dif/6.283+0.5);
-           head += dif*T.pd.w;
-         }
-       }
+    let nG = u32(P.g2.w); // (unused now, iterate all 8)
+    for(var j=0u; j<8u; j++) {
+      if(P.gr[j].z < 0.5) { continue; }  // graviton not active for track j
+      let gStr = P.tr[j].pd.w;
+      let d = P.gr[j].xy - p;
+      if(dot(d,d)>0.0001) {
+        var dif = atan2(d.y,d.x)-head;
+        dif -= 6.283*floor(dif/6.283+0.5);
+        head += dif*gStr;
+      }
     }
 
     p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
 
     for(var k=0u; k<8u; k++) {
-      if(k==tIdx || P.tr[k].pc.w < 0.5) { continue; }
+      if(k==tIdx || P.tr[k].pc.w < 0.5) { continue; }  // skip off channels
       let OT = P.tr[k]; let shp=u32(OT.f.z); let typ=u32(OT.f.w);
       if(shp==0u||typ==0u) { continue; }
       let rel = p - OT.b.zw;
@@ -512,26 +674,37 @@ const pArr = new Float32Array(12);
 function loop() {
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); }
   else if (!pBG) updatePres();
-  
+
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
-  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=state.gravities.length + (state.wPhase?1:0);
+  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=0;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
-  
-  let gCount = 0;
-  state.gravities.forEach(g => { uArr[16+gCount*4]=g.x; uArr[17+gCount*4]=g.y; gCount++; });
-  if(state.wPhase===1) { uArr[16+gCount*4]=state.mouseX; uArr[17+gCount*4]=state.mouseY; }
+
+  // Per-track gravitons in gr[0..7]: .xy = pos, .z = active flag
+  let anyAttached = false;
+  for (let i = 0; i < 8; i++) {
+    const t = state.tracks[i];
+    uArr[16+i*4] = t.gravX;
+    uArr[17+i*4] = t.gravY;
+    uArr[18+i*4] = t.gravState !== 'off' ? 1.0 : 0.0;
+    uArr[19+i*4] = 0;
+    if (t.emAttached || t.gravAttached) anyAttached = true;
+  }
 
   let maxW = 0;
-  for(let i=0; i<8; i++) {
+  for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
     const o = 48 + i*24;
+    // chanState → pc.w: on=2, muted=1, off=0
+    const pcw = t.chanState === 'on' ? 2 : t.chanState === 'muted' ? 1 : 0;
     uArr[o+0]=t.angle*(Math.PI/180); uArr[o+1]=t.stepLen; uArr[o+2]=t.steps; uArr[o+3]=t.words;
     uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
     uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha;
-    uArr[o+12]=t.limitA; uArr[o+13]=t.limitB; uArr[o+14]=t.emitX; uArr[o+15]=t.emitY;
-    uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=t.active?1:0;
+    uArr[o+12]=t.limitA; uArr[o+13]=t.limitB;
+    uArr[o+14]=t.emState !== 'off' ? t.emX : 0;
+    uArr[o+15]=t.emState !== 'off' ? t.emY : 0;
+    uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
     uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
-    if(t.active) maxW = Math.max(maxW, t.words);
+    if (t.chanState !== 'off') maxW = Math.max(maxW, t.words);
   }
   device.queue.writeBuffer(uniBuf, 0, uArr);
 
@@ -539,44 +712,37 @@ function loop() {
   pArr[8]=canvas.width/canvas.height;
   device.queue.writeBuffer(presUniBuf, 0, pArr);
 
-  // Graviton and emitter need recompute every frame (particle paths change with moving gravitor)
-  if (state.wPhase || state.gravities.length > 0 || state.ePhase) {
-    state.dirtyCompute = true;
-  }
+  if (anyAttached) state.dirtyCompute = true;
 
   const enc = device.createCommandEncoder();
-  
-  if (state.dirtyCompute) { 
-     const pass = enc.beginComputePass();
-     pass.setPipeline(cPipe); pass.setBindGroup(0, cBG);
-     pass.dispatchWorkgroups(Math.ceil(maxW/64), 8);
-     pass.end();
-     state.dirtyCompute = false;
-     state.dirtyRender = true; state.accClear = true;
+
+  if (state.dirtyCompute) {
+    const pass = enc.beginComputePass();
+    pass.setPipeline(cPipe); pass.setBindGroup(0, cBG);
+    pass.dispatchWorkgroups(Math.ceil(maxW/64), 8);
+    pass.end();
+    state.dirtyCompute = false;
+    state.dirtyRender = true; state.accClear = true;
   }
 
-  if (state.dirtyRender || state.gravities.length > 0 || state.ePhase || state.wPhase) {
+  if (state.dirtyRender) {
     const pass = enc.beginRenderPass({
-      colorAttachments:[{view:accView, loadOp: (state.accumulate && !state.accClear)?'load':'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}]
+      colorAttachments:[{view:accView, loadOp:(state.accumulate && !state.accClear)?'load':'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}]
     });
-    
-    for(let i=0; i<8; i++) {
+    for (let i = 0; i < 8; i++) {
       const t = state.tracks[i];
-      if(!t.active) continue;
+      if (t.chanState !== 'on') continue;  // only render 'on' channels
       const isLines = (t.drawMode === 0);
       pass.setPipeline(isLines ? rPipeL : rPipeP);
       pass.setBindGroup(0, isLines ? rBGL : rBGP);
-      
+      const stride = Math.max(1, t.lod);
       let count = 0;
-      const stride = Math.max(1, t.lod); 
       if (isLines) {
-        const segs = t.words * Math.max(0, t.steps-1);
-        count = Math.ceil(segs / stride) * 2; 
+        count = Math.ceil(t.words * Math.max(0, t.steps-1) / stride) * 2;
       } else {
-        const pts = t.words * t.steps;
-        count = Math.ceil(pts / stride);
+        count = Math.ceil(t.words * t.steps / stride);
       }
-      pass.draw(count, 1, 0, i); 
+      pass.draw(count, 1, 0, i);
     }
     pass.end();
     state.dirtyRender = false; state.accClear = false;
@@ -584,7 +750,7 @@ function loop() {
 
   const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]});
   pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end();
-  
+
   device.queue.submit([enc.finish()]);
   requestAnimationFrame(loop);
 }
