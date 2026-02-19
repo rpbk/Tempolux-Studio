@@ -76,7 +76,9 @@ const state = {
   panX: 0, panY: 0, zoom: 1.0,
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, zDown: false,
-  showHud: true,
+  hudMode: 1,
+  selSub: 'none',    // 'none' | 'em' | 'grav'
+  flash: {},         // { target: 'chan_0'|'em_0'|'grav_0', t: Date.now() }
   dirtyCompute: true, dirtyRender: true,
   pressedKeys: new Set()
 };
@@ -112,95 +114,101 @@ const MENU = [
 
 
 function renderUI() {
-  if (!state.showHud) { hud.classList.add('hidden'); return; }
+  const mode = state.hudMode;
+  if (mode === 0) { hud.classList.add('hidden'); return; }
   hud.classList.remove('hidden');
+
   const t = state.tracks[state.sel];
   const pk = state.pressedKeys;
+  const now = Date.now();
 
-  // --- Cell renderer: state × selected ---
-  function cell(char, cellState, selected, isKey) {
-    let bg='', fg='', border='', extra='';
-    if (cellState === 'on') {
+  function flashCol(target) {
+    if (!state.flash || state.flash.target !== target) return null;
+    const age = now - state.flash.t;
+    if (age > 400) return null;
+    const a = 1 - age / 400;
+    return `rgb(255,${Math.round(255*a)},0)`;
+  }
+
+  // ── MINIMAL ────────────────────────────────────────────────────────────────
+  if (mode === 2) {
+    hud.style.top = ''; hud.style.bottom = '10px'; hud.style.left = '10px';
+    const lines = state.tracks.map((tr, i) => {
+      const sel = i === state.sel;
+      const fc = flashCol(`chan_${i}`) || (sel ? '#bbb' : '#444');
+      const nc = sel ? '#7fd' : '#555';
+      const cs = {'on':'●','muted':'◌','off':'○'}[tr.chanState];
+      const es = {'on':'t','muted':'ẗ','off':'-'}[tr.emState];
+      const gs = {'on':'x','muted':'ẋ','off':'-'}[tr.gravState];
+      return `<span style="color:${fc}">${i+1}${cs}${es}${gs} ` +
+        `<span style="color:${nc}">fot:${tr.words} krk:${tr.steps} kąt:${tr.angle.toFixed(1)}° lin:${tr.stepLen.toFixed(4)} ` +
+        `op:${tr.alpha.toFixed(2)} src:${lists.bits[tr.bits]} col:${lists.col[tr.colMode]} ` +
+        `shp:${lists.shape[tr.shape]} bnd:${lists.type[tr.type]} tw:${tr.twist?'Y':'N'} gstr:${tr.gravStr.toFixed(3)}</span></span>`;
+    }).join('\n');
+    hud.innerHTML = `<span style="color:#333">z:${state.zoom.toFixed(3)} bg:${lists.bg[state.bgMode]}</span>\n` + lines;
+    return;
+  }
+
+  // ── FULL ───────────────────────────────────────────────────────────────────
+  hud.style.bottom = ''; hud.style.top = '10px'; hud.style.left = '10px';
+
+  function cell(char, cellState, selected, flashTarget) {
+    const fc = flashCol(flashTarget);
+    let bg='', fg='', border='';
+    if (fc) { fg=fc; border=`1px solid ${fc}`; }
+    else if (cellState === 'on') {
       if (selected) { bg='#fff'; fg='#000'; }
-      else { bg=''; fg='#bbb'; }
+      else { fg='#bbb'; }
     } else if (cellState === 'muted') {
-      if (selected) { border='1px solid #fff'; fg='#fff'; }
-      else { border='1px solid #555'; fg='#555'; }
-    } else { // off
+      border = selected ? '1px solid #fff' : '1px solid #555';
+      fg = selected ? '#fff' : '#555';
+    } else {
       fg = selected ? '#555' : '#333';
     }
-    const bStyle = border ? `border:${border};` : '';
-    const style = `display:inline-block;padding:0 3px;${bStyle}background:${bg};color:${fg};`;
-    return `<span style="${style}">${char}</span>`;
+    const bs = border ? `border:${border};` : '';
+    return `<span style="display:inline-block;width:14px;text-align:center;${bs}background:${bg};color:${fg};">${char}</span>`;
   }
 
-  // Key badge for menu
-  function keyBadge(k) {
-    if (!k) return '  ';
-    const keys = k.split(' ');
-    return keys.map(kk => {
-      const pressed = pk.has(kk.toLowerCase());
+  const chanRow = state.tracks.map((tr, i) =>
+    cell(String(i+1), tr.chanState, i===state.sel && state.selSub==='none', `chan_${i}`)
+  ).join(' ');
+  const emRow = state.tracks.map((tr, i) =>
+    cell(tr.emAttached?'⊕':'t', tr.emState, i===state.sel && state.selSub==='em', `em_${i}`)
+  ).join(' ');
+  const gravRow = state.tracks.map((tr, i) =>
+    cell(tr.gravAttached?'⊗':'x', tr.gravState, i===state.sel && state.selSub==='grav', `grav_${i}`)
+  ).join(' ');
+
+  // key badge — always 2 fixed-width slots so single-key rows align with double-key rows
+  function kbadge(keys) {
+    const parts = (keys || '').split(' ').filter(Boolean);
+    const slots = [parts[0]||'', parts[1]||''];
+    return slots.map(k => {
+      if (!k) return `<span style="display:inline-block;width:16px;"></span>`;
+      const pressed = pk.has(k.toLowerCase());
       const col = pressed ? '#ff0' : '#555';
-      const bord = pressed ? '1px solid #ff0' : '1px solid #444';
-      return `<span style="border:${bord};color:${col};padding:0 2px;font-size:10px">${kk}</span>`;
-    }).join('');
+      const brd = pressed ? '1px solid #ff0' : '1px solid #333';
+      return `<span style="display:inline-block;width:16px;text-align:center;border:${brd};color:${col};font-size:10px;">${k}</span>`;
+    }).join(' ');
   }
 
-  // Row 1: channels
-  const chanRow = state.tracks.map((tr, i) => {
-    const sel = i === state.sel;
-    return cell(String(i+1), tr.chanState, sel);
-  }).join(' ');
-
-  // Row 2: emitters (t)
-  const emRow = state.tracks.map((tr, i) => {
-    const sel = i === state.sel;
-    const st = tr.emState + (tr.emAttached ? '+' : '');
-    const disp = tr.emAttached ? '⊕' : 't';
-    return cell(disp, tr.emState, sel);
-  }).join(' ');
-
-  // Row 3: gravitons (x)
-  const gravRow = state.tracks.map((tr, i) => {
-    const sel = i === state.sel;
-    const disp = tr.gravAttached ? '⊗' : 'x';
-    return cell(disp, tr.gravState, sel);
-  }).join(' ');
-
-  // Menu params
   const menuRows = MENU.map((m, i) => {
     let val = m.trk ? t[m.id] : state[m.id];
     let vStr = m.type==='bool' ? (val?'YES':'NO') : m.type==='list' ? m.opts[val] : (m.fmt ? m.fmt(val) : val);
     const isCur = i === state.cursor;
-    const cur = isCur ? '>' : ' ';
     const col = isCur ? '#ccc' : '#555';
     const vcol = isCur ? '#7fd' : '#666';
-    const keys = m.key ? m.key.split(' ') : [];
-    const kHtml = keys.length ? keys.map(k => {
-      const pressed = k && pk.has(k.toLowerCase());
-      const kc = pressed ? '#ff0' : '#555';
-      const kb = pressed ? '1px solid #ff0' : '1px solid #444';
-      return `<span style="border:${kb};color:${kc};padding:0 2px;font-size:10px">${k||' '}</span>`;
-    }).join('') : '     ';
-    const lbl = m.lbl.padEnd(4);
-    return `<span style="color:${col}">${cur}${kHtml} ${lbl} <span style="color:${vcol}">${vStr}</span></span>`;
+    const cur = isCur ? '<span style="color:#7fd">›</span>' : ' ';
+    return `<span style="color:${col}">${cur}${kbadge(m.key)} ${m.lbl.padEnd(4)} <span style="color:${vcol}">${vStr}</span></span>`;
   }).join('\n');
 
   hud.innerHTML =
-    `<span style="color:#666">tempolux</span>  <span style="color:#333;font-size:10px">H</span>\n\n` +
-    chanRow + '\n' +
-    emRow + '\n' +
-    gravRow + '\n\n' +
+    `<span style="color:#555">tempolux</span>  <span style="color:#333;font-size:10px">h</span>\n\n` +
+    chanRow + '\n' + emRow + '\n' + gravRow + '\n\n' +
     menuRows;
 }
 
 // --- INPUT LOGIC ---
-let keyHoldTimers = {};
-
-function dirty(compute=true) {
-  if (compute) state.dirtyCompute = true;
-  state.dirtyRender = true; state.accClear = true;
-}
 
 function reseed(id) {
   const rnd = mulberry32(state.tracks[id].seed);
@@ -222,69 +230,96 @@ function handleValChange(m, dir, mul) {
   dirty(); renderUI();
 }
 
-// Channel state machine
-function channelCycle(idx) {
+function flash(target) {
+  state.flash = { target, t: Date.now() };
+  // fade repaint over 400ms
+  let start = Date.now();
+  const tick = () => { renderUI(); if (Date.now() - start < 420) requestAnimationFrame(tick); };
+  tick();
+}
+
+function dirty(compute=true) {
+  if (compute) state.dirtyCompute = true;
+  state.dirtyRender = true; state.accClear = true;
+}
+
+function flashRow(idx) { state.cursor = idx; renderUI(); }
+
+// ── CHANNEL ──────────────────────────────────────────────────────────────────
+// tap 1-8: select + toggle on↔muted (if off → on)
+function chanTap(idx) {
   const t = state.tracks[idx];
+  state.sel = idx; state.selSub = 'none';
   if (t.chanState === 'off') t.chanState = 'on';
   else if (t.chanState === 'on') t.chanState = 'muted';
   else t.chanState = 'on';
-  dirty(); renderUI();
+  flash(`chan_${idx}`); dirty(); renderUI();
 }
-function channelOff(idx) {
+// DEL with selSub=none → channel off
+function chanOff(idx) {
   state.tracks[idx].chanState = 'off';
-  dirty(); renderUI();
+  flash(`chan_${idx}`); dirty(); renderUI();
 }
 
-// Emitter state machine
-function emCycle(idx) {
-  const t = state.tracks[idx];
+// ── EMITTER ───────────────────────────────────────────────────────────────────
+// t: select sub=em + toggle on↔muted (if off → on)
+function emTap() {
+  const t = state.tracks[state.sel];
+  state.selSub = 'em';
   if (t.emState === 'off') t.emState = 'on';
   else if (t.emState === 'on') t.emState = 'muted';
   else t.emState = 'on';
-  dirty(); renderUI();
+  flash(`em_${state.sel}`); dirty(); renderUI();
 }
-function emOff(idx) {
-  const t = state.tracks[idx];
-  t.emState = 'off'; t.emAttached = false;
-  dirty(); renderUI();
-}
-
-// Graviton state machine
-function gravCycle(idx) {
-  const t = state.tracks[idx];
-  if (t.gravState === 'off') t.gravState = 'on';
-  else if (t.gravState === 'on') t.gravState = 'muted';
-  else t.gravState = 'on';
-  dirty(); renderUI();
-}
-function gravOff(idx) {
-  const t = state.tracks[idx];
-  t.gravState = 'off'; t.gravAttached = false;
-  dirty(); renderUI();
-}
-
-// Attach / place logic (m key or left click while attached)
-function doAttachPlace() {
+// DEL with selSub=em → off + detach
+function emOff() {
   const t = state.tracks[state.sel];
-  // priority: if already attached → place
+  t.emState = 'off'; t.emAttached = false;
+  flash(`em_${state.sel}`); dirty(); renderUI();
+}
+// m key → attach/place emitter
+function emAttachPlace() {
+  const t = state.tracks[state.sel];
+  if (t.emState === 'off') return;
   if (t.emAttached) {
     t.emX = state.mouseX; t.emY = state.mouseY;
     t.emitX = t.emX; t.emitY = t.emY;
-    t.emAttached = false; dirty(); renderUI(); return;
+    t.emAttached = false;
+  } else {
+    t._prevEmX = t.emX; t._prevEmY = t.emY;
+    t.emAttached = true;
   }
+  dirty(); renderUI();
+}
+
+// ── GRAVITON ──────────────────────────────────────────────────────────────────
+// x: select sub=grav + toggle on↔muted
+function gravTap() {
+  const t = state.tracks[state.sel];
+  state.selSub = 'grav';
+  if (t.gravState === 'off') t.gravState = 'on';
+  else if (t.gravState === 'on') t.gravState = 'muted';
+  else t.gravState = 'on';
+  flash(`grav_${state.sel}`); dirty(); renderUI();
+}
+// DEL with selSub=grav → off + detach
+function gravOff() {
+  const t = state.tracks[state.sel];
+  t.gravState = 'off'; t.gravAttached = false;
+  flash(`grav_${state.sel}`); dirty(); renderUI();
+}
+// e key → attach/place graviton
+function gravAttachPlace() {
+  const t = state.tracks[state.sel];
+  if (t.gravState === 'off') return;
   if (t.gravAttached) {
     t.gravX = state.mouseX; t.gravY = state.mouseY;
-    t.gravAttached = false; dirty(); renderUI(); return;
-  }
-  // not attached → attach emitter first, then graviton
-  if (t.emState !== 'off') {
-    t._prevEmX = t.emX; t._prevEmY = t.emY;
-    t.emAttached = true; dirty(); renderUI(); return;
-  }
-  if (t.gravState !== 'off') {
+    t.gravAttached = false;
+  } else {
     t._prevGravX = t.gravX; t._prevGravY = t.gravY;
-    t.gravAttached = true; dirty(); renderUI();
+    t.gravAttached = true;
   }
+  dirty(); renderUI();
 }
 
 function doRightClick() {
@@ -299,55 +334,35 @@ function doRightClick() {
   }
 }
 
-function doDelete() {
-  const t = state.tracks[state.sel];
-  if (t.emAttached) emOff(state.sel);
-  else if (t.gravAttached) gravOff(state.sel);
-}
-
-function flashRow(idx) { state.cursor = idx; renderUI(); }
-
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   state.pressedKeys.add(k); renderUI();
+  if (e.repeat) return; // no autorepeat for state keys
 
   if (k === "z") { state.zDown = true; return; }
   const mul = e.shiftKey ? 10 : (state.zDown ? 0.1 : 1);
 
-  // Channel keys 1-8: tap = select+cycle, hold >2s = off
-  if (k >= '1' && k <= '8') {
-    const idx = parseInt(k) - 1;
-    state.sel = idx;
-    if (!keyHoldTimers[k]) {
-      channelCycle(idx);
-      keyHoldTimers[k] = setTimeout(() => { channelOff(idx); keyHoldTimers[k] = null; }, 2000);
-    }
+  // 1-8: channel select + on/muted toggle
+  if (k >= '1' && k <= '8') { chanTap(parseInt(k) - 1); return; }
+
+  // t = emitter sub-channel
+  if (k === 't') { emTap(); return; }
+  // x = graviton sub-channel
+  if (k === 'x') { gravTap(); return; }
+
+  // m = move emitter, e = move graviton
+  if (k === 'm') { emAttachPlace(); return; }
+  if (k === 'e') { gravAttachPlace(); return; }
+
+  // DEL: context-sensitive
+  if (k === 'delete') {
+    if (state.selSub === 'em')   emOff();
+    else if (state.selSub === 'grav') gravOff();
+    else chanOff(state.sel);
     return;
   }
 
-  // Emitter key t: tap = cycle, hold >2s = off
-  if (k === 't') {
-    if (!keyHoldTimers['t']) {
-      emCycle(state.sel);
-      keyHoldTimers['t'] = setTimeout(() => { emOff(state.sel); keyHoldTimers['t'] = null; }, 2000);
-    }
-    return;
-  }
-
-  // Graviton key x: tap = cycle, hold >2s = off
-  if (k === 'x') {
-    if (!keyHoldTimers['x']) {
-      gravCycle(state.sel);
-      keyHoldTimers['x'] = setTimeout(() => { gravOff(state.sel); keyHoldTimers['x'] = null; }, 2000);
-    }
-    return;
-  }
-
-  // m = attach/place
-  if (k === 'm') { doAttachPlace(); return; }
-  if (k === 'delete') { doDelete(); return; }
-
-  // Arrow nav
+  // Arrow navigation
   if (e.key === "ArrowUp")   { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowDown") { state.cursor = (state.cursor + 1) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -369,22 +384,20 @@ window.addEventListener("keydown", e => {
     const [id, dir] = map[k];
     const mIdx = MENU.findIndex(x => x.id === id);
     if (mIdx >= 0) { handleValChange(MENU[mIdx], dir, mul); flashRow(mIdx); }
+    return;
   }
 
   if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel); dirty(); renderUI(); }
   if (k === 'a') { state.accumulate = !state.accumulate; dirty(false); renderUI(); }
   if (k === 'backspace') { dirty(false); }
   if (k === '0') { state.panX=state.panY=0; state.zoom=1; dirty(false); renderUI(); }
-  if (k === 'h') { state.showHud = !state.showHud; renderUI(); }
+  if (k === 'h') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
   state.pressedKeys.delete(k); renderUI();
   if (k === "z") state.zDown = false;
-
-  // Cancel hold timer on key release (tap registered, not hold)
-  if (keyHoldTimers[k]) { clearTimeout(keyHoldTimers[k]); keyHoldTimers[k] = null; }
 });
 
 canvas.addEventListener("pointerdown", e => {
@@ -677,7 +690,7 @@ function loop() {
     const t = state.tracks[i];
     uArr[16+i*4] = t.gravX;
     uArr[17+i*4] = t.gravY;
-    uArr[18+i*4] = t.gravState !== 'off' ? 1.0 : 0.0;
+    uArr[18+i*4] = t.gravState === 'on' ? 1.0 : 0.0;  // muted = off in shader
     uArr[19+i*4] = 0;
     if (t.emAttached || t.gravAttached) anyAttached = true;
   }
@@ -692,8 +705,8 @@ function loop() {
     uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
     uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha;
     uArr[o+12]=t.limitA; uArr[o+13]=t.limitB;
-    uArr[o+14]=t.emState !== 'off' ? t.emX : 0;
-    uArr[o+15]=t.emState !== 'off' ? t.emY : 0;
+    uArr[o+14]=t.emState === 'on' ? t.emX : 0;
+    uArr[o+15]=t.emState === 'on' ? t.emY : 0;
     uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
     uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
     if (t.chanState !== 'off') maxW = Math.max(maxW, t.words);
