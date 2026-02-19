@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7.10 Boundaries & Alpha Blend</title>
+<title>Tempolux — V7.12 TPX Format & Big Inspector</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -52,10 +52,12 @@ const TRACK_COLORS = ['#f55','#f95','#ff5','#5f5','#5ff','#55f','#f5f','#fff'];
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
-  if (!state.inspect) return;
+  if (state.hudMode !== 2) return;
 
   state.tracks.forEach((t, i) => {
-    if (t.chanState === 'off') return;
+    // Rysuj jeśli kanał JEST włączony LUB jeśli ma jakikolwiek aktywny grawiton (by był widoczny po dodaniu)
+    if (t.chanState === 'off' && t.gravState === 'off') return;
+    
     const col = TRACK_COLORS[i];
     const sel = i === state.sel;
 
@@ -78,7 +80,7 @@ function drawInspect() {
 
     if (t.emState !== 'off') {
       const [ex, ey] = w2s(t.emX, t.emY);
-      const r = sel && state.selSub === 'em' ? 8 : 5;
+      const r = sel && state.selSub === 'em' ? 14 : 9; // Powiększone
       ovCtx.strokeStyle = t.emState === 'muted' ? col + '66' : col;
       ovCtx.lineWidth = sel && state.selSub === 'em' ? 2 : 1;
       ovCtx.beginPath();
@@ -89,13 +91,13 @@ function drawInspect() {
       ovCtx.arc(ex, ey, r * 0.5, 0, Math.PI * 2);
       ovCtx.stroke();
       ovCtx.fillStyle = col;
-      ovCtx.font = `${sel ? 11 : 9}px Menlo, monospace`;
-      ovCtx.fillText(`T${i+1}`, ex + r + 3, ey - 3);
+      ovCtx.font = `${sel ? 14 : 11}px Menlo, monospace`; // Powiększone
+      ovCtx.fillText(`T${i+1}`, ex + r + 4, ey - 4);
     }
 
     if (t.gravState !== 'off') {
       const [gx, gy] = w2s(t.gravX, t.gravY);
-      const r = sel && state.selSub === 'grav' ? 9 : 6;
+      const r = sel && state.selSub === 'grav' ? 16 : 11; // Powiększone
       const dim = t.gravState === 'muted' ? '66' : 'ff';
       ovCtx.strokeStyle = col + dim;
       ovCtx.lineWidth = sel && state.selSub === 'grav' ? 2 : 1;
@@ -107,8 +109,8 @@ function drawInspect() {
       ovCtx.arc(gx, gy, r * 0.8, 0, Math.PI * 2);
       ovCtx.stroke();
       ovCtx.fillStyle = col;
-      ovCtx.font = `${sel ? 11 : 9}px Menlo, monospace`;
-      ovCtx.fillText(`X${i+1}`, gx + r + 3, gy - 3);
+      ovCtx.font = `${sel ? 14 : 11}px Menlo, monospace`; // Powiększone
+      ovCtx.fillText(`X${i+1}`, gx + r + 4, gy - 4);
     }
   });
 }
@@ -207,9 +209,47 @@ const state = {
   hudMode: 1,
   selSub: 'none',
   flash: {},
-  inspect: false,
   dirtyCompute: true, dirtyRender: true,
   pressedKeys: new Set()
+};
+
+// Export/Import z rozszerzeniem .tpx
+window.exportState = function() {
+  const toSave = {
+    tracks: state.tracks,
+    panX: state.panX, panY: state.panY, zoom: state.zoom,
+    bgMode: state.bgMode, bgCol: state.bgCol, accumulate: state.accumulate
+  };
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(toSave));
+  const dlAnchorElem = document.createElement('a');
+  dlAnchorElem.setAttribute("href", dataStr);
+  dlAnchorElem.setAttribute("download", "tempolux_state.tpx");
+  dlAnchorElem.click();
+};
+
+window.importState = function() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.tpx, application/json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = readerEvent => {
+      try {
+        const parsed = JSON.parse(readerEvent.target.result);
+        if (parsed.tracks) state.tracks = parsed.tracks;
+        if (parsed.panX !== undefined) state.panX = parsed.panX;
+        if (parsed.panY !== undefined) state.panY = parsed.panY;
+        if (parsed.zoom !== undefined) state.zoom = parsed.zoom;
+        if (parsed.bgMode !== undefined) state.bgMode = parsed.bgMode;
+        if (parsed.bgCol !== undefined) state.bgCol = parsed.bgCol;
+        if (parsed.accumulate !== undefined) state.accumulate = parsed.accumulate;
+        dirty(true); renderUI();
+      } catch (err) { console.error("Invalid state file", err); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
 };
 
 const lists = {
@@ -235,13 +275,15 @@ const MENU = [
   { id: 'drawMode', lbl: 'Draw',   type: 'list', opts: lists.draw, trk: true, key: 'd' },
   { id: 'lod',      lbl: 'LOD',     min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' },
   { id: 'gravStr',  lbl: 'GStr',   min: 0, max: 1, step: 0.005, fmt: v=>v.toFixed(3), trk: true, key: 'f q' },
+  { id: 'accumulate',lbl: 'Accm',  type: 'bool', trk: false, key: 'y' },
+  { id: 'actionClr',lbl: 'Clear',  type: 'action', trk: false, key: 'k' },
   { id: 'bgMode',   lbl: 'BG',     type: 'list', opts: lists.bg, trk: false, key: 'u' },
   { id: 'zoom',     lbl: 'Zoom',   min: 0.02, max: 20000, step: 0.1, fmt: v=>v.toFixed(3), trk: false, key: 'i k' },
 ];
 
 function renderUI() {
   const mode = state.hudMode;
-  if (mode === 0) { hud.classList.add('hidden'); return; }
+  if (mode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
   const t = state.tracks[state.sel];
@@ -254,23 +296,6 @@ function renderUI() {
     if (age > 400) return null;
     const a = 1 - age / 400;
     return `rgba(255,${Math.round(255*a)},0,${a})`;
-  }
-
-  if (mode === 2) {
-    hud.style.top = ''; hud.style.bottom = '10px'; hud.style.left = '10px';
-    const lines = state.tracks.map((tr, i) => {
-      const sel = i === state.sel;
-      const nc = sel ? '#7fd' : '#555';
-      const cs = {'on':'●','muted':'◌','off':'○'}[tr.chanState];
-      const es = {'on':'t','muted':'ẗ','off':'-'}[tr.emState];
-      const gs = {'on':'x','muted':'ẋ','off':'-'}[tr.gravState];
-      return `<span style="color:${sel ? '#bbb' : '#444'}">${i+1}${cs}${es}${gs} ` +
-        `<span style="color:${nc}">fot:${tr.words} krk:${tr.steps} kąt:${tr.angle.toFixed(1)}° lin:${tr.stepLen.toFixed(4)} ` +
-        `op:${tr.alpha.toFixed(2)} src:${lists.bits[tr.bits]} col:${lists.col[tr.colMode]} ` +
-        `shp:${lists.shape[tr.shape]} bnd:${lists.type[tr.type]} tw:${tr.twist?'Y':'N'} gstr:${tr.gravStr.toFixed(3)}</span></span>`;
-    }).join('\n');
-    hud.innerHTML = `<span style="color:#333">z:${state.zoom.toFixed(3)} bg:${lists.bg[state.bgMode]}</span>\n` + lines;
-    return;
   }
 
   hud.style.bottom = ''; hud.style.top = '10px'; hud.style.left = '10px';
@@ -328,7 +353,11 @@ function renderUI() {
 
   const menuRows = MENU.map((m, i) => {
     let val = m.trk ? t[m.id] : state[m.id];
-    let vStr = m.type==='bool' ? (val?'YES':'NO') : m.type==='list' ? m.opts[val] : (m.fmt ? m.fmt(val) : val);
+    let vStr = m.type === 'bool' ? (val ? 'YES' : 'NO') :
+               m.type === 'list' ? m.opts[val] :
+               m.type === 'action' ? 'ACT' :
+               (m.fmt ? m.fmt(val) : val);
+
     const isCur = i === state.cursor;
     const col = isCur ? '#ccc' : '#555';
     const vcol = isCur ? '#7fd' : '#666';
@@ -338,9 +367,14 @@ function renderUI() {
   }).join('\n');
 
   hud.innerHTML =
-    `<span style="color:#555">tempolux v7.10</span>  <span style="color:${state.accumulate ? '#fff' : '#666'}">ACC:${state.accumulate ? 'ON' : 'OFF'} [y] | CLR [k]</span>  <span style="color:#333;font-size:10px">h</span>${state.inspect ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
+    `<span style="color:#555">tempolux v7.12</span>  ` +
+    `<span style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="exportState()">[Save]</span> ` + 
+    `<span style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="importState()">[Load]</span>` +
+    `  <span style="color:#333;font-size:10px">h</span>${state.hudMode === 2 ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
     matHTML + '\n' +
     menuRows;
+    
+  drawInspect();
 }
 
 function reseed(id) {
@@ -361,17 +395,27 @@ function reseed(id) {
 }
 
 function handleValChange(m, dir, mul) {
-  let target = m.trk ? state.tracks[state.sel] : state;
-  if (m.type === 'bool') target[m.id] = !target[m.id];
-  else if (m.type === 'list') target[m.id] = (target[m.id] + dir + m.opts.length) % m.opts.length;
-  else if (m.id === 'zoom') {
-    state.zoom = Math.max(m.min, Math.min(m.max, state.zoom * Math.pow(1.2, dir * mul)));
+  if (m.type === 'action') {
+    if (m.id === 'actionClr') {
+      state.accClear = true;
+      state.dirtyRender = true;
+    }
+  } else if (m.id === 'accumulate') {
+    state.accumulate = !state.accumulate;
+    if (!state.accumulate) state.accClear = true;
   } else {
-    let s = m.step * mul;
-    if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
-    target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
+    let target = m.trk ? state.tracks[state.sel] : state;
+    if (m.type === 'bool') target[m.id] = !target[m.id];
+    else if (m.type === 'list') target[m.id] = (target[m.id] + dir + m.opts.length) % m.opts.length;
+    else if (m.id === 'zoom') {
+      state.zoom = Math.max(m.min, Math.min(m.max, state.zoom * Math.pow(1.2, dir * mul)));
+    } else {
+      let s = m.step * mul;
+      if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
+      target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
+    }
+    if (m.id === 'bgMode' && state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
   }
-  if (m.id === 'bgMode' && state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
   dirty(); renderUI();
 }
 
@@ -385,7 +429,7 @@ function flash(target) {
 function dirty(compute=true) {
   if (compute) state.dirtyCompute = true;
   state.dirtyRender = true; 
-  if (!state.accumulate) state.accClear = true; // Auto-clear tylko jeśli nie akumulujemy
+  if (!state.accumulate) state.accClear = true; 
 }
 
 function flashRow(idx) { state.cursor = idx; renderUI(); }
@@ -432,7 +476,8 @@ function handleCreateAttachPlace() {
     flash(`em_${state.sel}`);
   } else if (state.selSub === 'grav') {
     if (t.gravState === 'off') {
-      t.gravState = 'on';
+      t.gravState = 'on'; 
+      t.chanState = 'on'; // Włącz kanał, by był widoczny przy dodawaniu GR
       t.gravAttached = true; t.gravX = state.mouseX; t.gravY = state.mouseY; t._prevGravX = 0; t._prevGravY = 0;
     } else if (t.gravAttached) {
       t.gravAttached = false;
@@ -526,7 +571,6 @@ window.addEventListener("keydown", e => {
   if (k === 'backspace') { dirty(false); }
   if (k === '0') { state.panX=state.panY=0; state.zoom=1; dirty(false); renderUI(); }
   if (k === 'h') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); }
-  if (k === '`') { state.inspect = !state.inspect; drawInspect(); renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
@@ -571,7 +615,7 @@ canvas.addEventListener("pointermove", e => {
     state.lastX = e.clientX; state.lastY = e.clientY;
     dirty(false);
   }
-  if (state.inspect) drawInspect();
+  if (state.hudMode === 2) drawInspect();
 });
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
@@ -654,7 +698,6 @@ ${structsWGSL}
     let old_p = p;
     p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
 
-    // Nowa, jednolita logika granic (działa na zasadzie przekraczania linii krawędzi, bez "zakazanych stref")
     for(var k=0u; k<8u; k++) {
       let OT = P.tr[k];
       if(OT.pc.w < 0.5) { continue; } 
@@ -666,27 +709,45 @@ ${structsWGSL}
       var new_rel = p - OT.b.zw;
       var hit = false;
 
-      if(shp == 2u) { // Koło
+      if(shp == 2u) {
         let d_old = length(rel_old);
         let d_new = length(new_rel);
         let R = OT.b.x;
-        // Zmiana odległości względem granicy (przecięcie linii)
         if ( (d_old - R) * (d_new - R) < 0.0 ) {
            hit = true;
            if(typ == 1u) { new_rel = (new_rel / max(0.0001, d_new)) * (2.0 * R - d_new); }
         }
-      } else { // Kwadrat
+      } else {
         let W = OT.b.x; let H = OT.b.y;
-        if( (rel_old.x - W) * (new_rel.x - W) < 0.0 ) { new_rel.x = 2.0*W - new_rel.x; hit = true; }
-        else if( (rel_old.x + W) * (new_rel.x + W) < 0.0 ) { new_rel.x = -2.0*W - new_rel.x; hit = true; }
+        var dx = new_rel.x - rel_old.x;
+        if (abs(dx) < 0.000001) { dx = select(-0.000001, 0.000001, dx >= 0.0); }
+        var dy = new_rel.y - rel_old.y;
+        if (abs(dy) < 0.000001) { dy = select(-0.000001, 0.000001, dy >= 0.0); }
+
+        if( (rel_old.x - W) * (new_rel.x - W) < 0.0 ) { 
+           let t = (W - rel_old.x) / dx;
+           let y_int = rel_old.y + t * dy;
+           if(abs(y_int) <= H) { new_rel.x = 2.0*W - new_rel.x; hit = true; }
+        } else if( (rel_old.x + W) * (new_rel.x + W) < 0.0 ) { 
+           let t = (-W - rel_old.x) / dx;
+           let y_int = rel_old.y + t * dy;
+           if(abs(y_int) <= H) { new_rel.x = -2.0*W - new_rel.x; hit = true; }
+        }
         
-        if( (rel_old.y - H) * (new_rel.y - H) < 0.0 ) { new_rel.y = 2.0*H - new_rel.y; hit = true; }
-        else if( (rel_old.y + H) * (new_rel.y + H) < 0.0 ) { new_rel.y = -2.0*H - new_rel.y; hit = true; }
+        if( (rel_old.y - H) * (new_rel.y - H) < 0.0 ) { 
+           let t = (H - rel_old.y) / dy;
+           let x_int = rel_old.x + t * dx;
+           if(abs(x_int) <= W) { new_rel.y = 2.0*H - new_rel.y; hit = true; }
+        } else if( (rel_old.y + H) * (new_rel.y + H) < 0.0 ) { 
+           let t = (-H - rel_old.y) / dy;
+           let x_int = rel_old.x + t * dx;
+           if(abs(x_int) <= W) { new_rel.y = -2.0*H - new_rel.y; hit = true; }
+        }
       }
 
       if(hit) {
-         if(typ == 2u) { p = OT.b.zw; } // Refract
-         else { p = OT.b.zw + new_rel; } // Bounce (załamanie wektora)
+         if(typ == 2u) { p = OT.b.zw; }
+         else { p = OT.b.zw + new_rel; }
       }
     }
 
@@ -805,7 +866,6 @@ const pMod = device.createShaderModule({code:presShader});
 
 const cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod, entryPoint:'main'}});
 
-// Zamiana 'one' na 'one-minus-src-alpha' dla uzyskania standardowego przezroczystego blendowania
 const rPipeL = device.createRenderPipeline({
   layout:'auto', 
   vertex:{module:rMod, entryPoint:'vs_ln'}, 
@@ -942,7 +1002,7 @@ function loop() {
   pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end();
 
   device.queue.submit([enc.finish()]);
-  if (state.inspect) drawInspect();
+  drawInspect();
   requestAnimationFrame(loop);
 }
 renderUI();
