@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7.12 TPX Format & Big Inspector</title>
+<title>Tempolux — V7.14 High-Res Exporter</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -55,7 +55,6 @@ function drawInspect() {
   if (state.hudMode !== 2) return;
 
   state.tracks.forEach((t, i) => {
-    // Rysuj jeśli kanał JEST włączony LUB jeśli ma jakikolwiek aktywny grawiton (by był widoczny po dodaniu)
     if (t.chanState === 'off' && t.gravState === 'off') return;
     
     const col = TRACK_COLORS[i];
@@ -80,7 +79,7 @@ function drawInspect() {
 
     if (t.emState !== 'off') {
       const [ex, ey] = w2s(t.emX, t.emY);
-      const r = sel && state.selSub === 'em' ? 14 : 9; // Powiększone
+      const r = sel && state.selSub === 'em' ? 14 : 9; 
       ovCtx.strokeStyle = t.emState === 'muted' ? col + '66' : col;
       ovCtx.lineWidth = sel && state.selSub === 'em' ? 2 : 1;
       ovCtx.beginPath();
@@ -91,13 +90,13 @@ function drawInspect() {
       ovCtx.arc(ex, ey, r * 0.5, 0, Math.PI * 2);
       ovCtx.stroke();
       ovCtx.fillStyle = col;
-      ovCtx.font = `${sel ? 14 : 11}px Menlo, monospace`; // Powiększone
+      ovCtx.font = `${sel ? 14 : 11}px Menlo, monospace`; 
       ovCtx.fillText(`T${i+1}`, ex + r + 4, ey - 4);
     }
 
     if (t.gravState !== 'off') {
       const [gx, gy] = w2s(t.gravX, t.gravY);
-      const r = sel && state.selSub === 'grav' ? 16 : 11; // Powiększone
+      const r = sel && state.selSub === 'grav' ? 16 : 11; 
       const dim = t.gravState === 'muted' ? '66' : 'ff';
       ovCtx.strokeStyle = col + dim;
       ovCtx.lineWidth = sel && state.selSub === 'grav' ? 2 : 1;
@@ -109,7 +108,7 @@ function drawInspect() {
       ovCtx.arc(gx, gy, r * 0.8, 0, Math.PI * 2);
       ovCtx.stroke();
       ovCtx.fillStyle = col;
-      ovCtx.font = `${sel ? 14 : 11}px Menlo, monospace`; // Powiększone
+      ovCtx.font = `${sel ? 14 : 11}px Menlo, monospace`; 
       ovCtx.fillText(`X${i+1}`, gx + r + 4, gy - 4);
     }
   });
@@ -168,7 +167,6 @@ const MAX_PTS = 2097152;
 
 function createTrack(id) {
   const rnd = mulberry32(1337 + id * 999);
-  
   const h0 = rnd();
   const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1;
   const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
@@ -184,17 +182,11 @@ function createTrack(id) {
     shape: 0, type: 1, limitA: 1.0, limitB: 1.0,
     bits: 0, colMode: 9, seed: (Date.now()>>>0)^(id*0x5555),
     palC: [1+rnd(), 1+rnd(), 1+rnd()], palD: [rnd(), rnd(), rnd()],
-    
-    h0: hslToRgb(h0, s, l0),
-    h1: hslToRgb(h1, s, l1),
-    h2: hslToRgb(h2, s, l2),
-    
-    drawMode: 0, lod: 1,
-    gravStr: 0.04,
-    
+    h0: hslToRgb(h0, s, l0), h1: hslToRgb(h1, s, l1), h2: hslToRgb(h2, s, l2),
+    drawMode: 0, lod: 1, gravStr: 0.04,
+    blend: 0, // 0=Alpha, 1=Additive
     emState: id === 0 ? 'on' : 'off',
     emX: 0, emY: 0, emAttached: false, _prevEmX: 0, _prevEmY: 0,
-    
     gravState: 'off',
     gravX: 0, gravY: 0, gravAttached: false, _prevGravX: 0, _prevGravY: 0,
   };
@@ -206,19 +198,19 @@ const state = {
   panX: 0, panY: 0, zoom: 1.0,
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, zDown: false,
-  hudMode: 1,
-  selSub: 'none',
-  flash: {},
+  hudMode: 1, selSub: 'none', flash: {},
+  mirror: 0, 
   dirtyCompute: true, dirtyRender: true,
   pressedKeys: new Set()
 };
 
-// Export/Import z rozszerzeniem .tpx
+// --- Export / Import System ---
 window.exportState = function() {
   const toSave = {
     tracks: state.tracks,
     panX: state.panX, panY: state.panY, zoom: state.zoom,
-    bgMode: state.bgMode, bgCol: state.bgCol, accumulate: state.accumulate
+    bgMode: state.bgMode, bgCol: state.bgCol, accumulate: state.accumulate,
+    mirror: state.mirror
   };
   const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(toSave));
   const dlAnchorElem = document.createElement('a');
@@ -244,6 +236,7 @@ window.importState = function() {
         if (parsed.bgMode !== undefined) state.bgMode = parsed.bgMode;
         if (parsed.bgCol !== undefined) state.bgCol = parsed.bgCol;
         if (parsed.accumulate !== undefined) state.accumulate = parsed.accumulate;
+        if (parsed.mirror !== undefined) state.mirror = parsed.mirror;
         dirty(true); renderUI();
       } catch (err) { console.error("Invalid state file", err); }
     };
@@ -252,10 +245,130 @@ window.importState = function() {
   input.click();
 };
 
+// --- HIGH-RES PNG EXPORTER ---
+window.exportPNG = async function(scale) {
+  const btn1 = document.getElementById('btn-png-1');
+  const btn4 = document.getElementById('btn-png-4');
+  if (btn1) btn1.innerText = '[Wait...]';
+  if (btn4) btn4.innerText = '[Wait...]';
+
+  // Opóźnienie by UI zdążyło zaktualizować tekst na '[Wait...]'
+  await new Promise(r => setTimeout(r, 50)); 
+
+  const maxDim = device.limits.maxTextureDimension2D;
+  const tw = Math.min(maxDim, Math.floor(canvas.width * scale));
+  const th = Math.min(maxDim, Math.floor(canvas.height * scale));
+
+  const enc = device.createCommandEncoder();
+  let srcAccTexView;
+
+  if (scale === 1) {
+    // 1x używa dotychczasowej tekstury akumulacji (zawiera zarysowaną historię śladów)
+    srcAccTexView = accView;
+  } else {
+    // 4x tworzy potężną teksturę offscreen i re-renderuje obecną geometrię (bez historii śladów)
+    const hrAccTex = device.createTexture({
+      size: [tw, th],
+      format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+    });
+    srcAccTexView = hrAccTex.createView();
+
+    const hrPass = enc.beginRenderPass({
+      colorAttachments:[{
+        view: srcAccTexView,
+        loadOp: 'clear', storeOp: 'store', clearValue: {r:0,g:0,b:0,a:0}
+      }]
+    });
+    
+    for (let i = 0; i < 8; i++) {
+      const t = state.tracks[i];
+      if (t.chanState === 'off' || t.emState === 'off' || t.chanState === 'muted' || t.emState === 'muted') continue;
+      
+      const isLines = (t.drawMode === 0);
+      const isAdd = (t.blend === 1);
+      hrPass.setPipeline(isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha));
+      hrPass.setBindGroup(0, isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha));
+      
+      const stride = Math.max(1, t.lod);
+      let count = isLines ? Math.ceil(Math.min(MAX_PTS, t.words * Math.max(0, t.steps-1)) / stride) * 2 : Math.ceil(Math.min(MAX_PTS, t.words * t.steps) / stride);
+      hrPass.draw(count, 1, 0, i);
+    }
+    hrPass.end();
+  }
+
+  // Wymuszamy format unorm by łatwo skopiować go do pikseli Canvasa RGBA
+  const targetFormat = 'rgba8unorm';
+  const targetTex = device.createTexture({
+    size: [tw, th],
+    format: targetFormat,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+  });
+
+  const pPipeExport = device.createRenderPipeline({
+    layout:'auto',
+    vertex:{module:pMod, entryPoint:'vs'},
+    fragment:{module:pMod, entryPoint:'fs', targets:[{format: targetFormat}]},
+    primitive:{topology:'triangle-list'}
+  });
+
+  const hrSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
+  const hrPBG = device.createBindGroup({
+    layout: pPipeExport.getBindGroupLayout(0),
+    entries: [
+      {binding:0, resource: hrSamp},
+      {binding:1, resource: srcAccTexView},
+      {binding:2, resource: {buffer: presUniBuf}}
+    ]
+  });
+
+  const pPass = enc.beginRenderPass({
+    colorAttachments:[{
+      view: targetTex.createView(),
+      loadOp: 'clear', storeOp: 'store', clearValue: {r:0,g:0,b:0,a:1}
+    }]
+  });
+  pPass.setPipeline(pPipeExport);
+  pPass.setBindGroup(0, hrPBG);
+  pPass.draw(3);
+  pPass.end();
+
+  const bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
+  const readBuf = device.createBuffer({
+    size: bytesPerRow * th,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+  });
+
+  enc.copyTextureToBuffer({texture: targetTex}, {buffer: readBuf, bytesPerRow, rowsPerImage: th}, [tw, th]);
+  device.queue.submit([enc.finish()]);
+
+  await readBuf.mapAsync(GPUMapMode.READ);
+  const copyArray = new Uint8Array(readBuf.getMappedRange());
+  const data = new Uint8ClampedArray(tw * th * 4);
+  for (let y = 0; y < th; y++) {
+    data.set(copyArray.subarray(y * bytesPerRow, y * bytesPerRow + tw * 4), y * tw * 4);
+  }
+  readBuf.unmap();
+
+  const tempCnv = document.createElement('canvas');
+  tempCnv.width = tw; tempCnv.height = th;
+  const tempCtx = tempCnv.getContext('2d');
+  tempCtx.putImageData(new ImageData(data, tw, th), 0, 0);
+
+  const a = document.createElement('a');
+  a.href = tempCnv.toDataURL("image/png");
+  a.download = `tempolux_x${scale}_${Date.now()}.png`;
+  a.click();
+
+  if (btn1) btn1.innerText = '[PNG 1x]';
+  if (btn4) btn4.innerText = '[PNG 4x]';
+};
+
 const lists = {
   shape: ['Free', 'Square', 'Circle'], type: ['Free', 'Bounce', 'Refract'],
   bits: ['Rnd', 'Fibo', 'Meta'], col: ['Volt', 'Pal', 'Grey', 'Hamm', 'Par', 'Acid', 'Qntm', 'Bit', 'BitInv', 'Hue'],
-  bg: ['Blk', 'Wht', 'Trn', 'Grd', 'Rnd'], draw: ['Lines', 'Points']
+  bg: ['Blk', 'Wht', 'Trn', 'Grd', 'Rnd'], draw: ['Lines', 'Points'],
+  blend: ['Alpha', 'Add'], mirror: ['Off', 'X', 'XY', 'Kald']
 };
 
 const MENU = [
@@ -272,11 +385,13 @@ const MENU = [
   { id: 'type',     lbl: 'Bnd',     type: 'list', opts: lists.type, trk: true, key: 'e' },
   { id: 'bits',     lbl: 'Src',     type: 'list', opts: lists.bits, trk: true, key: 'b' },
   { id: 'colMode',  lbl: 'Col',     type: 'list', opts: lists.col,  trk: true, key: 'c' },
+  { id: 'blend',    lbl: 'Bld',     type: 'list', opts: lists.blend, trk: true, key: '' },
   { id: 'drawMode', lbl: 'Draw',   type: 'list', opts: lists.draw, trk: true, key: 'd' },
   { id: 'lod',      lbl: 'LOD',     min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' },
   { id: 'gravStr',  lbl: 'GStr',   min: 0, max: 1, step: 0.005, fmt: v=>v.toFixed(3), trk: true, key: 'f q' },
+  { id: 'mirror',   lbl: 'Mirr',   type: 'list', opts: lists.mirror, trk: false, key: '' },
   { id: 'accumulate',lbl: 'Accm',  type: 'bool', trk: false, key: 'y' },
-  { id: 'actionClr',lbl: 'Clear',  type: 'action', trk: false, key: 'k' },
+  { id: 'actionClr',lbl: 'Clear',  type: 'action', trk: false, key: 'bksp' },
   { id: 'bgMode',   lbl: 'BG',     type: 'list', opts: lists.bg, trk: false, key: 'u' },
   { id: 'zoom',     lbl: 'Zoom',   min: 0.02, max: 20000, step: 0.1, fmt: v=>v.toFixed(3), trk: false, key: 'i k' },
 ];
@@ -367,9 +482,11 @@ function renderUI() {
   }).join('\n');
 
   hud.innerHTML =
-    `<span style="color:#555">tempolux v7.12</span>  ` +
+    `<span style="color:#555">tempolux v7.14</span>  ` +
     `<span style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="exportState()">[Save]</span> ` + 
-    `<span style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="importState()">[Load]</span>` +
+    `<span style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="importState()">[Load]</span> | ` +
+    `<span id="btn-png-1" style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="exportPNG(1)">[PNG 1x]</span> ` +
+    `<span id="btn-png-4" style="pointer-events:auto;cursor:pointer;text-decoration:underline" onclick="exportPNG(4)">[PNG 4x]</span>` +
     `  <span style="color:#333;font-size:10px">h</span>${state.hudMode === 2 ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
     matHTML + '\n' +
     menuRows;
@@ -477,7 +594,7 @@ function handleCreateAttachPlace() {
   } else if (state.selSub === 'grav') {
     if (t.gravState === 'off') {
       t.gravState = 'on'; 
-      t.chanState = 'on'; // Włącz kanał, by był widoczny przy dodawaniu GR
+      t.chanState = 'on';
       t.gravAttached = true; t.gravX = state.mouseX; t.gravY = state.mouseY; t._prevGravX = 0; t._prevGravY = 0;
     } else if (t.gravAttached) {
       t.gravAttached = false;
@@ -505,12 +622,20 @@ function doRightClickRevert() {
 
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
-  state.pressedKeys.add(k); renderUI();
+  
+  if (k === 'backspace') {
+    e.preventDefault(); 
+    state.pressedKeys.add('bksp');
+  } else {
+    state.pressedKeys.add(k);
+  }
+  
+  renderUI();
 
   if (k === "z") { state.zDown = true; return; }
   const mul = e.shiftKey ? 10 : (state.zDown ? 0.1 : 1);
 
-  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','a','y','k','e','delete',' ','h','0','`']);
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','a','y','e','delete',' ','h','0','`','backspace']);
   if (e.repeat && noRepeat.has(k)) return;
 
   if (k >= '1' && k <= '8') { 
@@ -531,7 +656,7 @@ window.addEventListener("keydown", e => {
     dirty(false); renderUI(); 
     return; 
   }
-  if (k === 'k') {
+  if (k === 'backspace') {
     state.accClear = true;
     state.dirtyRender = true;
     renderUI();
@@ -554,7 +679,7 @@ window.addEventListener("keydown", e => {
     'e':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1],
     'f':['gravStr',-1], 'q':['gravStr',1],
     'u':['bgMode',1],
-    'i':['zoom',1]
+    'i':['zoom',1], 'k':['zoom',-1]
   };
   if (map[k]) {
     const [id, dir] = map[k];
@@ -568,14 +693,18 @@ window.addEventListener("keydown", e => {
     if (state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
     dirty(); renderUI();
   }
-  if (k === 'backspace') { dirty(false); }
   if (k === '0') { state.panX=state.panY=0; state.zoom=1; dirty(false); renderUI(); }
   if (k === 'h') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
-  state.pressedKeys.delete(k); renderUI();
+  if (k === 'backspace') {
+    state.pressedKeys.delete('bksp');
+  } else {
+    state.pressedKeys.delete(k); 
+  }
+  renderUI();
   if (k === "z") state.zDown = false;
 });
 
@@ -849,13 +978,27 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
   return VOut(vec4<f32>(p[i],0.0,1.0), vec4<f32>(p[i]*0.5+0.5,0.0,0.0));
 }
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
-  let fg = textureSample(t,s,in.uv.xy);
+  var uv = in.uv.xy;
+  let mirr = u32(U.asp.y); 
+  
+  if (mirr == 1u) {
+    uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); 
+  } else if (mirr == 2u) {
+    uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5);
+    uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5);
+  } else if (mirr == 3u) {
+    uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5);
+    uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5);
+    if (uv.x > uv.y) { let tmp = uv.x; uv.x = uv.y; uv.y = tmp; }
+  }
+
+  let fg = textureSample(t,s,uv);
   var bg = vec3<f32>(0.0);
   let m = u32(U.mode.x);
   if(m==1u){ bg=vec3<f32>(1.0); }
-  else if(m==3u){ let g=step(vec2<f32>(0.95), fract(in.uv.xy*vec2<f32>(40.0*U.asp.x, 40.0))); bg=vec3<f32>(max(g.x,g.y)*0.2); }
+  else if(m==3u){ let g=step(vec2<f32>(0.95), fract(uv*vec2<f32>(40.0*U.asp.x, 40.0))); bg=vec3<f32>(max(g.x,g.y)*0.2); }
   else if(m==4u){ bg=U.col.xyz; }
-  if(m==2u){ return fg; }
+  if(m==2u){ return fg; } 
   return vec4<f32>(mix(bg, fg.rgb, fg.a), 1.0);
 }
 `;
@@ -866,43 +1009,40 @@ const pMod = device.createShaderModule({code:presShader});
 
 const cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod, entryPoint:'main'}});
 
-const rPipeL = device.createRenderPipeline({
-  layout:'auto', 
-  vertex:{module:rMod, entryPoint:'vs_ln'}, 
-  fragment:{
-    module:rMod, entryPoint:'fs', 
-    targets:[{
-      format, 
-      blend:{
-        color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'}, 
-        alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
-      }
-    }]
-  }, 
-  primitive:{topology:'line-list'}
-});
+function createRenderPipe(isLines, isAdd) {
+  return device.createRenderPipeline({
+    layout:'auto',
+    vertex:{module:rMod, entryPoint: isLines ? 'vs_ln' : 'vs_pt'},
+    fragment:{
+      module:rMod, entryPoint:'fs',
+      targets:[{
+        format,
+        blend:{
+          color: isAdd 
+            ? {srcFactor:'src-alpha',dstFactor:'one',operation:'add'} 
+            : {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
+          alpha: isAdd
+            ? {srcFactor:'one',dstFactor:'one',operation:'add'}
+            : {srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
+        }
+      }]
+    },
+    primitive:{topology: isLines ? 'line-list' : 'point-list'}
+  });
+}
 
-const rPipeP = device.createRenderPipeline({
-  layout:'auto', 
-  vertex:{module:rMod, entryPoint:'vs_pt'}, 
-  fragment:{
-    module:rMod, entryPoint:'fs', 
-    targets:[{
-      format, 
-      blend:{
-        color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'}, 
-        alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
-      }
-    }]
-  }, 
-  primitive:{topology:'point-list'}
-});
+const rPipeL_Alpha = createRenderPipe(true, false);
+const rPipeL_Add = createRenderPipe(true, true);
+const rPipeP_Alpha = createRenderPipe(false, false);
+const rPipeP_Add = createRenderPipe(false, true);
 
 const pPipe = device.createRenderPipeline({layout:'auto', vertex:{module:pMod, entryPoint:'vs'}, fragment:{module:pMod, entryPoint:'fs', targets:[{format}]}, primitive:{topology:'triangle-list'}});
 
 const cBG = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
-const rBGL = device.createBindGroup({layout:rPipeL.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
-const rBGP = device.createBindGroup({layout:rPipeP.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
+const rBGL_Alpha = device.createBindGroup({layout:rPipeL_Alpha.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
+const rBGL_Add = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
+const rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
+const rBGP_Add = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
 
 const presUniBuf = device.createBuffer({size: 48, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 let pBG; function updatePres() { pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0), entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]}); }
@@ -955,7 +1095,7 @@ function loop() {
   device.queue.writeBuffer(uniBuf, 0, uArr);
 
   pArr[0]=state.bgMode; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
-  pArr[8]=canvas.width/canvas.height;
+  pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror; 
   device.queue.writeBuffer(presUniBuf, 0, pArr);
 
   if (anyAttached) state.dirtyCompute = true;
@@ -981,8 +1121,10 @@ function loop() {
       if (t.chanState === 'muted' || t.emState === 'muted') continue;
       
       const isLines = (t.drawMode === 0);
-      pass.setPipeline(isLines ? rPipeL : rPipeP);
-      pass.setBindGroup(0, isLines ? rBGL : rBGP);
+      const isAdd = (t.blend === 1);
+      pass.setPipeline(isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha));
+      pass.setBindGroup(0, isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha));
+      
       const stride = Math.max(1, t.lod);
       let count = 0;
       if (isLines) {
