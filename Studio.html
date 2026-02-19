@@ -21,11 +21,102 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
 <script type="module">
 const canvas = document.getElementById("c");
 const hud = document.getElementById("hud");
+const ov = document.getElementById("ov");
+const ovCtx = ov.getContext("2d");
+
+function resizeOv() {
+  ov.width = window.innerWidth;
+  ov.height = window.innerHeight;
+}
+resizeOv();
+window.addEventListener("resize", resizeOv);
+
+// World → screen (CSS pixels)
+function w2s(wx, wy) {
+  const asp = canvas.width / canvas.height;
+  const sx = ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width;
+  const sy = ((wy + state.panY) * state.zoom + 1) / 2 * ov.height;
+  return [sx, sy];
+}
+// World scalar → screen scalar (for radii etc)
+function w2sr(r) {
+  return r * state.zoom / (canvas.width / canvas.height) * ov.width / 2;
+}
+
+const TRACK_COLORS = ['#f55','#f95','#ff5','#5f5','#5ff','#55f','#f5f','#fff'];
+
+function drawInspect() {
+  ovCtx.clearRect(0, 0, ov.width, ov.height);
+  if (!state.inspect) return;
+
+  state.tracks.forEach((t, i) => {
+    if (t.chanState === 'off') return;
+    const col = TRACK_COLORS[i];
+    const sel = i === state.sel;
+
+    // ── Limit shape ──────────────────────────
+    if (t.shape !== 0 && t.type !== 0) {
+      const [cx, cy] = w2s(t.emX || 0, t.emY || 0);
+      ovCtx.strokeStyle = col + (sel ? 'cc' : '55');
+      ovCtx.lineWidth = sel ? 1.5 : 0.8;
+      ovCtx.setLineDash([4, 4]);
+      ovCtx.beginPath();
+      if (t.shape === 2) {  // circle
+        ovCtx.arc(cx, cy, w2sr(t.limitA), 0, Math.PI * 2);
+      } else {  // square
+        const rw = w2sr(t.limitA) * (canvas.width / canvas.height);
+        const rh = w2sr(t.limitB) * (canvas.width / canvas.height);
+        ovCtx.rect(cx - rw, cy - rh, rw * 2, rh * 2);
+      }
+      ovCtx.stroke();
+      ovCtx.setLineDash([]);
+    }
+
+    // ── Emitter ──────────────────────────────
+    if (t.emState !== 'off') {
+      const [ex, ey] = w2s(t.emX, t.emY);
+      const r = sel ? 8 : 5;
+      ovCtx.strokeStyle = t.emState === 'muted' ? col + '66' : col;
+      ovCtx.lineWidth = sel ? 2 : 1;
+      ovCtx.beginPath();
+      ovCtx.moveTo(ex - r, ey); ovCtx.lineTo(ex + r, ey);
+      ovCtx.moveTo(ex, ey - r); ovCtx.lineTo(ex, ey + r);
+      ovCtx.stroke();
+      ovCtx.beginPath();
+      ovCtx.arc(ex, ey, r * 0.5, 0, Math.PI * 2);
+      ovCtx.stroke();
+      // label
+      ovCtx.fillStyle = col;
+      ovCtx.font = `${sel ? 11 : 9}px Menlo, monospace`;
+      ovCtx.fillText(`T${i+1}`, ex + r + 3, ey - 3);
+    }
+
+    // ── Graviton ─────────────────────────────
+    if (t.gravState !== 'off') {
+      const [gx, gy] = w2s(t.gravX, t.gravY);
+      const r = sel ? 9 : 6;
+      const dim = t.gravState === 'muted' ? '66' : 'ff';
+      ovCtx.strokeStyle = col + dim;
+      ovCtx.lineWidth = sel ? 2 : 1;
+      ovCtx.beginPath();
+      ovCtx.moveTo(gx - r, gy - r); ovCtx.lineTo(gx + r, gy + r);
+      ovCtx.moveTo(gx + r, gy - r); ovCtx.lineTo(gx - r, gy + r);
+      ovCtx.stroke();
+      ovCtx.beginPath();
+      ovCtx.arc(gx, gy, r * 0.8, 0, Math.PI * 2);
+      ovCtx.stroke();
+      ovCtx.fillStyle = col;
+      ovCtx.font = `${sel ? 11 : 9}px Menlo, monospace`;
+      ovCtx.fillText(`X${i+1}`, gx + r + 3, gy - 3);
+    }
+  });
+}
 
 // --- UTILS ---
 function resize() {
@@ -79,6 +170,7 @@ const state = {
   hudMode: 1,
   selSub: 'none',    // 'none' | 'em' | 'grav'
   flash: {},         // { target: 'chan_0'|'em_0'|'grav_0', t: Date.now() }
+  inspect: false,
   dirtyCompute: true, dirtyRender: true,
   pressedKeys: new Set()
 };
@@ -203,7 +295,7 @@ function renderUI() {
   }).join('\n');
 
   hud.innerHTML =
-    `<span style="color:#555">tempolux</span>  <span style="color:#333;font-size:10px">h</span>\n\n` +
+    `<span style="color:#555">tempolux</span>  <span style="color:#333;font-size:10px">h</span>${state.inspect ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
     chanRow + '\n' + emRow + '\n' + gravRow + '\n\n' +
     menuRows;
 }
@@ -227,6 +319,7 @@ function handleValChange(m, dir, mul) {
     if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
     target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
   }
+  if (m.id === 'bgMode' && state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
   dirty(); renderUI();
 }
 
@@ -337,10 +430,13 @@ function doRightClick() {
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   state.pressedKeys.add(k); renderUI();
-  if (e.repeat) return; // no autorepeat for state keys
 
   if (k === "z") { state.zDown = true; return; }
   const mul = e.shiftKey ? 10 : (state.zDown ? 0.1 : 1);
+
+  // State-toggle keys: block autorepeat
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','e','delete',' ','a','h','0','`']);
+  if (e.repeat && noRepeat.has(k)) return;
 
   // 1-8: channel select + on/muted toggle
   if (k >= '1' && k <= '8') { chanTap(parseInt(k) - 1); return; }
@@ -387,11 +483,19 @@ window.addEventListener("keydown", e => {
     return;
   }
 
-  if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel); dirty(); renderUI(); }
+  if (k === ' ') {
+    state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel);
+    // Random BG: if bgMode=Rnd (4), pick new random color
+    if (state.bgMode === 4) {
+      state.bgCol = [Math.random(), Math.random(), Math.random()];
+    }
+    dirty(); renderUI();
+  }
   if (k === 'a') { state.accumulate = !state.accumulate; dirty(false); renderUI(); }
   if (k === 'backspace') { dirty(false); }
   if (k === '0') { state.panX=state.panY=0; state.zoom=1; dirty(false); renderUI(); }
   if (k === 'h') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); }
+  if (k === '`') { state.inspect = !state.inspect; drawInspect(); renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
@@ -430,6 +534,7 @@ canvas.addEventListener("pointermove", e => {
     state.lastX = e.clientX; state.lastY = e.clientY;
     dirty(false);
   }
+  if (state.inspect) drawInspect();
 });
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
@@ -757,6 +862,7 @@ function loop() {
   pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end();
 
   device.queue.submit([enc.finish()]);
+  if (state.inspect) drawInspect();
   requestAnimationFrame(loop);
 }
 renderUI();
