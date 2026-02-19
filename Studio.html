@@ -248,7 +248,7 @@ canvas.addEventListener("pointerup", e => state.dragging=false);
 canvas.addEventListener("pointermove", e => {
   const asp = canvas.width / canvas.height;
   const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
-  const ny = (1 - (e.clientY / canvas.clientHeight) * 2) / state.zoom - state.panY;
+  const ny = ((e.clientY / canvas.clientHeight) * 2 - 1) / state.zoom - state.panY;
   state.mouseX = nx; state.mouseY = ny;
 
   if (state.ePhase === 1) { state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny; state.dirtyCompute = state.dirtyRender = state.accClear = true; }
@@ -258,7 +258,7 @@ canvas.addEventListener("pointermove", e => {
     const dcy = e.clientY - state.lastY;
     const asp2 = canvas.width / canvas.height;
     state.panX += (dcx * 2 * asp2) / (canvas.clientWidth * state.zoom);
-    state.panY -= (dcy * 2)        / (canvas.clientHeight * state.zoom);
+    state.panY += (dcy * 2) / (canvas.clientHeight * state.zoom);
     state.lastX = e.clientX; state.lastY = e.clientY;
     state.dirtyRender = state.accClear = true;
   }
