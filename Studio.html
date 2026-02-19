@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux — V7.7 Refactored</title>
+<title>Tempolux — V7.10 Boundaries & Alpha Blend</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -17,7 +17,7 @@
     transition: opacity 0.15s;
   }
   .hud.hidden { opacity: 0; }
-  .hud * { box-sizing: border-box; } /* Zapobiega skakaniu UI przy dodawaniu ramek */
+  .hud * { box-sizing: border-box; }
 </style>
 </head>
 <body>
@@ -123,25 +123,70 @@ resize(); window.addEventListener("resize", resize);
 
 if (!navigator.gpu) throw new Error("No WebGPU");
 const adapter = await navigator.gpu.requestAdapter();
-const device = await adapter.requestDevice();
+
+const requiredLimits = {};
+if (adapter.limits.maxStorageBufferBindingSize) {
+  requiredLimits.maxStorageBufferBindingSize = adapter.limits.maxStorageBufferBindingSize;
+}
+if (adapter.limits.maxBufferSize) {
+  requiredLimits.maxBufferSize = adapter.limits.maxBufferSize;
+}
+const device = await adapter.requestDevice({ requiredLimits });
+
 const context = canvas.getContext("webgpu");
 const format = navigator.gpu.getPreferredCanvasFormat();
 context.configure({ device, format, alphaMode: "premultiplied" });
 
 function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
+function hslToRgb(h, s, l) {
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1/6) return p + (q - p) * 6 * t;
+    if (t < 1/2) return q;
+    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+    return p;
+  };
+  let r, g, b;
+  if (s === 0) {
+    r = g = b = l;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    r = hue2rgb(p, q, h + 1/3);
+    g = hue2rgb(p, q, h);
+    b = hue2rgb(p, q, h - 1/3);
+  }
+  return [r, g, b];
+}
+
 const NUM_TRACKS = 8;
-const MAX_PTS = 524288;
+const MAX_PTS = 2097152; 
 
 function createTrack(id) {
   const rnd = mulberry32(1337 + id * 999);
+  
+  const h0 = rnd();
+  const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const s  = 0.65 + 0.25 * rnd();
+  const l0 = 0.45 + 0.15 * rnd();
+  const l1 = 0.55 + 0.15 * rnd();
+  const l2 = 0.50 + 0.20 * rnd();
+
   return {
     chanState: id === 0 ? 'on' : 'off',
     words: 160, steps: 400, stepLen: 0.02, angle: 10.0 + id*2, alpha: 0.65,
     twist: false, resetH: true,
     shape: 0, type: 1, limitA: 1.0, limitB: 1.0,
-    bits: 0, colMode: 0, seed: (Date.now()>>>0)^(id*0x5555),
+    bits: 0, colMode: 9, seed: (Date.now()>>>0)^(id*0x5555),
     palC: [1+rnd(), 1+rnd(), 1+rnd()], palD: [rnd(), rnd(), rnd()],
+    
+    h0: hslToRgb(h0, s, l0),
+    h1: hslToRgb(h1, s, l1),
+    h2: hslToRgb(h2, s, l2),
+    
     drawMode: 0, lod: 1,
     gravStr: 0.04,
     
@@ -160,7 +205,7 @@ const state = {
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, zDown: false,
   hudMode: 1,
-  selSub: 'none', // 'none' (CH), 'em', 'grav'
+  selSub: 'none',
   flash: {},
   inspect: false,
   dirtyCompute: true, dirtyRender: true,
@@ -169,7 +214,7 @@ const state = {
 
 const lists = {
   shape: ['Free', 'Square', 'Circle'], type: ['Free', 'Bounce', 'Refract'],
-  bits: ['Rnd', 'Fibo', 'Meta'], col: ['Volt', 'Pal', 'Grey', 'Hamm', 'Par', 'Acid', 'Qntm', 'Bit', 'BitInv'],
+  bits: ['Rnd', 'Fibo', 'Meta'], col: ['Volt', 'Pal', 'Grey', 'Hamm', 'Par', 'Acid', 'Qntm', 'Bit', 'BitInv', 'Hue'],
   bg: ['Blk', 'Wht', 'Trn', 'Grd', 'Rnd'], draw: ['Lines', 'Points']
 };
 
@@ -184,7 +229,7 @@ const MENU = [
   { id: 'shape',    lbl: 'Shp',     type: 'list', opts: lists.shape, trk: true, key: 's' },
   { id: 'limitA',   lbl: 'Sz/R',   min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'g j' },
   { id: 'limitB',   lbl: 'Hght',   min: 0.05, max: 100, step: 0.05, fmt: v=>v.toFixed(2), trk: true, key: 'v n' },
-  { id: 'type',     lbl: 'Bnd',     type: 'list', opts: lists.type, trk: true, key: 'y' },
+  { id: 'type',     lbl: 'Bnd',     type: 'list', opts: lists.type, trk: true, key: 'e' },
   { id: 'bits',     lbl: 'Src',     type: 'list', opts: lists.bits, trk: true, key: 'b' },
   { id: 'colMode',  lbl: 'Col',     type: 'list', opts: lists.col,  trk: true, key: 'c' },
   { id: 'drawMode', lbl: 'Draw',   type: 'list', opts: lists.draw, trk: true, key: 'd' },
@@ -230,7 +275,6 @@ function renderUI() {
 
   hud.style.bottom = ''; hud.style.top = '10px'; hud.style.left = '10px';
 
-  // Komórka matrycy o stałych wymiarach żeby zapobiec "skakaniu" pikseli
   function cell(char, cellState, isFocusTarget, isRowTarget, flashTarget) {
     const fc = flashCol(flashTarget);
     let bg = 'transparent', fg = '#444', border = '1px solid transparent';
@@ -252,7 +296,7 @@ function renderUI() {
       }
     }
     
-    return `<span style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; border:${border}; background:${bg}; color:${fg};">${char}</span>`;
+    return `<span style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; vertical-align:middle; border:${border}; background:${bg}; color:${fg};">${char}</span>`;
   }
 
   const defRows = [
@@ -265,19 +309,21 @@ function renderUI() {
   defRows.forEach(r => {
     const rowContent = state.tracks.map((tr, i) => r.fn(tr, i)).join(' ');
     const lblCol = state.selSub === r.id ? '#7fd' : '#444';
-    matHTML += `<span style="display:inline-block; width:25px; color:${lblCol}">${r.lbl}</span> ${rowContent}\n`;
+    matHTML += `<span style="display:inline-block; width:25px; height:18px; line-height:18px; vertical-align:middle; color:${lblCol}">${r.lbl}</span> ${rowContent}\n`;
   });
 
-  function kbadge(keys) {
+  function kbadge(keys, isCur) {
     const parts = (keys || '').split(' ').filter(Boolean);
     const slots = [parts[0]||'', parts[1]||''];
-    return slots.map(k => {
-      if (!k) return `<span style="display:inline-block;width:16px;height:16px;border:1px solid transparent;"></span>`;
+    return slots.map((k, idx) => {
+      if (!k) return `<span style="display:inline-block;width:18px;height:18px;vertical-align:middle;border:1px solid transparent;margin-right:2px;"></span>`;
       const pressed = pk.has(k.toLowerCase());
-      const col = pressed ? '#ff0' : '#555';
-      const brd = pressed ? '1px solid #ff0' : '1px solid #333';
-      return `<span style="display:inline-block;width:16px;height:16px;line-height:14px;text-align:center;border:${brd};color:${col};font-size:10px;">${k}</span>`;
-    }).join(' ');
+      
+      const col = pressed ? '#ff0' : (isCur ? '#fff' : '#555');
+      const brd = pressed ? '1px solid #ff0' : (isCur ? '1px solid #fff' : '1px solid #333');
+      
+      return `<span style="display:inline-block;width:18px;height:18px;line-height:16px;vertical-align:middle;text-align:center;border:${brd};color:${col};font-size:10px;margin-right:2px;">${k}</span>`;
+    }).join('');
   }
 
   const menuRows = MENU.map((m, i) => {
@@ -286,12 +332,13 @@ function renderUI() {
     const isCur = i === state.cursor;
     const col = isCur ? '#ccc' : '#555';
     const vcol = isCur ? '#7fd' : '#666';
-    const cur = isCur ? '<span style="color:#7fd">›</span>' : ' ';
-    return `<span style="color:${col}">${cur}${kbadge(m.key)} ${m.lbl.padEnd(4)} <span style="color:${vcol}">${vStr}</span></span>`;
+    const cur = isCur ? '<span style="display:inline-block;width:10px;color:#7fd;vertical-align:middle;">›</span>' : '<span style="display:inline-block;width:10px;vertical-align:middle;"> </span>';
+    
+    return `<span style="display:inline-block; height:18px; line-height:18px; vertical-align:middle; color:${col};">${cur}${kbadge(m.key, isCur)}<span style="display:inline-block;width:40px;vertical-align:middle;">${m.lbl}</span> <span style="vertical-align:middle;color:${vcol}">${vStr}</span></span>`;
   }).join('\n');
 
   hud.innerHTML =
-    `<span style="color:#555">tempolux v7.7</span>  <span style="color:#333;font-size:10px">h</span>${state.inspect ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
+    `<span style="color:#555">tempolux v7.10</span>  <span style="color:${state.accumulate ? '#fff' : '#666'}">ACC:${state.accumulate ? 'ON' : 'OFF'} [y] | CLR [k]</span>  <span style="color:#333;font-size:10px">h</span>${state.inspect ? '  <span style="color:#ff0;font-size:10px">INSP</span>' : ''}\n\n` +
     matHTML + '\n' +
     menuRows;
 }
@@ -300,6 +347,17 @@ function reseed(id) {
   const rnd = mulberry32(state.tracks[id].seed);
   state.tracks[id].palC = [1.0+rnd(), 1.0+rnd(), 1.0+rnd()];
   state.tracks[id].palD = [rnd(), rnd(), rnd()];
+  
+  const h0 = rnd();
+  const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const s  = 0.65 + 0.25 * rnd();
+  const l0 = 0.45 + 0.15 * rnd();
+  const l1 = 0.55 + 0.15 * rnd();
+  const l2 = 0.50 + 0.20 * rnd();
+  state.tracks[id].h0 = hslToRgb(h0, s, l0);
+  state.tracks[id].h1 = hslToRgb(h1, s, l1);
+  state.tracks[id].h2 = hslToRgb(h2, s, l2);
 }
 
 function handleValChange(m, dir, mul) {
@@ -326,12 +384,11 @@ function flash(target) {
 
 function dirty(compute=true) {
   if (compute) state.dirtyCompute = true;
-  state.dirtyRender = true; state.accClear = true;
+  state.dirtyRender = true; 
+  if (!state.accumulate) state.accClear = true; // Auto-clear tylko jeśli nie akumulujemy
 }
 
 function flashRow(idx) { state.cursor = idx; renderUI(); }
-
-// --- NOWA LOGIKA KONTROLI KLAWIATURY I MYSZY ---
 
 function toggleMuteTarget() {
   const t = state.tracks[state.sel];
@@ -361,11 +418,11 @@ function deleteTarget() {
 
 function handleCreateAttachPlace() {
   const t = state.tracks[state.sel];
-  if (state.selSub === 'none') return; // Cannot attach a whole channel
+  if (state.selSub === 'none') return;
 
   if (state.selSub === 'em') {
     if (t.emState === 'off') {
-      t.emState = 'on'; t.chanState = 'on'; // Auto-on channel if needed
+      t.emState = 'on'; t.chanState = 'on';
       t.emAttached = true; t.emX = state.mouseX; t.emY = state.mouseY; t._prevEmX = 0; t._prevEmY = 0;
     } else if (t.emAttached) {
       t.emAttached = false;
@@ -408,26 +465,35 @@ window.addEventListener("keydown", e => {
   if (k === "z") { state.zDown = true; return; }
   const mul = e.shiftKey ? 10 : (state.zDown ? 0.1 : 1);
 
-  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','c','delete',' ','a','h','0','`']);
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','m','a','y','k','e','delete',' ','h','0','`']);
   if (e.repeat && noRepeat.has(k)) return;
 
-  // Wybór kanału
   if (k >= '1' && k <= '8') { 
     state.sel = parseInt(k) - 1; 
     state.selSub = 'none'; 
     flash(`chan_${state.sel}`); renderUI(); return; 
   }
 
-  // Nawigacja po warstwach
   if (k === 't') { state.selSub = state.selSub === 'em' ? 'none' : 'em'; renderUI(); return; }
   if (k === 'x') { state.selSub = state.selSub === 'grav' ? 'none' : 'grav'; renderUI(); return; }
 
-  // Akcje
   if (k === 'm') { toggleMuteTarget(); return; }
   if (k === 'delete') { deleteTarget(); return; }
-  if (k === 'c') { handleCreateAttachPlace(); return; }
+  
+  if (k === 'y') { 
+    state.accumulate = !state.accumulate; 
+    if (!state.accumulate) state.accClear = true;
+    dirty(false); renderUI(); 
+    return; 
+  }
+  if (k === 'k') {
+    state.accClear = true;
+    state.dirtyRender = true;
+    renderUI();
+    return;
+  }
+  if (k === 'a') { handleCreateAttachPlace(); return; }
 
-  // Arrow navigation menu
   if (e.key === "ArrowUp")   { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowDown") { state.cursor = (state.cursor + 1) % MENU.length; renderUI(); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -440,10 +506,10 @@ window.addEventListener("keydown", e => {
     'o':['alpha',-1], 'p':['alpha',1],
     'w':['twist',1], 'r':['resetH',1],
     's':['shape',1], 'g':['limitA',-1], 'j':['limitA',1], 'v':['limitB',-1], 'n':['limitB',1],
-    'y':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1],
+    'e':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1],
     'f':['gravStr',-1], 'q':['gravStr',1],
     'u':['bgMode',1],
-    'i':['zoom',1], 'k':['zoom',-1]
+    'i':['zoom',1]
   };
   if (map[k]) {
     const [id, dir] = map[k];
@@ -457,7 +523,6 @@ window.addEventListener("keydown", e => {
     if (state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
     dirty(); renderUI();
   }
-  if (k === 'a') { state.accumulate = !state.accumulate; dirty(false); renderUI(); }
   if (k === 'backspace') { dirty(false); }
   if (k === '0') { state.panX=state.panY=0; state.zoom=1; dirty(false); renderUI(); }
   if (k === 'h') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); }
@@ -478,9 +543,8 @@ canvas.addEventListener("pointerdown", e => {
       if (state.tracks[i].emAttached) { state.tracks[i].emAttached = false; attachedFound = true; }
       if (state.tracks[i].gravAttached) { state.tracks[i].gravAttached = false; attachedFound = true; }
     }
-    if (attachedFound) { dirty(); renderUI(); return; } // LPM drops everything
+    if (attachedFound) { dirty(); renderUI(); return; }
     
-    // Jeśli nic nie jest przypięte, włącz przeciąganie kamery
     state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY;
   }
 });
@@ -515,7 +579,6 @@ canvas.addEventListener("wheel", e => {
   dirty(false); renderUI();
 }, {passive: false});
 
-// --- SHADERS & BUFFERS ---
 let accTex, accView, accSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
 function recreateAcc() {
   accTex = device.createTexture({size:[Math.max(1,canvas.width),Math.max(1,canvas.height)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
@@ -527,7 +590,10 @@ const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsag
 const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 
 const structsWGSL = `
-struct Trk { g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32> };
+struct Trk { 
+  g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32>,
+  h0: vec4<f32>, h1: vec4<f32>, h2: vec4<f32>
+};
 struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
 fn uhash(x:u32)->u32 { var y=x; y^=y>>16u; y*=0x7feb352du; y^=y>>15u; y*=0x846ca68bu; y^=y>>16u; return y; }
 fn rnd(w:u32,i:u32,s:u32)->f32 { return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u); }
@@ -542,16 +608,20 @@ ${structsWGSL}
   let tIdx = id.y; let wIdx = id.x;
   if(tIdx >= 8u) { return; }
   let T = P.tr[tIdx];
-  if(T.pc.w < 0.5) { return; }  // off = no compute
+  if(T.pc.w < 0.5) { return; }
   if(wIdx >= u32(T.g.w)) { return; }
 
   let steps = u32(T.g.z); let seed = u32(T.s.y);
+  
+  let start_idx = wIdx * steps;
+  if(start_idx + steps > ${MAX_PTS}u) { return; }
+
   var p = T.b.zw;
   var head = select((f32(uhash(seed^(wIdx*0x27d4eb2du))%6283u)/1000.0)-3.1415, 0.0, u32(T.f.y)!=0u);
   var spin = 0.0; var volt = 0.0;
   var l=uhash(seed^(wIdx*0x9e3779b9u)) | 1u; var g=uhash(seed^(wIdx*0x85ebca6bu)^0xA5A5A5A5u) | 1u;
   
-  let base = tIdx * 524288u + wIdx * steps;
+  let base = tIdx * ${MAX_PTS}u + start_idx;
   pos[base] = vec4<f32>(p, 0.0, volt);
 
   for(var i=1u; i<steps; i++) {
@@ -581,42 +651,45 @@ ${structsWGSL}
       }
     }
 
+    let old_p = p;
     p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
 
+    // Nowa, jednolita logika granic (działa na zasadzie przekraczania linii krawędzi, bez "zakazanych stref")
     for(var k=0u; k<8u; k++) {
-      if(k==tIdx || P.tr[k].pc.w < 0.5) { continue; }
-      let OT = P.tr[k]; let shp=u32(OT.f.z); let typ=u32(OT.f.w);
-      if(shp==0u||typ==0u) { continue; }
-      let rel = p - OT.b.zw;
-      if(shp==2u) { 
-        let r2=dot(rel,rel);
-        if(r2 < OT.b.x*OT.b.x) { p = OT.b.zw + rel/sqrt(r2)*OT.b.x; }
-      } else { 
-        if(abs(rel.x)<OT.b.x && abs(rel.y)<OT.b.y) {
-           let dx=OT.b.x-abs(rel.x); let dy=OT.b.y-abs(rel.y);
-           if(dx<dy) { p.x = OT.b.zw.x + sign(rel.x)*OT.b.x; } else { p.y = OT.b.zw.y + sign(rel.y)*OT.b.y; }
+      let OT = P.tr[k];
+      if(OT.pc.w < 0.5) { continue; } 
+      let shp = u32(OT.f.z); 
+      let typ = u32(OT.f.w);
+      if(shp == 0u || typ == 0u) { continue; }
+      
+      let rel_old = old_p - OT.b.zw;
+      var new_rel = p - OT.b.zw;
+      var hit = false;
+
+      if(shp == 2u) { // Koło
+        let d_old = length(rel_old);
+        let d_new = length(new_rel);
+        let R = OT.b.x;
+        // Zmiana odległości względem granicy (przecięcie linii)
+        if ( (d_old - R) * (d_new - R) < 0.0 ) {
+           hit = true;
+           if(typ == 1u) { new_rel = (new_rel / max(0.0001, d_new)) * (2.0 * R - d_new); }
         }
+      } else { // Kwadrat
+        let W = OT.b.x; let H = OT.b.y;
+        if( (rel_old.x - W) * (new_rel.x - W) < 0.0 ) { new_rel.x = 2.0*W - new_rel.x; hit = true; }
+        else if( (rel_old.x + W) * (new_rel.x + W) < 0.0 ) { new_rel.x = -2.0*W - new_rel.x; hit = true; }
+        
+        if( (rel_old.y - H) * (new_rel.y - H) < 0.0 ) { new_rel.y = 2.0*H - new_rel.y; hit = true; }
+        else if( (rel_old.y + H) * (new_rel.y + H) < 0.0 ) { new_rel.y = -2.0*H - new_rel.y; hit = true; }
+      }
+
+      if(hit) {
+         if(typ == 2u) { p = OT.b.zw; } // Refract
+         else { p = OT.b.zw + new_rel; } // Bounce (załamanie wektora)
       }
     }
 
-    let shp=u32(T.f.z); let typ=u32(T.f.w);
-    if(shp!=0u && typ!=0u) {
-       let rel = p - T.b.zw;
-       if(shp==2u) {
-          let r2=dot(rel,rel);
-          if(r2 > T.b.x*T.b.x) { 
-             if(typ==2u) { p = T.b.zw; } else { p = T.b.zw + rel/sqrt(r2)*T.b.x; }
-          }
-       } else {
-          if(abs(rel.x)>T.b.x || abs(rel.y)>T.b.y) {
-             if(typ==2u) { p = T.b.zw; } 
-             else { 
-               if(abs(rel.x)>T.b.x) { p.x = T.b.zw.x + sign(rel.x)*(2.0*T.b.x - abs(rel.x)); }
-               if(abs(rel.y)>T.b.y) { p.y = T.b.zw.y + sign(rel.y)*(2.0*T.b.y - abs(rel.y)); }
-             }
-          }
-       }
-    }
     pos[base+i] = vec4<f32>(p, bit, volt);
   }
 }
@@ -665,7 +738,15 @@ fn opmap_color(T: Trk, colMode: u32, bit: f32, volt: f32, steps_f: f32, word: u3
     let ph = tW * 6.2831853; return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902));
   }
   if (colMode == 7u) { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); }
-  return vec3<f32>(select(1.0, 0.0, bit > 0.5));
+  if (colMode == 8u) { return vec3<f32>(select(1.0, 0.0, bit > 0.5)); }
+  
+  let u = tW;
+  let mid = smoothstep(0.0, 1.0, u);
+  let a0 = smoothstep(0.0, 0.5, mid);
+  let a1 = smoothstep(0.5, 1.0, mid);
+  let c01 = mix(T.h0.xyz, T.h1.xyz, a0);
+  var rgb = mix(c01, T.h2.xyz, a1);
+  return rgb * (0.85 + 0.25 * bit);
 }
 
 fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
@@ -678,7 +759,7 @@ fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
   let sP = max(0u, u32(T.g.z)-1u);
   let w = (vid/2u) / sP;
   let s = (vid/2u) % sP;
-  let idx = i.id*524288u + w*u32(T.g.z) + s + (vid%2u);
+  let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + (vid%2u);
   let p = pos[idx];
   var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
   return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
@@ -686,7 +767,7 @@ fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
 
 @vertex fn vs_pt(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
   let T = P.tr[i.id];
-  let idx = i.id*524288u + vid;
+  let idx = i.id * ${MAX_PTS}u + vid;
   let p = pos[idx];
   var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
   let w = vid / u32(T.g.z);
@@ -723,8 +804,40 @@ const rMod = device.createShaderModule({code:rendShader});
 const pMod = device.createShaderModule({code:presShader});
 
 const cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod, entryPoint:'main'}});
-const rPipeL = device.createRenderPipeline({layout:'auto', vertex:{module:rMod, entryPoint:'vs_ln'}, fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{color:{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}, alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}}}]}, primitive:{topology:'line-list'}});
-const rPipeP = device.createRenderPipeline({layout:'auto', vertex:{module:rMod, entryPoint:'vs_pt'}, fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{color:{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}, alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}}}]}, primitive:{topology:'point-list'}});
+
+// Zamiana 'one' na 'one-minus-src-alpha' dla uzyskania standardowego przezroczystego blendowania
+const rPipeL = device.createRenderPipeline({
+  layout:'auto', 
+  vertex:{module:rMod, entryPoint:'vs_ln'}, 
+  fragment:{
+    module:rMod, entryPoint:'fs', 
+    targets:[{
+      format, 
+      blend:{
+        color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'}, 
+        alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
+      }
+    }]
+  }, 
+  primitive:{topology:'line-list'}
+});
+
+const rPipeP = device.createRenderPipeline({
+  layout:'auto', 
+  vertex:{module:rMod, entryPoint:'vs_pt'}, 
+  fragment:{
+    module:rMod, entryPoint:'fs', 
+    targets:[{
+      format, 
+      blend:{
+        color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'}, 
+        alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
+      }
+    }]
+  }, 
+  primitive:{topology:'point-list'}
+});
+
 const pPipe = device.createRenderPipeline({layout:'auto', vertex:{module:pMod, entryPoint:'vs'}, fragment:{module:pMod, entryPoint:'fs', targets:[{format}]}, primitive:{topology:'triangle-list'}});
 
 const cBG = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}}]});
@@ -758,9 +871,8 @@ function loop() {
   let maxW = 0;
   for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
-    const o = 48 + i*24;
+    const o = 48 + i*36;
     
-    // Koncept Wrappera Kanału: Jeśli emiter jest 'off', cały kanał ignoruje compute/render
     const emitActive = t.emState !== 'off';
     const isChanActive = t.chanState !== 'off' && emitActive;
     const pcw = isChanActive ? ((t.chanState === 'muted' || t.emState === 'muted') ? 1 : 2) : 0;
@@ -773,6 +885,11 @@ function loop() {
     uArr[o+15]=t.emY;
     uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
     uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
+    
+    uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; uArr[o+27]=0;
+    uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=0;
+    uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
+    
     if (pcw > 0) maxW = Math.max(maxW, t.words);
   }
   device.queue.writeBuffer(uniBuf, 0, uArr);
@@ -801,7 +918,6 @@ function loop() {
     for (let i = 0; i < 8; i++) {
       const t = state.tracks[i];
       if (t.chanState === 'off' || t.emState === 'off') continue;
-      // Wyciszony (muted) kanał nie będzie renderowany, ale shader go policzy żeby nie było przeskoku
       if (t.chanState === 'muted' || t.emState === 'muted') continue;
       
       const isLines = (t.drawMode === 0);
@@ -810,9 +926,11 @@ function loop() {
       const stride = Math.max(1, t.lod);
       let count = 0;
       if (isLines) {
-        count = Math.ceil(t.words * Math.max(0, t.steps-1) / stride) * 2;
+        const total = Math.min(MAX_PTS, t.words * Math.max(0, t.steps-1));
+        count = Math.ceil(total / stride) * 2;
       } else {
-        count = Math.ceil(t.words * t.steps / stride);
+        const total = Math.min(MAX_PTS, t.words * t.steps);
+        count = Math.ceil(total / stride);
       }
       pass.draw(count, 1, 0, i);
     }
