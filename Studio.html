@@ -9,16 +9,35 @@
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
   
   .hud{
-    position:fixed; left:10px; top:10px;
+    position:fixed; left:10px; top:10px; bottom:10px;
     color: #aaa;
     font-size: 11px; line-height: 1.4;
-    user-select:none; pointer-events: none;
+    user-select:none; 
+    pointer-events: auto; /* Aktywuje scrollowanie i klikanie */
     white-space: pre;
     transition: opacity 0.15s;
+    
+    /* Efekt Glassmorphism */
+    background: rgba(10, 10, 10, 0.55);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 12px 16px 12px 12px;
+    
+    /* Scrollbar */
+    overflow-y: auto;
+    overflow-x: hidden;
   }
-  .hud.hidden { opacity: 0; }
+  .hud.hidden { opacity: 0; pointer-events: none; }
   .hud * { box-sizing: border-box; }
   .clickable { pointer-events: auto; cursor: pointer; }
+
+  /* Stylowanie paska przewijania HUD */
+  .hud::-webkit-scrollbar { width: 5px; }
+  .hud::-webkit-scrollbar-track { background: transparent; }
+  .hud::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+  .hud::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.3); }
 
   #fallback {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -268,8 +287,8 @@ function createTrack(id) {
     twist: false, resetH: true,
     shape: 0, type: 1, limitA: 1.0, limitB: 1.0,
     bits: 0, colMode: 9, 
-    seed: (Date.now()>>>0)^(id*0x5555), // Nasiono fizyki
-    palSeed: (Date.now()>>>0)^(id*0x3333), // Nasiono palety
+    seed: (Date.now()>>>0)^(id*0x5555), 
+    palSeed: (Date.now()>>>0)^(id*0x3333), 
     palC: [1+rnd(), 1+rnd(), 1+rnd()], palD: [rnd(), rnd(), rnd()],
     h0: hslToRgb(h0, s, l0), h1: hslToRgb(h1, s, l1), h2: hslToRgb(h2, s, l2),
     drawMode: 0, lod: 1, gravStr: 0.4, blend: 0,
@@ -290,7 +309,7 @@ const state = {
   computeProgress: 0,
   redrawAll: false,
   tpxMachines: [],
-  mulMode: 1, // Globalny modyfikator x10 lub x0.1
+  mulMode: 1, 
   
   pressedKeys: new Set()
 };
@@ -436,10 +455,12 @@ const lists = {
   bits: ['Rnd', 'Fibo', 'Meta', 'TPX'],
   col: ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
   bg: ['Czarne', 'Białe', 'Trans', 'Siatka', 'Losowe'],
-  mirror: ['nie', 'X', 'XY', 'Kald']
+  mirror: ['nie', 'X', 'XY', 'Kald'],
+  draw: ['Linie', 'Punkty']
 };
 
 const MENU = [
+  { id: 'bits',     keys: [',', ''],  lbl: 'anioł',   format: v => lists.bits[v], type: 'list', opts: lists.bits },
   { id: 'words',    keys: ['z', 'x'], lbl: 'foton',   format: v => v, step: 10 },
   { id: 'steps',    keys: ['c', 'v'], lbl: 'kroki',   format: v => v, step: 20 },
   { id: 'stepLen',  keys: ['s', 'w'], lbl: 'linia',   format: v => v.toFixed(4), step: 0.005 },
@@ -448,10 +469,9 @@ const MENU = [
   { id: 'gravStr',  keys: ['n', 'm'], lbl: 'xulop',   format: v => Math.round(v*100)+'%', step: 0.05 },
   { id: 'twist',    keys: ['q', ''],  lbl: 'twist',   format: v => v ? 'TAK' : 'nie', type: 'bool' },
   { id: 'resetH',   keys: ['e', ''],  lbl: 'rekąt',   format: v => v ? 'TAK' : 'nie', type: 'bool' },
-  { id: 'drawMode', keys: ['r', ''],  lbl: 'rysuj',   format: v => v===0 ? 'Linie' : 'Punkty', type: 'bool' },
+  { id: 'drawMode', keys: ['r', ''],  lbl: 'rysuj',   format: v => lists.draw[v], type: 'list', opts: lists.draw },
   { id: 'colMode',  keys: ['k', ''],  lbl: 'kolor',   format: v => lists.col[v], type: 'list', opts: lists.col },
   { id: 'bgMode',   keys: ['l', ''],  lbl: 'tło',     format: v => lists.bg[v], type: 'list', opts: lists.bg, trk: false },
-  { id: 'bits',     keys: [',', ''],  lbl: 'gen',     format: v => lists.bits[v], type: 'list', opts: lists.bits },
   { type: 'header', lbl: 'limit' },
   { id: 'shape',    keys: ['f', ''],  lbl: 'forma',   format: v => lists.shape[v], type: 'list', opts: lists.shape },
   { id: 'type',     keys: ['j', ''],  lbl: 'skraj',   format: v => lists.type[v], type: 'list', opts: lists.type },
@@ -576,7 +596,6 @@ function renderUI() {
     </div>`;
   });
 
-  // Dodatkowa sekcja ważnych legend z modyfikatorami
   const mul10Active = state.mulMode === 10;
   const mul01Active = state.mulMode === 0.1;
   const col10 = mul10Active ? '#00f3ff' : '#888';
@@ -850,6 +869,9 @@ window.addEventListener("keyup", e => {
 });
 
 canvas.addEventListener("pointerdown", e => {
+  // Nie reagujemy na kliknięcia jeśli użytkownik kliknął w HUD
+  if (e.target.closest('.hud')) return;
+
   if (e.button === 2) { e.preventDefault(); doRightClickRevert(); return; }
   if (e.button === 0) {
     let attachedFound = false;
@@ -863,7 +885,10 @@ canvas.addEventListener("pointerdown", e => {
   }
 });
 canvas.addEventListener("pointerup", e => { state.dragging = false; });
-canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("contextmenu", e => {
+  if (e.target.closest('.hud')) return;
+  e.preventDefault();
+});
 canvas.addEventListener("pointermove", e => {
   const asp = canvas.width / canvas.height;
   const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
@@ -888,6 +913,7 @@ canvas.addEventListener("pointermove", e => {
   if (state.hudMode === 2) drawInspect();
 });
 canvas.addEventListener("wheel", e => {
+  if (e.target.closest('.hud')) return; // Pozwala na scrollowanie UI bez powiększania canvasa
   e.preventDefault();
   state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
   dirty(false); renderUI();
@@ -929,6 +955,7 @@ ${structsWGSL}
   
   let baseWord = u32(P.g2.w);
   let word = baseWord + localWord;
+  let words_total = max(1.0, P.v0.w);
   let steps = u32(T.g.z); let seed = u32(T.s.y);
   
   let start_idx = word * steps;
@@ -936,7 +963,11 @@ ${structsWGSL}
 
   var p = T.b.zw;
   var head = T.h0.w; 
-  if (u32(T.f.y) == 0u) { head += (f32(uhash(seed^(word*0x27d4eb2du))%6283u)/1000.0)-3.1415; }
+  
+  // Jeśli rekąt (Reset Heading) jest WYŁĄCZONY (0), zamiast losowego kąta robimy idealny rozkład 360 promieniście
+  if (u32(T.f.y) == 0u) { 
+      head += (f32(word) / words_total) * 6.2831853; 
+  }
 
   var spin = 0.0; var volt = 0.0;
   var l=uhash(seed^(word*0x9e3779b9u)) | 1u; var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u) | 1u;
@@ -1141,12 +1172,17 @@ function updateUniforms(baseWord) {
     uArr[o+0]=t.angle*(Math.PI/180); uArr[o+1]=t.stepLen; uArr[o+2]=t.steps; uArr[o+3]=t.words;
     uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
     uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha;
-    uArr[o+12]=t.limitA; uArr[o+13]=t.limitB; uArr[o+14]=t.emX; uArr[o+15]=t.emY;
+    uArr[o+12]=t.limitA; uArr[o+13]=t.limitB;
+    uArr[o+14]=t.emX; uArr[o+15]=t.emY;
     uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
     uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
     uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; uArr[o+27]=t.emHead * (Math.PI/180);
     uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=0;
     uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
+    
+    // Pass words total for proper 360 spread
+    uArr[o+0] = t.angle*(Math.PI/180); 
+    uArr[o+3] = t.words;
   }
   
   pArr[0]=state.bgMode; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
