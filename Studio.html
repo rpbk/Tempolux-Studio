@@ -100,6 +100,9 @@ const MENU = [
   { id: 'lod', lbl: 'LOD', min: 1, max: 10, step: 1, fmt: v=>v, trk: true, key: 'l' },
   { id: 'bgMode', lbl: 'BG', type: 'list', opts: lists.bg, trk: false, key: 'u' },
   { id: 'gravStr', lbl: 'GravStr', min: 0, max: 1, step: 0.005, fmt: v=>v.toFixed(3), trk: true, key: 'f q' },
+  { id: 'zoom', lbl: 'Zoom', min: 0.02, max: 20000, step: 0.1, fmt: v=>v.toFixed(3), trk: false, key: 'i k' },
+  { id: 'panX', lbl: 'PanX', min: -1000, max: 1000, step: 0.01, fmt: v=>v.toFixed(3), trk: false, key: '' },
+  { id: 'panY', lbl: 'PanY', min: -1000, max: 1000, step: 0.01, fmt: v=>v.toFixed(3), trk: false, key: '' },
 ];
 
 function reseed(id) {
@@ -156,7 +159,9 @@ function handleValChange(m, dir, mul) {
   let target = m.trk ? state.tracks[state.sel] : state;
   if (m.type === 'bool') target[m.id] = !target[m.id];
   else if (m.type === 'list') target[m.id] = (target[m.id] + dir + m.opts.length) % m.opts.length;
-  else {
+  else if (m.id === 'zoom') {
+    state.zoom = Math.max(m.min, Math.min(m.max, state.zoom * Math.pow(1.2, dir * mul)));
+  } else {
     let s = m.step * mul;
     if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
     target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
@@ -195,7 +200,8 @@ window.addEventListener("keydown", e => {
     'o':['alpha',-1], 'p':['alpha',1], 't':['twist',1], 'r':['resetH',1],
     's':['shape',1], 'g':['limitA',-1], 'j':['limitA',1], 'v':['limitB',-1], 'n':['limitB',1],
     'y':['type',1], 'b':['bits',1], 'c':['colMode',1], 'd':['drawMode',1], 'l':['lod',1], 'u':['bgMode',1],
-    'f':['gravStr',-1], 'q':['gravStr',1]
+    'f':['gravStr',-1], 'q':['gravStr',1],
+    'i':['zoom',1], 'k':['zoom',-1]
   };
 
   if (map[k]) {
@@ -208,8 +214,8 @@ window.addEventListener("keydown", e => {
   if (k === 'm') { state.tracks[state.sel].active = !state.tracks[state.sel].active; renderUI(); state.dirtyRender = state.accClear = true; }
   if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel); state.dirtyCompute = state.dirtyRender = state.accClear = true; renderUI(); }
   if (k === 'a') { state.accumulate = !state.accumulate; state.dirtyRender = state.accClear = true; renderUI(); }
-  if (k === 'k') { state.dirtyRender = state.accClear = true; }
-  if (k === '0') { state.panX=state.panY=0; state.zoom=1; state.dirtyRender = state.accClear = true; }
+  if (k === 'backspace') { state.dirtyRender = state.accClear = true; }
+  if (k === '0') { state.panX=state.panY=0; state.zoom=1; state.dirtyRender = state.accClear = true; renderUI(); }
   
   // H for Hide HUD
   if (k === 'h') { state.showHud = !state.showHud; renderUI(); }
@@ -257,7 +263,12 @@ canvas.addEventListener("pointermove", e => {
     state.dirtyRender = state.accClear = true;
   }
 });
-canvas.addEventListener("wheel", e => { state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001))); state.accClear = true; }, {passive:false});
+canvas.addEventListener("wheel", e => { 
+  e.preventDefault();
+  state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001))); 
+  state.dirtyRender = state.accClear = true;
+  renderUI();
+}, {passive:false});
 
 // --- SHADERS & BUFFERS ---
 let accTex, accView, accSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
@@ -293,7 +304,7 @@ ${structsWGSL}
   var p = T.b.zw;
   var head = select((f32(uhash(seed^(wIdx*0x27d4eb2du))%6283u)/1000.0)-3.1415, 0.0, u32(T.f.y)!=0u);
   var spin = 0.0; var volt = 0.0;
-  var l=uhash(seed^(wIdx*0x9e3779b9u)); var g=uhash(seed^(wIdx*0x85ebca6bu)^0xA5A5A5A5u);
+  var l=uhash(seed^(wIdx*0x9e3779b9u)) | 1u; var g=uhash(seed^(wIdx*0x85ebca6bu)^0xA5A5A5A5u) | 1u;
   
   let base = tIdx * 524288u + wIdx * steps;
   pos[base] = vec4<f32>(p, 0.0, volt);
@@ -302,7 +313,14 @@ ${structsWGSL}
     var bit = 0.0;
     if(u32(T.s.x)==0u) { bit=rnd(wIdx,i,seed); }
     else if(u32(T.s.x)==1u) { bit=select(0.0,1.0,(i%3u)==0u); }
-    else { let par=countOneBits(l&g)&1u; bit=f32(par); l=(l<<1u)^par; g=(g>>1u)^(par<<31u); }
+    else { 
+      // Galois LFSR 32-bit maximal length - two independent registers XOR'd
+      let b = l & 1u;
+      l = (l >> 1u) ^ (0xB4BCD35Cu * b);
+      let b2 = g & 1u;
+      g = (g >> 1u) ^ (0x7A5BC2E3u * b2);
+      bit = f32((l ^ g) & 1u);
+    }
 
     volt += select(-1.0, 1.0, bit>0.5);
     let turn = select(-T.g.x, T.g.x, bit>0.5);
@@ -520,6 +538,11 @@ function loop() {
   pArr[0]=state.bgMode; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
   pArr[8]=canvas.width/canvas.height;
   device.queue.writeBuffer(presUniBuf, 0, pArr);
+
+  // Graviton and emitter need recompute every frame (particle paths change with moving gravitor)
+  if (state.wPhase || state.gravities.length > 0 || state.ePhase) {
+    state.dirtyCompute = true;
+  }
 
   const enc = device.createCommandEncoder();
   
