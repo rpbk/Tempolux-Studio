@@ -71,13 +71,14 @@ const state = {
   bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
   mouseX: 0, mouseY: 0, xDown: false, zDown: false,
   ePhase: 0, wPhase: 0,
-  showHud: true
+  showHud: true,
+  dirtyCompute: true, dirtyRender: true
 };
 
 // --- UI DEFINITION ---
 const lists = {
   shape: ['Free', 'Square', 'Circle'], type: ['Free', 'Bounce', 'Refract'],
-  bits: ['Rnd', 'Fibo', 'Meta'], col: ['Volt', 'Grey', 'Hamm', 'Par', 'Mix', 'Acid', 'Qntm', 'Bit'],
+  bits: ['Rnd', 'Fibo', 'Meta'], col: ['Volt', 'Pal', 'Grey', 'Hamm', 'Par', 'Acid', 'Qntm', 'Bit', 'BitInv'],
   bg: ['Blk', 'Wht', 'Trn', 'Grd', 'Rnd'], draw: ['Lines', 'Points']
 };
 
@@ -100,6 +101,12 @@ const MENU = [
   { id: 'bgMode', lbl: 'BG', type: 'list', opts: lists.bg, trk: false, key: 'u' },
   { id: 'gravStr', lbl: 'GravStr', min: 0, max: 1, step: 0.005, fmt: v=>v.toFixed(3), trk: true, key: 'f q' },
 ];
+
+function reseed(id) {
+  const rnd = mulberry32(state.tracks[id].seed);
+  state.tracks[id].palC = [1.0+rnd(), 1.0+rnd(), 1.0+rnd()];
+  state.tracks[id].palD = [rnd(), rnd(), rnd()];
+}
 
 function flashRow(idx) {
   state.cursor = idx; renderUI();
@@ -154,7 +161,7 @@ function handleValChange(m, dir, mul) {
     if(m.id==='words' || m.id==='steps') s = Math.max(1, Math.round(s));
     target[m.id] = Math.max(m.min, Math.min(m.max, target[m.id] + s * dir));
   }
-  state.accClear = true; renderUI();
+  state.accClear = true; state.dirtyCompute = true; state.dirtyRender = true; renderUI();
 }
 
 window.addEventListener("keydown", e => {
@@ -198,11 +205,11 @@ window.addEventListener("keydown", e => {
     flashRow(mIdx);
   }
 
-  if (k === 'm') { state.tracks[state.sel].active = !state.tracks[state.sel].active; renderUI(); state.accClear = true; }
-  if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; state.accClear = true; renderUI(); }
-  if (k === 'a') { state.accumulate = !state.accumulate; state.accClear = true; renderUI(); }
-  if (k === 'k') { state.accClear = true; }
-  if (k === '0') { state.panX=state.panY=0; state.zoom=1; state.accClear=true; }
+  if (k === 'm') { state.tracks[state.sel].active = !state.tracks[state.sel].active; renderUI(); state.dirtyRender = state.accClear = true; }
+  if (k === ' ') { state.tracks[state.sel].seed = Date.now()>>>0; reseed(state.sel); state.dirtyCompute = state.dirtyRender = state.accClear = true; renderUI(); }
+  if (k === 'a') { state.accumulate = !state.accumulate; state.dirtyRender = state.accClear = true; renderUI(); }
+  if (k === 'k') { state.dirtyRender = state.accClear = true; }
+  if (k === '0') { state.panX=state.panY=0; state.zoom=1; state.dirtyRender = state.accClear = true; }
   
   // H for Hide HUD
   if (k === 'h') { state.showHud = !state.showHud; renderUI(); }
@@ -226,7 +233,7 @@ window.addEventListener("keyup", e => {
       state.wPhase = 1 - state.wPhase;
       if (state.wPhase === 0) { state.gravities.push({x: state.mouseX, y: state.mouseY}); if(state.gravities.length > 8) state.gravities.shift(); }
     }
-    renderUI(); state.accClear = true;
+    renderUI(); state.dirtyRender = state.accClear = true;
   }
 });
 
@@ -235,19 +242,19 @@ canvas.addEventListener("pointerup", e => state.dragging=false);
 canvas.addEventListener("pointermove", e => {
   const asp = canvas.width / canvas.height;
   const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
-  const ny = ((e.clientY / canvas.clientHeight) * 2 - 1) / state.zoom - state.panY;
+  const ny = (1 - (e.clientY / canvas.clientHeight) * 2) / state.zoom - state.panY;
   state.mouseX = nx; state.mouseY = ny;
 
-  if (state.ePhase === 1) { state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny; state.accClear = true; }
+  if (state.ePhase === 1) { state.tracks[state.sel].emitX = nx; state.tracks[state.sel].emitY = ny; state.dirtyCompute = state.dirtyRender = state.accClear = true; }
   
   if (state.dragging) {
     const dcx = e.clientX - state.lastX;
     const dcy = e.clientY - state.lastY;
     const asp2 = canvas.width / canvas.height;
     state.panX += (dcx * 2 * asp2) / (canvas.clientWidth * state.zoom);
-    state.panY += (dcy * 2)        / (canvas.clientHeight * state.zoom);
+    state.panY -= (dcy * 2)        / (canvas.clientHeight * state.zoom);
     state.lastX = e.clientX; state.lastY = e.clientY;
-    state.accClear = true;
+    state.dirtyRender = state.accClear = true;
   }
 });
 canvas.addEventListener("wheel", e => { state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001))); state.accClear = true; }, {passive:false});
@@ -377,44 +384,46 @@ fn hsl2rgb(h: f32, s: f32, l: f32) -> vec3<f32> {
   return vec3<f32>(r+m, g+m, b+m);
 }
 
-fn opmap_color(colMode: u32, bit: f32, volt: f32, steps_f: f32) -> vec3<f32> {
+fn opmap_color(T: Trk, colMode: u32, bit: f32, volt: f32, steps_f: f32, word: u32) -> vec3<f32> {
   let steps = max(1.0, steps_f);
   let v = clamp(volt / steps, -1.0, 1.0);
   let a = abs(v);
   let ones_f = clamp((volt + steps) * 0.5, 0.0, steps);
   let ones_u = u32(ones_f);
+  let tW = f32(word) / max(1.0, T.g.w - 1.0);
 
-  // 0 Voltage
+  // 0 Volt
   if (colMode == 0u) {
     if (a < 0.0005) { return vec3<f32>(1.0); }
     let low = 0.31 - a*0.31;
     return select(vec3<f32>(low, low, 1.0), vec3<f32>(1.0, low, low), v > 0.0);
   }
-  // 1 Grey
-  if (colMode == 1u) { return vec3<f32>(1.0 - a * 0.78); }
-  // 2 Hamming
-  if (colMode == 2u) { return vec3<f32>(ones_f / steps); }
-  // 3 Parity
-  if (colMode == 3u) { return vec3<f32>(f32(ones_u & 1u)); }
-  // 4 Mix
-  if (colMode == 4u) {
-    let low = 0.31 - a*0.31;
-    let vg = select(vec3<f32>(low, low, 1.0), vec3<f32>(1.0, low, low), v > 0.0);
-    return (vg + vec3<f32>(1.0 - a*0.78)) * 0.5;
+  // 1 Pal (cos-palette, uses per-track palC/palD)
+  if (colMode == 1u) {
+    var rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(6.283185 * (T.pc.xyz * (tW + bit*0.15) + T.pd.xyz));
+    return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (0.85 + 0.25*bit);
   }
-  // 5 Acid
-  if (colMode == 5u) { return hsl2rgb((v*0.5+0.5)*360.0, 1.0, 0.5); }
-  // 6 Quantum
+  // 2 Grey
+  if (colMode == 2u) { return vec3<f32>(1.0 - a * 0.78); }
+  // 3 Hamm
+  if (colMode == 3u) { return vec3<f32>(ones_f / steps); }
+  // 4 Par
+  if (colMode == 4u) { return vec3<f32>(f32(ones_u & 1u)); }
+  // 5 Acid — full rainbow per word
+  if (colMode == 5u) { return hsl2rgb(tW * 360.0, 1.0, 0.5); }
+  // 6 Qntm — phase sinus per word
   if (colMode == 6u) {
-    let ph = v * 6.2831853;
+    let ph = tW * 6.2831853;
     return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902));
   }
-  // 7 Bit
-  return vec3<f32>(select(0.08, 1.0, bit > 0.5));
+  // 7 Bit — 1→white, 0→nothing
+  if (colMode == 7u) { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); }
+  // 8 BitInv — 0→white, 1→nothing
+  return vec3<f32>(select(1.0, 0.0, bit > 0.5));
 }
 
 fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
-  let rgb = opmap_color(u32(T.s.z), p.z, p.w, T.g.z);
+  let rgb = opmap_color(T, u32(T.s.z), p.z, p.w, T.g.z, word);
   return vec4<f32>(rgb, T.s.w);
 }
 
@@ -425,7 +434,7 @@ fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
   let s = (vid/2u) % sP;
   let idx = i.id*524288u + w*u32(T.g.z) + s + (vid%2u);
   let p = pos[idx];
-  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; xy.y = -xy.y;
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
   return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
@@ -433,7 +442,7 @@ fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
   let T = P.tr[i.id];
   let idx = i.id*524288u + vid;
   let p = pos[idx];
-  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; xy.y = -xy.y;
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w;
   let w = vid / u32(T.g.z);
   return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
@@ -514,14 +523,16 @@ function loop() {
 
   const enc = device.createCommandEncoder();
   
-  if (state.accClear || state.ePhase || state.wPhase || state.dirtyCompute) { 
+  if (state.dirtyCompute) { 
      const pass = enc.beginComputePass();
      pass.setPipeline(cPipe); pass.setBindGroup(0, cBG);
      pass.dispatchWorkgroups(Math.ceil(maxW/64), 8);
      pass.end();
+     state.dirtyCompute = false;
+     state.dirtyRender = true; state.accClear = true;
   }
 
-  if (state.accClear || state.gravities.length>0 || state.ePhase || state.wPhase || state.dirtyRender) {
+  if (state.dirtyRender || state.gravities.length > 0 || state.ePhase || state.wPhase) {
     const pass = enc.beginRenderPass({
       colorAttachments:[{view:accView, loadOp: (state.accumulate && !state.accClear)?'load':'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}]
     });
@@ -545,7 +556,7 @@ function loop() {
       pass.draw(count, 1, 0, i); 
     }
     pass.end();
-    state.accClear = false;
+    state.dirtyRender = false; state.accClear = false;
   }
 
   const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]});
