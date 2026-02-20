@@ -463,6 +463,7 @@ window.exportPNG = async function(scale) {
   if (btn) btn.innerText = oldText;
 };
 
+// Słowniki list
 const lists = {
   shape: ['Wolna', 'Kwadrat', 'Koło'],
   type: ['Wolny', 'Odbicie', 'Refrakcja'],
@@ -724,11 +725,23 @@ function toggleMuteTarget() {
   const t = state.tracks[state.sel];
   let flashed = false;
   if (state.selSub === 'none') {
-    if (t.chanState !== 'off') { t.chanState = t.chanState === 'on' ? 'muted' : 'on'; flashed = `chan_${state.sel}`; }
+    if (t.chanState === 'on') {
+      t.chanState = 'muted';
+      if (t.emState === 'on') t.emState = 'muted';
+      if (t.gravState === 'on') t.gravState = 'muted';
+    } else {
+      t.chanState = 'on';
+      if (t.emState === 'muted' || t.emState === 'off') t.emState = 'on';
+    }
+    flashed = `chan_${state.sel}`;
   } else if (state.selSub === 'em') {
-    if (t.emState !== 'off') { t.emState = t.emState === 'on' ? 'muted' : 'on'; flashed = `em_${state.sel}`; }
+    t.emState = (t.emState === 'on') ? 'muted' : 'on';
+    if (t.emState === 'on' && t.chanState === 'off') t.chanState = 'on';
+    flashed = `em_${state.sel}`;
   } else if (state.selSub === 'grav') {
-    if (t.gravState !== 'off') { t.gravState = t.gravState === 'on' ? 'muted' : 'on'; flashed = `grav_${state.sel}`; }
+    t.gravState = (t.gravState === 'on') ? 'muted' : 'on';
+    if (t.gravState === 'on' && t.chanState === 'off') t.chanState = 'on';
+    flashed = `grav_${state.sel}`;
   }
   if (flashed) flash(flashed);
   dirty(); renderUI();
@@ -737,11 +750,16 @@ function toggleMuteTarget() {
 function deleteTarget() {
   const t = state.tracks[state.sel];
   if (state.selSub === 'none') {
-    t.chanState = 'off'; flash(`chan_${state.sel}`);
+    t.chanState = 'off'; 
+    t.emState = 'off'; t.emAttached = false; t.emX = 0; t.emY = 0; t.emHead = 0;
+    t.gravState = 'off'; t.gravAttached = false; t.gravX = 0; t.gravY = 0;
+    flash(`chan_${state.sel}`);
   } else if (state.selSub === 'em') {
-    t.emState = 'off'; t.emAttached = false; flash(`em_${state.sel}`);
+    t.emState = 'off'; t.emAttached = false; t.emX = 0; t.emY = 0; t.emHead = 0;
+    flash(`em_${state.sel}`);
   } else if (state.selSub === 'grav') {
-    t.gravState = 'off'; t.gravAttached = false; flash(`grav_${state.sel}`);
+    t.gravState = 'off'; t.gravAttached = false; t.gravX = 0; t.gravY = 0;
+    flash(`grav_${state.sel}`);
   }
   dirty(); renderUI();
 }
@@ -751,7 +769,7 @@ function handleCreateAttachPlace() {
   if (state.selSub === 'none') return;
 
   if (state.selSub === 'em') {
-    if (t.emState === 'off') {
+    if (t.emState === 'off' || t.emState === 'muted') {
       t.emState = 'on'; t.chanState = 'on';
       t.emAttached = true; t.emX = state.mouseX; t.emY = state.mouseY; t._prevEmX = 0; t._prevEmY = 0;
     } else if (t.emAttached) {
@@ -761,7 +779,7 @@ function handleCreateAttachPlace() {
     }
     flash(`em_${state.sel}`);
   } else if (state.selSub === 'grav') {
-    if (t.gravState === 'off') {
+    if (t.gravState === 'off' || t.gravState === 'muted') {
       t.gravState = 'on'; 
       t.chanState = 'on';
       t.gravAttached = true; t.gravX = state.mouseX; t.gravY = state.mouseY; t._prevGravX = 0; t._prevGravY = 0;
@@ -1155,8 +1173,6 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
   }
   
   if(m==2u){ return fg; } 
-  // FIX dla "skaczącej jasności": 
-  // fg.rgb jest już premultiplikowane (blended w akumulacji), więc mix jest błędem.
   let a = clamp(fg.a, 0.0, 1.0);
   return vec4<f32>(fg.rgb + bg * (1.0 - a), 1.0);
 }
