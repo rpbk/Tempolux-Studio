@@ -172,6 +172,7 @@ const TYPE_NAMES = {gen:'Decyzja', emit:'Ścieżka', mat:'Wygląd', grav:'Anomal
 const TYPE_ORDER = {gen:1, emit:2, mat:3, grav:4, limit:5};
 
 const PROP_DEF = {
+  parent_gen:  { lbl: 'źródło',  type: 'parent', targetType: 'gen', dataKey: 'parent' }, 
   bits:     { lbl: 'algorytm', type: 'list', opts: lists.bits, keys: ['q', 'w'] },
   seed:     { lbl: 'ziarno', type: 'action', keys: ['e'] },
   words:    { lbl: 'foton', step: 10, min: 1, keys: ['z', 'x'] },
@@ -198,13 +199,13 @@ const PROP_DEF = {
 
 const NODE_PROPS = {
   gen:   ['bits', 'seed'],
-  emit:  ['words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'x', 'y', 'head'],
-  mat:   ['drawMode', 'colMode', 'blend', 'alpha', 'lod', 'palSeed'],
+  emit:  ['parent_gen', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'x', 'y', 'head'],
+  mat:   ['drawMode', 'colMode', 'blend', 'alpha', 'lod', 'palSeed'], // <- Usunąłem parent_emit
   limit: ['shape', 'ltype', 'limitA', 'limitB', 'x', 'y'],
   grav:  ['gravStr', 'x', 'y']
 };
 
-const PHYSICS_PROPS = ['parent', 'bits', 'seed', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'shape', 'ltype', 'limitA', 'limitB', 'gravStr', 'x', 'y', 'head', 'excludes'];
+const PHYSICS_PROPS = ['parent', 'bits', 'seed', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'shape', 'ltype', 'limitA', 'limitB', 'gravStr', 'x', 'y', 'head', 'excludes', 'targets'];
 
 function genPalColors(seed) {
   const rnd = mulberry32(seed);
@@ -221,9 +222,9 @@ const ecs = {
   nodes: [
     { id: 'g1', type: 'gen', active: true, name: 'Zasilacz Główny', props: { bits: 3, seed: 2023631538 } },
     { id: 'e1', type: 'emit', active: true, name: 'Strumień L', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.035, angle: 228, twist: true, resetH: false, x: -0.5, y: 0, head: -90 } },
-    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', parent: 'e1', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173 } },
+    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173, targets: ['e1'] } }, // <- Nowy model targets!
     { id: 'e2', type: 'emit', active: true, name: 'Strumień P', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.025, angle: 45, twist: false, resetH: true, x: 0.5, y: 0, head: 90 } },
-    { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', parent: 'e2', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345 } },
+    { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345, targets: ['e2'] } },
     { id: 'l1', type: 'limit', active: true, name: 'Blokada Rdzenia', props: { shape: 1, ltype: 1, limitA: 0.2, limitB: 0.8, x: 0, y: 0, excludes: [] } },
     { id: 'x1', type: 'grav', active: true, name: 'Anomalia Graw', props: { gravStr: 0.4, x: -0.2, y: 0, excludes: [] } }
   ]
@@ -267,9 +268,7 @@ function addNode(type) {
   }
   if(type === 'mat') {
       name = 'Wygląd';
-      const emits = ecs.nodes.filter(n=>n.type==='emit');
-      parent = emits.length > 0 ? emits[0].id : null;
-      props = { drawMode: 1, colMode: 0, blend: 0, alpha: 0.5, lod: 1, palSeed: Date.now()>>>0 };
+      props = { drawMode: 1, colMode: 0, blend: 0, alpha: 0.5, lod: 1, palSeed: Date.now()>>>0, targets: [] };
   }
   if(type === 'limit') { name = 'Granica'; props = { shape: 1, ltype: 1, limitA: 0.5, limitB: 0.5, x: 0, y: 0, excludes: [] }; }
   if(type === 'grav') { name = 'Anomalia'; props = { gravStr: 0.5, x: 0, y: 0, excludes: [] }; }
@@ -313,7 +312,8 @@ function buildRenderProps() {
       let pGen = ecs.nodes.find(g => g.id === n.parent);
       state.renderProps.push({ logic: 'rel_parent', targetType: 'gen', lbl: getDisplayId(n) + ' Decyzja', valStr: pGen ? pGen.name + ' ↓' : 'brak ----- ↓', hl: true });
       ecs.nodes.filter(m => m.type === 'mat').forEach(m => {
-          state.renderProps.push({ logic: 'rel_mat', targetId: m.id, lbl: getDisplayId(m) + ' ' + m.name, valStr: (m.parent === n.id) ? 'TAK' : 'nie', hl: (m.parent === n.id) });
+          let targeted = m.props.targets && m.props.targets.includes(n.id);
+          state.renderProps.push({ logic: 'rel_mat', targetId: m.id, lbl: getDisplayId(m) + ' ' + m.name, valStr: targeted ? 'TAK' : 'nie', hl: targeted });
       });
       ecs.nodes.filter(a => a.type === 'grav').forEach(a => {
           let excluded = a.props.excludes && a.props.excludes.includes(n.id);
@@ -325,8 +325,10 @@ function buildRenderProps() {
       });
   }
   else if (n.type === 'mat') {
-      let pEm = ecs.nodes.find(e => e.id === n.parent);
-      state.renderProps.push({ logic: 'rel_parent', targetType: 'emit', lbl: getDisplayId(n) + ' Ścieżka', valStr: pEm ? pEm.name + ' ↓' : 'brak ----- ↓', hl: true });
+      ecs.nodes.filter(e => e.type === 'emit').forEach(e => {
+          let targeted = n.props.targets && n.props.targets.includes(e.id);
+          state.renderProps.push({ logic: 'rel_self_mat', targetId: e.id, lbl: getDisplayId(e) + ' ' + e.name, valStr: targeted ? 'TAK' : 'nie', hl: targeted });
+      });
   }
   else if (n.type === 'grav' || n.type === 'limit') {
       ecs.nodes.filter(e => e.type === 'emit').forEach(e => {
@@ -368,31 +370,37 @@ function syncECS(doCompute = false) {
     }
   });
   
+  // Przejście przez wszystkie materiały
   ecs.nodes.filter(n => n.type === 'mat' && n.active).forEach(mat => {
-    let em = ecs.nodes.find(n => n.id === mat.parent && n.type === 'emit' && n.active);
-    if (!em) return; 
-    let gen = ecs.nodes.find(n => n.id === em.parent && n.type === 'gen' && n.active);
-    if (!gen) return; 
-       
-    if (emIdx < 8) {
-       let e = engine.emitters[emIdx];
-       e.active = true;
-       e.emId = em.id; 
-       e.x = em.props.x; e.y = em.props.y; e.head = em.props.head;
-       e.words = em.props.words; e.steps = em.props.steps; e.stepLen = em.props.stepLen;
-       e.angle = em.props.angle; e.twist = em.props.twist; e.resetH = em.props.resetH;
-       
-       e.bits = gen.props.bits; e.seed = gen.props.seed;
-       if (doCompute) state.tpxMachines[emIdx] = new TPXMachine(gen.props.seed);
-       
-       e.drawMode = mat.props.drawMode; e.colMode = mat.props.colMode;
-       e.blend = mat.props.blend; e.alpha = mat.props.alpha; e.lod = mat.props.lod;
-       if (mat.colors) Object.assign(e, mat.colors);
-       
-       e.mask = 0; 
-       hwTracks.push({ hwIdx: emIdx, emId: em.id });
-       emIdx++;
-    }
+    if(!mat.props.targets) return;
+    
+    // Dla każdej przypiętej ścieżki generuj nowy track
+    mat.props.targets.forEach(targetEmId => {
+      let em = ecs.nodes.find(n => n.id === targetEmId && n.type === 'emit' && n.active);
+      if (!em) return; 
+      let gen = ecs.nodes.find(n => n.id === em.parent && n.type === 'gen' && n.active);
+      if (!gen) return; 
+         
+      if (emIdx < 8) {
+         let e = engine.emitters[emIdx];
+         e.active = true;
+         e.emId = em.id; 
+         e.x = em.props.x; e.y = em.props.y; e.head = em.props.head;
+         e.words = em.props.words; e.steps = em.props.steps; e.stepLen = em.props.stepLen;
+         e.angle = em.props.angle; e.twist = em.props.twist; e.resetH = em.props.resetH;
+         
+         e.bits = gen.props.bits; e.seed = gen.props.seed;
+         if (doCompute) state.tpxMachines[emIdx] = new TPXMachine(gen.props.seed);
+         
+         e.drawMode = mat.props.drawMode; e.colMode = mat.props.colMode;
+         e.blend = mat.props.blend; e.alpha = mat.props.alpha; e.lod = mat.props.lod;
+         if (mat.colors) Object.assign(e, mat.colors);
+         
+         e.mask = 0; 
+         hwTracks.push({ hwIdx: emIdx, emId: em.id });
+         emIdx++;
+      }
+    });
   });
 
   ecs.nodes.forEach(n => {
@@ -458,9 +466,17 @@ function handleLogicAction(item, dir, forceAction) {
   else if (item.logic === 'rel_mat' && (dir !== 0 || forceAction)) {
       let mat = ecs.nodes.find(n => n.id === item.targetId);
       if (mat) {
-          mat.parent = (mat.parent === selNode.id) ? null : selNode.id;
+          if(!mat.props.targets) mat.props.targets = [];
+          let tIdx = mat.props.targets.indexOf(selNode.id);
+          if(tIdx >= 0) mat.props.targets.splice(tIdx, 1); else mat.props.targets.push(selNode.id);
           syncECS(false);
       }
+  }
+  else if (item.logic === 'rel_self_mat' && (dir !== 0 || forceAction)) {
+      if(!selNode.props.targets) selNode.props.targets = [];
+      let tIdx = selNode.props.targets.indexOf(item.targetId);
+      if(tIdx >= 0) selNode.props.targets.splice(tIdx, 1); else selNode.props.targets.push(item.targetId);
+      syncECS(false);
   }
   else if (item.logic === 'rel_physics' && (dir !== 0 || forceAction)) {
       let phys = ecs.nodes.find(n => n.id === item.targetId);
@@ -485,7 +501,6 @@ function renderUI() {
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
-  // --- LEWA KOLUMNA (WARSTWY) ---
   let listHtml = `<div class="panel-title">warstwy</div>`;
   listHtml += `<div class="add-bar">
       <div class="btn-add" onclick="addNode('gen')">+D</div>
@@ -528,7 +543,6 @@ function renderUI() {
         <div style="color:#777; margin-top: 8px;">Tempolux</div>
     </div>`;
 
-  // --- PRAWA KOLUMNA (WŁAŚCIWOŚCI) ---
   let selNode = ecs.nodes[ecs.listCursor];
   let propsHtml = '';
   
@@ -597,7 +611,6 @@ window.addEventListener("keydown", e => {
   if (e.key === "Escape") { if (ecs.focus === 'props') { ecs.focus = 'list'; renderUI(); } return; }
   if (e.key === "Enter" && ecs.focus === 'list' && ecs.nodes.length > 0) { ecs.focus = 'props'; renderUI(); return; }
 
-  // Przesuwanie
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && ecs.focus === 'list') {
       let dir = e.key === "ArrowUp" ? -1 : 1;
       let targetIdx = ecs.listCursor + dir;
@@ -626,7 +639,6 @@ window.addEventListener("keydown", e => {
       }
   }
 
-  // Ruch Pionowy
   if (e.key === "ArrowUp") {
      if (ecs.focus === 'list') { ecs.listCursor = Math.max(0, ecs.listCursor - 1); buildRenderProps(); }
      else {
@@ -655,7 +667,6 @@ window.addEventListener("keydown", e => {
           return;
       }
 
-      // Check global shortcuts
       let foundPropIdx = state.renderProps.findIndex(p => p.keys && p.keys.includes(k));
       if (foundPropIdx >= 0) {
           ecs.propCursor = foundPropIdx;
@@ -704,7 +715,7 @@ canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
   if (e.button === 0 && ecs.nodes.length > 0) {
     let selNode = ecs.nodes[ecs.listCursor];
-    if (NODE_PROPS[selNode.type].includes('x')) { draggingNode = selNode; }
+    if (NODE_PROPS[selNode.type] && NODE_PROPS[selNode.type].includes('x')) { draggingNode = selNode; }
     lastX = e.clientX; lastY = e.clientY;
   }
 });
