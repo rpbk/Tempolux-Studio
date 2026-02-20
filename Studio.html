@@ -82,13 +82,17 @@
   .target-vis { width: 2ch; color: #fff; text-align: center; cursor: pointer;}
 
   /* Stopki i utilsy */
-  .footer { margin-top: auto; padding-top: 12px; font-size: 10px; color: #888; display: flex; flex-direction: column; gap: 8px; }
+  .footer { margin-top: auto; padding-top: 12px; font-size: 11px; color: #888; display: flex; flex-direction: column; }
   
   .missing-action { text-decoration: line-through; opacity: 0.5; cursor: not-allowed !important; }
-  .clickable:hover { color: #ef3333 !important; cursor: pointer; }
+  .clickable { cursor: pointer; }
+  .clickable:hover { opacity: 0.8; }
 
-  .stats-block { text-align: right; line-height: 1.4; color: #555; border-top: 1px dashed #333; padding-top: 8px; }
-  .stats-block .hl { color: #00f3ff; }
+  .stats-block { text-align: right; line-height: 1.6; color: #555; border-top: 1px dashed #333; border-bottom: 1px dashed #333; padding: 12px 0; margin: auto 0 16px 0; }
+  .stats-block .hl { color: #00f3ff; font-weight: bold; }
+  
+  .help-text { color: #555; font-size: 11px; line-height: 1.6; text-align: center; margin-bottom: 8px; }
+  .help-text span { color: #888; }
 
 </style>
 </head>
@@ -529,19 +533,16 @@ function renderUI() {
   listHtml += `</div>`;
   
   listHtml += `
-    <div class="footer" style="flex-direction: column; gap: 8px;">
-        <div style="display: flex; gap: 8px;">
-            <span style="color:#fff">png</span>
-            <span class="missing-action">1x</span>
-            <span class="missing-action">2x</span>
-            <span class="missing-action">4x</span>
-            <span class="missing-action" style="margin-left: auto;">16x</span>
+    <div class="footer">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
+            <span><span style="color:#fff">png</span> <span class="missing-action">1x</span> <span class="missing-action">2x</span> <span class="missing-action">4x</span></span>
+            <span class="missing-action">16x</span>
         </div>
-        <div style="display: flex; justify-content: space-between;">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
             <span class="missing-action clickable" style="color: #ef3333;">>import</span>
             <span class="missing-action clickable" style="color: #3b82f6;">eksport></span>
         </div>
-        <div style="color:#777; margin-top: 8px;">Tempolux</div>
+        <div style="color:#777;">Tempolux</div>
     </div>`;
 
   let selNode = ecs.nodes[ecs.listCursor];
@@ -583,30 +584,27 @@ function renderUI() {
       propsHtml += `<div style="color:#555; margin-top:20px;">Brak warstw.</div>`;
   }
 
-  propsHtml += `<div class="footer" style="justify-content: flex-end;">
-      <div class="stats-block">
-        FPS: <span class="hl">${state.stats.fps}</span><br>
-        PTS: <span class="hl">${(state.stats.pts / 1000000).toFixed(2)}M</span> / ${(MAX_PTS*8 / 1000000).toFixed(1)}M<br>
-        RAM: ${(performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : '?')} MB
-      </div>
-  </div>`;
-
   let slotColor = (state.activeEmits >= 8 || state.activeLimits >= 8 || state.activeGravs >= 8) ? '#ef4444' : '#888';
 
   hud.innerHTML = `
     <div class="panel col-list">${listHtml}</div>
     <div class="panel col-props">
       ${propsHtml}
-      <div class="help-text" style="border-top: 1px dashed #333; margin-top: 12px; padding-top: 12px;">
-        <span style="color:${slotColor}; width:100%; display:block; padding-bottom: 4px; margin-bottom: 6px;">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span>
-        <span>[1]</span> Źródło   <span>[2]</span> Ścieżka <span>[3]</span> Materiał<br>
-        <span>[4]</span> Grawiter <span>[5]</span> Granica <span>[Del]</span> Usuń<br>
-        <span>[R]</span> Nazwa    <span>[Shift+▲▼]</span> Przesuń<br>
-        <span>[O]</span> Zmutuj   <span>[']</span> Wylosuj<br>
-        <br>
-        <span>[ENT]</span> Edytuj   <span>[ESC]</span> Wróć<br>
-        <span>[U]</span> Akumuluj <span>[;]</span> Czyść<br>
-        <span>[L]</span> Tło      <span>[/]</span> Lustro
+      <div class="stats-block">
+        FPS: <span class="hl">${state.stats.fps}</span><br>
+        PTS: <span class="hl">${(state.stats.pts / 1000000).toFixed(2)}M</span> / ${(MAX_PTS*8 / 1000000).toFixed(1)}M<br>
+        RAM: ${(performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : '?')} MB | VRAM: ~${(258 + (canvas.width * canvas.height * 8) / 1048576).toFixed(0)} MB
+      </div>
+      <div class="help-text">
+<span style="color:${slotColor}; display:block; margin-bottom:12px;">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span>
+<span>[1]</span> Źródło   <span>[2]</span> Ścieżka        <span>[3]</span> Materiał
+<span>[4]</span> Grawiter <span>[5]</span> Granica        <span>[Del]</span> Usuń
+<span>[R]</span> Nazwa    <span>[Shift+▲▼]</span> Przesuń
+<span style="display:inline-block; margin-bottom: 12px;"><span>[O]</span> Zmutuj   <span>[']</span> Wylosuj</span>
+
+<span>[ENT]</span> Edytuj   <span>[ESC]</span> Lista
+<span>[U]</span> Akumuluj <span>[;]</span> Czyść
+<span>[L]</span> Tło      <span>[/]</span> Lustro
       </div>
     </div>
   `;
