@@ -164,7 +164,8 @@ const lists = {
   col: ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
   shape: ['Wolna', 'Kwadrat', 'Koło'],
   type: ['Wolny', 'Odbicie', 'Refrakcja'],
-  bg: ['Czarne', 'Białe', 'Trans', 'Siatka', 'Losowe']
+  bg: ['Czarne', 'Białe', 'Trans', 'Siatka', 'Losowe'],
+  mirror: ['nie', 'X', 'XY', 'Kald']
 };
 
 const TYPE_MAP = {gen: 'D', emit: 'Ś', mat: 'W', grav: 'A', limit: 'G'};
@@ -200,7 +201,7 @@ const PROP_DEF = {
 const NODE_PROPS = {
   gen:   ['bits', 'seed'],
   emit:  ['parent_gen', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'x', 'y', 'head'],
-  mat:   ['drawMode', 'colMode', 'blend', 'alpha', 'lod', 'palSeed'], // <- Usunąłem parent_emit
+  mat:   ['drawMode', 'colMode', 'blend', 'alpha', 'lod', 'palSeed'],
   limit: ['shape', 'ltype', 'limitA', 'limitB', 'x', 'y'],
   grav:  ['gravStr', 'x', 'y']
 };
@@ -222,7 +223,7 @@ const ecs = {
   nodes: [
     { id: 'g1', type: 'gen', active: true, name: 'Zasilacz Główny', props: { bits: 3, seed: 2023631538 } },
     { id: 'e1', type: 'emit', active: true, name: 'Strumień L', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.035, angle: 228, twist: true, resetH: false, x: -0.5, y: 0, head: -90 } },
-    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173, targets: ['e1'] } }, // <- Nowy model targets!
+    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173, targets: ['e1'] } },
     { id: 'e2', type: 'emit', active: true, name: 'Strumień P', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.025, angle: 45, twist: false, resetH: true, x: 0.5, y: 0, head: 90 } },
     { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345, targets: ['e2'] } },
     { id: 'l1', type: 'limit', active: true, name: 'Blokada Rdzenia', props: { shape: 1, ltype: 1, limitA: 0.2, limitB: 0.8, x: 0, y: 0, excludes: [] } },
@@ -239,7 +240,7 @@ ecs.nodes.sort((a,b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type]);
 ecs.nodes.filter(n=>n.type==='mat').forEach(m => m.colors = genPalColors(m.props.palSeed));
 
 const state = {
-  panX: 0, panY: 0, zoom: 0.8, bgMode: 0, bgCol: [0,0,0], accumulate: false, accClear: true,
+  panX: 0, panY: 0, zoom: 0.8, bgMode: 0, bgCol: [0,0,0], mirror: 0, accumulate: false, accClear: true,
   computing: true, computeProgress: 0, redrawAll: false, mulMode: 1, hudMode: 1,
   activeEmits: 0, activeLimits: 0, activeGravs: 0,
   stats: { frames: 0, fps: 0, lastTime: Date.now(), pts: 0 },
@@ -590,9 +591,24 @@ function renderUI() {
       </div>
   </div>`;
 
+  let slotColor = (state.activeEmits >= 8 || state.activeLimits >= 8 || state.activeGravs >= 8) ? '#ef4444' : '#888';
+
   hud.innerHTML = `
     <div class="panel col-list">${listHtml}</div>
-    <div class="panel col-props">${propsHtml}</div>
+    <div class="panel col-props">
+      ${propsHtml}
+      <div class="help-text" style="border-top: 1px dashed #333; margin-top: 12px; padding-top: 12px;">
+        <span style="color:${slotColor}; width:100%; display:block; padding-bottom: 4px; margin-bottom: 6px;">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span>
+        <span>[1]</span> Źródło   <span>[2]</span> Ścieżka <span>[3]</span> Materiał<br>
+        <span>[4]</span> Grawiter <span>[5]</span> Granica <span>[Del]</span> Usuń<br>
+        <span>[R]</span> Nazwa    <span>[Shift+▲▼]</span> Przesuń<br>
+        <span>[O]</span> Zmutuj   <span>[']</span> Wylosuj<br>
+        <br>
+        <span>[ENT]</span> Edytuj   <span>[ESC]</span> Wróć<br>
+        <span>[U]</span> Akumuluj <span>[;]</span> Czyść<br>
+        <span>[L]</span> Tło      <span>[/]</span> Lustro
+      </div>
+    </div>
   `;
   drawInspect();
 }
@@ -607,6 +623,8 @@ window.addEventListener("keydown", e => {
   if (k === ';') { state.accClear = true; syncECS(false); renderUI(); return; }
   if (k === '[') { state.zoom *= 0.9; syncECS(false); renderUI(); return; }
   if (k === ']') { state.zoom *= 1.1; syncECS(false); renderUI(); return; }
+  if (k === 'l') { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); renderUI(); return; }
+  if (k === '/') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
 
   if (e.key === "Escape") { if (ecs.focus === 'props') { ecs.focus = 'list'; renderUI(); } return; }
   if (e.key === "Enter" && ecs.focus === 'list' && ecs.nodes.length > 0) { ecs.focus = 'props'; renderUI(); return; }
@@ -711,17 +729,18 @@ hud.addEventListener('pointerdown', e => {
 });
 
 let draggingNode = null; let lastX = 0; let lastY = 0;
+
 canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
+  lastX = e.clientX; lastY = e.clientY;
   if (e.button === 0 && ecs.nodes.length > 0) {
     let selNode = ecs.nodes[ecs.listCursor];
     if (NODE_PROPS[selNode.type] && NODE_PROPS[selNode.type].includes('x')) { draggingNode = selNode; }
-    lastX = e.clientX; lastY = e.clientY;
   }
 });
 window.addEventListener("pointerup", e => { draggingNode = null; });
 canvas.addEventListener("pointermove", e => {
-  if (draggingNode) {
+  if (draggingNode && e.buttons === 1) {
     const asp = canvas.width / canvas.height;
     const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
     const ny = ((e.clientY / canvas.clientHeight) * 2 - 1) / state.zoom - state.panY;
@@ -735,6 +754,12 @@ canvas.addEventListener("pointermove", e => {
     syncECS(false);
   }
 });
+canvas.addEventListener("wheel", e => {
+  if (e.target.closest('.hud')) return; 
+  e.preventDefault();
+  state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
+  syncECS(false); renderUI();
+}, {passive: false});
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
@@ -917,7 +942,7 @@ function updateUniforms(baseWord) {
     if(e.h2) { uArr[o+32]=e.h2[0]; uArr[o+33]=e.h2[1]; uArr[o+34]=e.h2[2]; } 
   }
   
-  pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2]; pArr[8]=canvas.width/canvas.height; pArr[9]=0; 
+  pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2]; pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror; 
   device.queue.writeBuffer(uniBuf, 0, uArr); device.queue.writeBuffer(presUniBuf, 0, pArr);
 }
 
