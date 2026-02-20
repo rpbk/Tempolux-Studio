@@ -495,6 +495,7 @@ function syncECS(doCompute = false) {
   if (doCompute) {
       state.computing = true; state.computeProgress = 0; state.accClear = true;
   } else {
+      state.computing = false;  // stop any in-progress compute so redrawAll branch actually runs
       state.redrawAll = true; if (!state.accumulate) state.accClear = true;
   }
 }
@@ -536,14 +537,14 @@ function handleLogicAction(item, dir, forceAction) {
           if(!mat.props.targets) mat.props.targets = [];
           let tIdx = mat.props.targets.indexOf(selNode.id);
           if(tIdx >= 0) mat.props.targets.splice(tIdx, 1); else mat.props.targets.push(selNode.id);
-          syncECS(false);
+          syncECS(true);  // recompute: slot assignments can change → GPU buffer must be rebuilt
       }
   }
   else if (item.logic === 'rel_self_mat' && (dir !== 0 || forceAction)) {
       if(!selNode.props.targets) selNode.props.targets = [];
       let tIdx = selNode.props.targets.indexOf(item.targetId);
       if(tIdx >= 0) selNode.props.targets.splice(tIdx, 1); else selNode.props.targets.push(item.targetId);
-      syncECS(false);
+      syncECS(true);  // same reason as rel_mat
   }
   else if (item.logic === 'rel_physics' && (dir !== 0 || forceAction)) {
       let phys = ecs.nodes.find(n => n.id === item.targetId);
