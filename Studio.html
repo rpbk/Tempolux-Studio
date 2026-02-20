@@ -235,7 +235,7 @@ class TPXMachine {
     for(let i = 0; i < this.B.length; i++) this.G.push(this.B[i]);
     this.B.length = 0;
     if (this.G.length > 200000) {
-        this.G = this.G.slice(this.G.length - 50000);
+        this.G.splice(0, this.G.length - 50000); 
         this.globalPos = Math.min(this.globalPos, this.G.length - 1);
     }
   }
@@ -336,7 +336,8 @@ const state = {
   tpxMachines: [],
   mulMode: 1, 
   
-  pressedKeys: new Set()
+  pressedKeys: new Set(),
+  flashTimeout: null 
 };
 
 window.exportState = function() {
@@ -398,9 +399,9 @@ window.exportPNG = async function(scale) {
   if (btn) btn.innerText = '[Wait]';
   await new Promise(r => setTimeout(r, 50)); 
 
-  const scaleMaxDim = device.limits.maxTextureDimension2D || 8192;
   let tw = Math.floor(canvas.width * scale);
   let th = Math.floor(canvas.height * scale);
+  const scaleMaxDim = device.limits.maxTextureDimension2D || 8192;
   
   if (tw > scaleMaxDim || th > scaleMaxDim) {
       const ratio = Math.min(scaleMaxDim / tw, scaleMaxDim / th);
@@ -409,20 +410,23 @@ window.exportPNG = async function(scale) {
   }
 
   const maxBufSize = device.limits.maxBufferSize || 268435456;
-  while (true) {
-      const bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
-      if (bytesPerRow * th <= maxBufSize) break;
-      tw = Math.floor(tw * 0.9);
-      th = Math.floor(th * 0.9);
+  let bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
+  
+  if (bytesPerRow * th > maxBufSize) {
+      const safeRatio = Math.sqrt(maxBufSize / (bytesPerRow * th));
+      tw = Math.floor(tw * safeRatio * 0.95);
+      th = Math.floor(th * safeRatio * 0.95);
+      bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
   }
 
   const enc = device.createCommandEncoder();
   let srcAccTexView;
+  let hrAccTex = null; 
 
   if (scale === 1) {
     srcAccTexView = accView;
   } else {
-    const hrAccTex = device.createTexture({
+    hrAccTex = device.createTexture({
       size: [tw, th], format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
     });
@@ -471,7 +475,6 @@ window.exportPNG = async function(scale) {
   });
   pPass.setPipeline(pPipeExport); pPass.setBindGroup(0, hrPBG); pPass.draw(3); pPass.end();
 
-  const bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
   const readBuf = device.createBuffer({
     size: bytesPerRow * th, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
   });
@@ -486,6 +489,10 @@ window.exportPNG = async function(scale) {
     data.set(copyArray.subarray(y * bytesPerRow, y * bytesPerRow + tw * 4), y * tw * 4);
   }
   readBuf.unmap();
+
+  targetTex.destroy();
+  readBuf.destroy();
+  if (hrAccTex) hrAccTex.destroy();
 
   const tempCnv = document.createElement('canvas');
   tempCnv.width = tw; tempCnv.height = th;
@@ -557,18 +564,15 @@ window.setFocus = function(layer, index) {
 
 function renderUI() {
   const mode = state.hudMode;
-  if (mode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
+  if (mode === 0) { hud.classList.add('hidden'); return; }
   hud.classList.remove('hidden');
 
   const t = state.tracks[state.sel];
   const pk = state.pressedKeys;
-  const now = Date.now();
 
-  function flashCol(target) {
-    if (!state.flash || state.flash.target !== target) return null;
-    const age = now - state.flash.t;
-    if (age > 400) return null;
-    return `rgba(255,${Math.round(255*(1-age/400))},0,${1-age/400})`;
+  function getFlashStyle(target) {
+    if (!state.flash || state.flash.target !== target) return '';
+    return `color:#ff0; border:1px solid rgba(255,255,0,0.8);`;
   }
 
   function getCellStyling(type, cellState, isFocus, isRowActive) {
@@ -606,13 +610,10 @@ function renderUI() {
   for (let i=0; i<8; i++) {
     let t_curr = state.tracks[i];
     let isRow = (i === state.sel);
-    let fcCH = flashCol(`chan_${i}`);
-    let fcEM = flashCol(`em_${i}`);
-    let fcGR = flashCol(`grav_${i}`);
 
-    let styleCH = fcCH ? `color:#ff0; border:1px solid ${fcCH};` : getCellStyling('ch', t_curr.chanState, isRow, isRow);
-    let styleEM = fcEM ? `color:#ff0; border:1px solid ${fcEM};` : getCellStyling('em', t_curr.emState, isRow && state.selSub === 'em', isRow);
-    let styleGR = fcGR ? `color:#ff0; border:1px solid ${fcGR};` : getCellStyling('gr', t_curr.gravState, isRow && state.selSub === 'grav', isRow);
+    let styleCH = getFlashStyle(`chan_${i}`) || getCellStyling('ch', t_curr.chanState, isRow, isRow);
+    let styleEM = getFlashStyle(`em_${i}`) || getCellStyling('em', t_curr.emState, isRow && state.selSub === 'em', isRow);
+    let styleGR = getFlashStyle(`grav_${i}`) || getCellStyling('gr', t_curr.gravState, isRow && state.selSub === 'grav', isRow);
 
     chRowHtml += `<span class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleCH}">${i+1}</span>`;
     emRowHtml += `<span class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleEM}">T</span>`;
@@ -667,8 +668,6 @@ function renderUI() {
     chRowHtml + emRowHtml + grRowHtml +
     menuHtml;
     
-  drawInspect();
-  
   const hudElement = document.querySelector('.hud');
   const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 6]; 
   if (cursorElement) {
@@ -769,9 +768,12 @@ function handleValChange(m, dir, mul) {
 
 function flash(target) {
   state.flash = { target, t: Date.now() };
-  let start = Date.now();
-  const tick = () => { renderUI(); if (Date.now() - start < 420) requestAnimationFrame(tick); };
-  tick();
+  renderUI();
+  if (state.flashTimeout) clearTimeout(state.flashTimeout);
+  state.flashTimeout = setTimeout(() => {
+      state.flash = null;
+      renderUI();
+  }, 400);
 }
 
 function dirty(compute=true) {
@@ -996,7 +998,6 @@ canvas.addEventListener("pointermove", e => {
     state.lastX = e.clientX; state.lastY = e.clientY;
     dirty(false);
   }
-  if (state.hudMode === 2) drawInspect();
 });
 canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return; 
@@ -1007,6 +1008,7 @@ canvas.addEventListener("wheel", e => {
 
 let accTex, accView, accSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
 function recreateAcc() {
+  if (accTex) accTex.destroy();
   accTex = device.createTexture({size:[Math.max(1,canvas.width),Math.max(1,canvas.height)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
   accView = accTex.createView(); state.accClear = true;
 }
@@ -1142,19 +1144,22 @@ fn opmap_color(T: Trk, colMode: u32, bit: f32, volt: f32, steps_f: f32, word: u3
   let ones_f = clamp((volt + steps) * 0.5, 0.0, steps); let ones_u = u32(ones_f);
   let tW = f32(word) / max(1.0, T.g.w - 1.0);
 
-  if (colMode == 0u) { if (a < 0.0005) { return vec3<f32>(1.0); } let low = 0.31 - a*0.31; return select(vec3<f32>(low, low, 1.0), vec3<f32>(1.0, low, low), v > 0.0); }
-  if (colMode == 1u) { var rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(6.283185 * (T.pc.xyz * (tW + bit*0.15) + T.pd.xyz)); return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (0.85 + 0.25*bit); }
-  if (colMode == 2u) { return vec3<f32>(1.0 - a * 0.78); }
-  if (colMode == 3u) { return vec3<f32>(ones_f / steps); }
-  if (colMode == 4u) { return vec3<f32>(f32(ones_u & 1u)); }
-  if (colMode == 5u) { return hsl2rgb(tW * 360.0, 1.0, 0.5); }
-  if (colMode == 6u) { let ph = tW * 6.2831853; return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902)); }
-  if (colMode == 7u) { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); }
-  if (colMode == 8u) { return vec3<f32>(select(1.0, 0.0, bit > 0.5)); }
-  
-  let u = tW; let mid = smoothstep(0.0, 1.0, u); let a0 = smoothstep(0.0, 0.5, mid); let a1 = smoothstep(0.5, 1.0, mid);
-  let c01 = mix(T.h0.xyz, T.h1.xyz, a0); var rgb = mix(c01, T.h2.xyz, a1);
-  return rgb * (0.85 + 0.25 * bit);
+  switch colMode {
+    case 0u: { if (a < 0.0005) { return vec3<f32>(1.0); } let low = 0.31 - a*0.31; return select(vec3<f32>(low, low, 1.0), vec3<f32>(1.0, low, low), v > 0.0); }
+    case 1u: { var rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(6.283185 * (T.pc.xyz * (tW + bit*0.15) + T.pd.xyz)); return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (0.85 + 0.25*bit); }
+    case 2u: { return vec3<f32>(1.0 - a * 0.78); }
+    case 3u: { return vec3<f32>(ones_f / steps); }
+    case 4u: { return vec3<f32>(f32(ones_u & 1u)); }
+    case 5u: { return hsl2rgb(tW * 360.0, 1.0, 0.5); }
+    case 6u: { let ph = tW * 6.2831853; return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902)); }
+    case 7u: { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); }
+    case 8u: { return vec3<f32>(select(1.0, 0.0, bit > 0.5)); }
+    default: {
+      let u = tW; let mid = smoothstep(0.0, 1.0, u); let a0 = smoothstep(0.0, 0.5, mid); let a1 = smoothstep(0.5, 1.0, mid);
+      let c01 = mix(T.h0.xyz, T.h1.xyz, a0); var rgb = mix(c01, T.h2.xyz, a1);
+      return rgb * (0.85 + 0.25 * bit);
+    }
+  }
 }
 
 fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
@@ -1289,11 +1294,9 @@ function updateUniforms(baseWord) {
 
   for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
+    
     uArr[16+i*4] = t.gravX; uArr[17+i*4] = t.gravY; uArr[18+i*4] = t.gravState === 'on' ? 1.0 : 0.0; uArr[19+i*4] = 0;
-  }
 
-  for (let i = 0; i < 8; i++) {
-    const t = state.tracks[i];
     const o = 48 + i*36;
     const emitActive = t.emState !== 'off';
     const isChanActive = t.chanState !== 'off' && emitActive;
@@ -1309,9 +1312,6 @@ function updateUniforms(baseWord) {
     uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; uArr[o+27]=t.emHead * (Math.PI/180);
     uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=t.lod;
     uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
-    
-    uArr[o+0] = t.angle*(Math.PI/180); 
-    uArr[o+3] = t.words;
   }
   
   pArr[0]=state.bgMode; 
