@@ -148,6 +148,46 @@ function drawInspect() {
       ovCtx.fillText(`X${i+1}`, gx + r + 4, gy - 4);
     }
   });
+
+  // STATYSTYKI WYDAJNOŚCI I PAMIĘCI (Z prawej)
+  const boxW = 180, boxH = 95;
+  const bx = ov.width - boxW - 20, by = 20;
+
+  ovCtx.fillStyle = 'rgba(15, 15, 15, 0.75)';
+  ovCtx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+  ovCtx.lineWidth = 1;
+  ovCtx.beginPath();
+  ovCtx.roundRect(bx, by, boxW, boxH, 8);
+  ovCtx.fill(); ovCtx.stroke();
+
+  ovCtx.fillStyle = '#ccc';
+  ovCtx.font = '10px Menlo, monospace';
+  ovCtx.fillText(`FPS: ${state.stats.fps}`, bx + 12, by + 20);
+  ovCtx.fillText(`PTS: ${(state.stats.pts / 1000000).toFixed(2)}M / ${(MAX_PTS*8 / 1000000).toFixed(1)}M`, bx + 12, by + 36);
+
+  let memStr = 'N/A';
+  if (performance.memory) memStr = (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB';
+  ovCtx.fillText(`RAM (JS): ${memStr}`, bx + 12, by + 52);
+
+  let gpuEst = 258 + (canvas.width * canvas.height * 8) / 1048576;
+  ovCtx.fillText(`VRAM (Est): ~${gpuEst.toFixed(0)} MB`, bx + 12, by + 68);
+
+  // Wykresik liniowy FPS
+  if (state.stats.fpsHist.length > 0) {
+    ovCtx.beginPath();
+    ovCtx.strokeStyle = '#00f3ff';
+    const gw = boxW - 24;
+    const gh = 12;
+    const gx = bx + 12;
+    const gy = by + boxH - 8;
+    for (let i = 0; i < state.stats.fpsHist.length; i++) {
+        const x = gx + (i / 60) * gw;
+        const y = gy - (Math.min(state.stats.fpsHist[i], 60) / 60) * gh;
+        if (i === 0) ovCtx.moveTo(x, y);
+        else ovCtx.lineTo(x, y);
+    }
+    ovCtx.stroke();
+  }
 }
 
 function resize() {
@@ -337,7 +377,9 @@ const state = {
   mulMode: 1, 
   
   pressedKeys: new Set(),
-  flashTimeout: null 
+  flashTimeout: null,
+  
+  stats: { lastTime: Date.now(), frames: 0, fps: 0, fpsHist: [], pts: 0 }
 };
 
 window.exportState = function() {
@@ -510,7 +552,7 @@ window.exportPNG = async function(scale) {
 const lists = {
   shape: ['Wolna', 'Kwadrat', 'Koło'],
   type: ['Wolny', 'Odbicie', 'Refrakcja'],
-  bits: ['Rnd', 'Fibo', 'Meta', 'TPX'],
+  bits: ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra'],
   col: ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
   bg: ['Czarne', 'Białe', 'Trans', 'Siatka', 'Losowe'],
   mirror: ['nie', 'X', 'XY', 'Kald'],
@@ -722,7 +764,7 @@ function randomizeLayer(id) {
   t.resetH = r() > 0.5;
   t.drawMode = r() > 0.8 ? 1 : 0; 
   t.colMode = rInt(0, 9);
-  t.bits = rInt(0, 3);
+  t.bits = rInt(0, lists.bits.length - 1);
   
   t.shape = rInt(0, 2);
   t.type = rInt(0, 2);
@@ -873,7 +915,7 @@ window.addEventListener("keydown", e => {
   if (k === "z") { state.zDown = true; return; }
   const mul = state.mulMode; 
 
-  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','o','p','delete',' ','h','0','9','`','backspace','\\', ';', "'"]);
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','o','p','delete',' ','h','0','9','`','backspace','\\', ';']);
   if (e.repeat && noRepeat.has(k)) return;
 
   if (k >= '1' && k <= '8') { 
@@ -1070,12 +1112,14 @@ ${structsWGSL}
       let b = l & 1u; l = (l >> 1u) ^ (0xB4BCD35Cu * b);
       let b2 = g & 1u; g = (g >> 1u) ^ (0x7A5BC2E3u * b2);
       bit = f32((l ^ g) & 1u);
-    } else {
+    } else if(u32(T.s.x)==3u) {
       let bitIndex = localWord * steps + i;
       let u32Index = tIdx * ${Math.ceil(MAX_PTS / 32)}u + (bitIndex / 32u);
       let bitOffset = bitIndex % 32u;
       bit = f32((cpuBits[u32Index] >> bitOffset) & 1u);
-    }
+    } else if(u32(T.s.x)==4u) { bit = 0.0; } 
+      else if(u32(T.s.x)==5u) { bit = 1.0; } 
+      else if(u32(T.s.x)==6u) { bit = select(0.0, 1.0, (i % 2u) == 0u); }
 
     volt += select(-1.0, 1.0, bit>0.5);
     let turn = select(-T.g.x, T.g.x, bit>0.5);
@@ -1330,6 +1374,26 @@ function updateUniforms(baseWord) {
 dirty(true);
 
 function loop() {
+  state.stats.frames++;
+  const now = Date.now();
+  if (now - state.stats.lastTime >= 1000) {
+      state.stats.fps = state.stats.frames;
+      state.stats.frames = 0;
+      state.stats.lastTime = now;
+      state.stats.fpsHist.push(state.stats.fps);
+      if (state.stats.fpsHist.length > 60) state.stats.fpsHist.shift();
+
+      let pts = 0;
+      for (let i = 0; i < 8; i++) {
+          if (state.tracks[i].chanState !== 'off') {
+              pts += Math.min(state.computeProgress, state.tracks[i].words) * state.tracks[i].steps;
+          }
+      }
+      state.stats.pts = pts;
+      
+      if (state.hudMode === 2) drawInspect();
+  }
+
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { 
       recreateAcc(); 
       updatePres(); 
