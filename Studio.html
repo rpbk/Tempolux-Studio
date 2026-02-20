@@ -8,7 +8,7 @@
   html, body { margin:0; height:100%; background:#050505; overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace; }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
   
-  /* --- TRACKER UI KIT --- */
+  /* --- TRACKER UI KIT (RED & DARK THEME) --- */
   .hud {
     position: fixed; left: 16px; top: 16px; bottom: 16px;
     color: #888; font-size: 12px; line-height: 1.4;
@@ -18,22 +18,21 @@
   .hud.hidden { opacity: 0; pointer-events: none; }
   
   .panel {
-    background: #080808; border: 1px solid #333;
+    background: transparent;
     display: flex; flex-direction: column;
-    padding: 12px;
   }
-  .col-list { width: 260px; }
-  .col-props { width: 300px; }
+  .col-list { width: 240px; border-right: 1px solid #333; padding-right: 16px; }
+  .col-props { width: 280px; }
   
   .panel-title { color: #fff; margin-bottom: 12px; font-weight: normal; }
   
   /* Pasek dodawania warstw */
   .add-bar { display: flex; gap: 4px; margin-bottom: 16px; }
   .btn-add { 
-      background: #222; border: 1px solid #444; color: #aaa; 
+      background: #444; color: #aaa; 
       padding: 2px 8px; cursor: pointer; text-align: center; flex: 1; 
   }
-  .btn-add:hover { background: #444; color: #fff; }
+  .btn-add:hover { background: #666; color: #fff; }
 
   /* Lista warstw */
   .list-nodes { flex: 1; overflow-y: auto; overflow-x: hidden; }
@@ -44,48 +43,51 @@
       display: flex; align-items: center; padding: 2px 4px; cursor: pointer; 
       margin-bottom: 2px; border: 1px solid transparent; 
   }
-  .node-item.sel { background: #111; border-color: #333; color: #ddd; }
-  .node-item.active { background: #e53935; color: #fff; border-color: #ff5252; }
+  .node-item.sel { background: #111; color: #ddd; }
+  .node-item.active { background: #ef3333; color: #fff; }
   .node-item.muted { opacity: 0.4; }
   
-  .n-id { width: 3ch; color: #666; }
+  .n-id { width: 4ch; color: #666; }
   .node-item.sel .n-id { color: #999; }
-  .node-item.active .n-id { color: #ffcdd2; }
+  .node-item.active .n-id { color: #fff; }
   .n-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .n-vis { color: #555; width: 2ch; text-align: center; }
   .node-item.active .n-vis { color: #fff; }
 
   /* Lista właściwości */
-  .props-list { flex: 1; overflow-y: auto; overflow-x: hidden; }
+  .props-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding-top: 4px; }
   .props-list::-webkit-scrollbar { width: 4px; }
   .props-list::-webkit-scrollbar-thumb { background: #333; }
   
-  .prop-header { color: #fff; margin: 12px 0 6px 0; border-bottom: 1px dashed #333; padding-bottom: 2px; }
+  .prop-header { color: #fff; margin: 12px 0 6px 0; font-weight: bold; }
   .prop-row { display: flex; align-items: center; padding: 2px 4px; margin-bottom: 1px; }
-  .prop-row.active { background: #222; color: #fff; }
+  .prop-row.active { background: #ef3333; color: #fff; }
   
   .p-keys { width: 7ch; display: flex; gap: 2px; }
   .k-box { border: 1px solid #444; padding: 0 2px; color: #aaa; font-size: 10px; line-height: 12px; height: 12px; }
   .prop-row.active .k-box { border-color: #fff; color: #fff; }
   
   .p-lbl { width: 10ch; color: #888; }
-  .prop-row.active .p-lbl { color: #ccc; }
+  .prop-row.active .p-lbl { color: #fff; }
   
-  .p-val { flex: 1; text-align: right; color: #555; background: #111; padding: 0 4px; margin-left: 8px;}
-  .prop-row.active .p-val { color: #fff; background: #333; }
-  .p-val.highlight { color: #00f3ff; }
+  .p-val { flex: 1; text-align: right; color: #777; background: #111; padding: 0 4px; margin-left: 8px;}
+  .prop-row.active .p-val { color: #fff; background: transparent; }
+  .p-val.highlight { color: #aaa; }
 
   /* Top info header w prawym panelu */
-  .target-header { display: flex; align-items: center; background: #222; padding: 4px; margin-bottom: 12px; border: 1px solid #444;}
-  .target-id { width: 3ch; color: #e53935; font-weight: bold; }
+  .target-header { display: flex; align-items: center; background: #222; padding: 4px; margin-bottom: 8px; border: 1px solid #333;}
+  .target-header.active-header { background: #ef3333; border-color: #ef3333; }
+  .target-id { width: 4ch; color: #fff; }
   .target-name { flex: 1; color: #fff; }
-  .target-vis { width: 2ch; color: #aaa; text-align: center; cursor: pointer;}
+  .target-vis { width: 2ch; color: #fff; text-align: center; cursor: pointer;}
 
-  /* Stopki */
-  .footer { margin-top: auto; padding-top: 12px; border-top: 1px dashed #333; font-size: 10px; color: #555; display: flex; justify-content: space-between;}
-  .footer-links span { cursor: pointer; color: #888; margin-right: 8px; }
-  .footer-links span:hover { color: #e53935; }
-  .stats-block { text-align: right; line-height: 1.4; color: #666; }
+  /* Stopki i utilsy */
+  .footer { margin-top: auto; padding-top: 12px; font-size: 10px; color: #888; display: flex; flex-direction: column; gap: 8px; }
+  
+  .missing-action { text-decoration: line-through; opacity: 0.5; cursor: not-allowed !important; }
+  .clickable:hover { color: #ef3333 !important; cursor: pointer; }
+
+  .stats-block { text-align: right; line-height: 1.4; color: #555; border-top: 1px dashed #333; padding-top: 8px; }
   .stats-block .hl { color: #00f3ff; }
 
 </style>
@@ -190,7 +192,7 @@ const PROP_DEF = {
   shape:    { lbl: 'forma', type: 'list', opts: lists.shape, keys: ['j'] },
   ltype:    { lbl: 'skraj', type: 'list', opts: lists.type, keys: ['k'] },
   limitA:   { lbl: 'rozm A', step: 0.05, format: v=>v.toFixed(2), keys: ['g', 'h'] },
-  limitB:   { lbl: 'rozm B', step: 0.05, format: v=>v.toFixed(2), keys: ['y', 'u'] },
+  limitB:   { lbl: 'rozm B', step: 0.05, format: v=>v.toFixed(2), keys: ['y', 'b'] },
   gravStr:  { lbl: 'siła', step: 0.05, format: v=>v.toFixed(3), keys: ['n', 'm'] }
 };
 
@@ -241,7 +243,7 @@ const state = {
   activeEmits: 0, activeLimits: 0, activeGravs: 0,
   stats: { frames: 0, fps: 0, lastTime: Date.now(), pts: 0 },
   tpxMachines: new Array(8).fill(null),
-  renderProps: [] // Wirtualna lista properties i relacji dla prawego panelu
+  renderProps: [] 
 };
 
 const engine = {
@@ -289,13 +291,11 @@ function deleteNode(index) {
   }
 }
 
-// Buduje wirtualną, płaską listę do prawego panelu
 function buildRenderProps() {
   state.renderProps = [];
   let n = ecs.nodes[ecs.listCursor];
   if (!n) return;
 
-  // 1. Zwykłe parametry
   NODE_PROPS[n.type].forEach(pKey => {
       let pDef = PROP_DEF[pKey];
       let val = n.props[pKey];
@@ -304,73 +304,43 @@ function buildRenderProps() {
       if (pDef.type === 'bool') vStr = val ? 'TAK' : 'nie';
       if (pDef.type === 'action') vStr = '[ENTER]';
       
-      state.renderProps.push({
-          logic: 'prop', key: pKey, lbl: pDef.lbl, valStr: vStr, keys: pDef.keys || [], def: pDef
-      });
+      state.renderProps.push({ logic: 'prop', key: pKey, lbl: pDef.lbl, valStr: vStr, keys: pDef.keys || [], def: pDef });
   });
 
-  // 2. Relacje
   if (n.type !== 'gen') state.renderProps.push({ logic: 'header', lbl: 'relacje' });
 
   if (n.type === 'emit') {
       let pGen = ecs.nodes.find(g => g.id === n.parent);
-      state.renderProps.push({
-          logic: 'rel_parent', targetType: 'gen',
-          lbl: getDisplayId(n) + ' Decyzja',
-          valStr: pGen ? pGen.name + ' ↓' : 'brak ----- ↓', hl: true
-      });
+      state.renderProps.push({ logic: 'rel_parent', targetType: 'gen', lbl: getDisplayId(n) + ' Decyzja', valStr: pGen ? pGen.name + ' ↓' : 'brak ----- ↓', hl: true });
       ecs.nodes.filter(m => m.type === 'mat').forEach(m => {
-          state.renderProps.push({
-              logic: 'rel_mat', targetId: m.id,
-              lbl: getDisplayId(m) + ' ' + m.name,
-              valStr: (m.parent === n.id) ? 'TAK' : 'nie', hl: (m.parent === n.id)
-          });
+          state.renderProps.push({ logic: 'rel_mat', targetId: m.id, lbl: getDisplayId(m) + ' ' + m.name, valStr: (m.parent === n.id) ? 'TAK' : 'nie', hl: (m.parent === n.id) });
       });
       ecs.nodes.filter(a => a.type === 'grav').forEach(a => {
           let excluded = a.props.excludes && a.props.excludes.includes(n.id);
-          state.renderProps.push({
-              logic: 'rel_physics', targetId: a.id,
-              lbl: getDisplayId(a) + ' ' + a.name,
-              valStr: !excluded ? 'TAK' : 'nie', hl: !excluded
-          });
+          state.renderProps.push({ logic: 'rel_physics', targetId: a.id, lbl: getDisplayId(a) + ' ' + a.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
       });
       ecs.nodes.filter(g => g.type === 'limit').forEach(g => {
           let excluded = g.props.excludes && g.props.excludes.includes(n.id);
-          state.renderProps.push({
-              logic: 'rel_physics', targetId: g.id,
-              lbl: getDisplayId(g) + ' ' + g.name,
-              valStr: !excluded ? 'TAK' : 'nie', hl: !excluded
-          });
+          state.renderProps.push({ logic: 'rel_physics', targetId: g.id, lbl: getDisplayId(g) + ' ' + g.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
       });
   }
   else if (n.type === 'mat') {
       let pEm = ecs.nodes.find(e => e.id === n.parent);
-      state.renderProps.push({
-          logic: 'rel_parent', targetType: 'emit',
-          lbl: getDisplayId(n) + ' Ścieżka',
-          valStr: pEm ? pEm.name + ' ↓' : 'brak ----- ↓', hl: true
-      });
+      state.renderProps.push({ logic: 'rel_parent', targetType: 'emit', lbl: getDisplayId(n) + ' Ścieżka', valStr: pEm ? pEm.name + ' ↓' : 'brak ----- ↓', hl: true });
   }
   else if (n.type === 'grav' || n.type === 'limit') {
       ecs.nodes.filter(e => e.type === 'emit').forEach(e => {
           let excluded = n.props.excludes && n.props.excludes.includes(e.id);
-          state.renderProps.push({
-              logic: 'rel_self_physics', targetId: e.id,
-              lbl: getDisplayId(e) + ' ' + e.name,
-              valStr: !excluded ? 'TAK' : 'nie', hl: !excluded
-          });
+          state.renderProps.push({ logic: 'rel_self_physics', targetId: e.id, lbl: getDisplayId(e) + ' ' + e.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
       });
   }
 
-  // Korekta kursora
   if (ecs.propCursor >= state.renderProps.length) ecs.propCursor = state.renderProps.length - 1;
   if (ecs.propCursor < 0) ecs.propCursor = 0;
-  // Pomijaj nagłówki
   if (state.renderProps.length > 0 && state.renderProps[ecs.propCursor].logic === 'header') {
       ecs.propCursor++;
   }
 }
-
 
 function syncECS(doCompute = false) {
   engine.emitters.forEach(e => e.active = false);
@@ -542,21 +512,31 @@ function renderUI() {
   });
   listHtml += `</div>`;
   
-  listHtml += `<div class="footer">
-      <div class="footer-links">
-          <span onclick="importState()">>import</span>
-          <span onclick="exportState()">eksport></span>
-      </div>
-      <div style="color:#777;">Tempolux</div>
-  </div>`;
-
+  listHtml += `
+    <div class="footer" style="flex-direction: column; gap: 8px;">
+        <div style="display: flex; gap: 8px;">
+            <span style="color:#fff">png</span>
+            <span class="missing-action">1x</span>
+            <span class="missing-action">2x</span>
+            <span class="missing-action">4x</span>
+            <span class="missing-action" style="margin-left: auto;">16x</span>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
+            <span class="missing-action clickable" style="color: #ef3333;">>import</span>
+            <span class="missing-action clickable" style="color: #3b82f6;">eksport></span>
+        </div>
+        <div style="color:#777; margin-top: 8px;">Tempolux</div>
+    </div>`;
 
   // --- PRAWA KOLUMNA (WŁAŚCIWOŚCI) ---
   let selNode = ecs.nodes[ecs.listCursor];
   let propsHtml = '';
   
   if (selNode) {
-      propsHtml += `<div class="target-header">
+      let isTargetHeaderActive = ecs.focus === 'list' && ecs.nodes.length > 0;
+      let targetHeaderCls = 'target-header' + (isTargetHeaderActive ? ' active-header' : '');
+
+      propsHtml += `<div class="${targetHeaderCls}">
           <span class="target-id">${getDisplayId(selNode)}</span>
           <span class="target-name">${selNode.name}</span>
           <span class="target-vis">${selNode.active ? 'o' : '-'}</span>
@@ -759,7 +739,7 @@ function drawInspect() {
 
   ecs.nodes.forEach((n, i) => {
     let isSel = (i === ecs.listCursor);
-    let col = isSel ? '#00f3ff' : (n.active ? '#555' : '#222');
+    let col = isSel ? '#ef3333' : (n.active ? '#555' : '#222');
     
     if (n.type === 'limit') {
       const [cx, cy] = w2s(n.props.x, n.props.y);
