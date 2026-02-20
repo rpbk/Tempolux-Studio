@@ -13,11 +13,10 @@
     color: #aaa;
     font-size: 11px; line-height: 1.4;
     user-select:none; 
-    pointer-events: auto; /* Aktywuje scrollowanie i klikanie */
+    pointer-events: auto;
     white-space: pre;
     transition: opacity 0.15s;
     
-    /* Efekt Glassmorphism */
     background: rgba(10, 10, 10, 0.55);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -25,7 +24,6 @@
     border-radius: 8px;
     padding: 12px 16px 12px 12px;
     
-    /* Scrollbar */
     overflow-y: auto;
     overflow-x: hidden;
   }
@@ -33,7 +31,6 @@
   .hud * { box-sizing: border-box; }
   .clickable { pointer-events: auto; cursor: pointer; }
 
-  /* Stylowanie paska przewijania HUD */
   .hud::-webkit-scrollbar { width: 5px; }
   .hud::-webkit-scrollbar-track { background: transparent; }
   .hud::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
@@ -459,6 +456,7 @@ const lists = {
   draw: ['Linie', 'Punkty']
 };
 
+// Unified Menu System - Zawiera teraz też dawne "ważne" elementy na dole.
 const MENU = [
   { id: 'bits',     keys: [',', ''],  lbl: 'anioł',   format: v => lists.bits[v], type: 'list', opts: lists.bits },
   { id: 'words',    keys: ['z', 'x'], lbl: 'foton',   format: v => v, step: 10 },
@@ -484,11 +482,20 @@ const MENU = [
   { id: 'gravX',    keys: ['', ''],   lbl: '#X x',    format: v => v.toFixed(3), step: 0.05 },
   { id: 'gravY',    keys: ['', ''],   lbl: '#X y',    format: v => v.toFixed(3), step: 0.05 },
   { id: 'zoom',     keys: ['[', ']'], lbl: 'zoom',    format: v => v.toFixed(3), step: 0.1, trk: false },
-  { id: 'blend',    keys: ['5', ''],  lbl: 'blend',   format: v => v===0 ? 'Alfa' : 'Add', type: 'bool' },
+  { id: 'blend',    keys: ['%', ''],  lbl: 'blend',   format: v => v===0 ? 'Alfa' : 'Add', type: 'bool' },
   { id: 'mirror',   keys: ['/', ''],  lbl: 'lustro',  format: v => lists.mirror[v], type: 'list', opts: lists.mirror, trk: false },
   { id: 'lod',      keys: ['.', ''],  lbl: 'detal',   format: v => v, step: 1 },
   { id: 'accumulate',keys: ['u', ''], lbl: 'akumu',   format: v => v ? 'TAK' : 'nie', type: 'bool', trk: false },
-  { id: 'accClear', keys: ['del', ''],lbl: 'czyść',   format: v => '', type: 'action', trk: false }
+  { type: 'header', lbl: 'ważne (enter działa)' },
+  { id: 'mul10',    keys: ['0', ''],  lbl: '*10',     format: () => state.mulMode === 10 ? 'ON' : '', type: 'action', trk: false },
+  { id: 'mul01',    keys: ['9', ''],  lbl: '*0.1',    format: () => state.mulMode === 0.1 ? 'ON' : '', type: 'action', trk: false },
+  { id: 'mute',     keys: ['o', ''],  lbl: 'widok',   format: () => 'ACT', type: 'action', trk: false },
+  { id: 'attach',   keys: ['p', ''],  lbl: 'przypnij',format: () => 'ACT', type: 'action', trk: false },
+  { id: 'reseedP',  keys: ['spa', ''],lbl: 'przebituj',format: () => 'ACT', type: 'action', trk: false },
+  { id: 'reseedC',  keys: ['\\', ''], lbl: 'przekolor',format: () => 'ACT', type: 'action', trk: false },
+  { id: 'hud',      keys: ['i', ''],  lbl: 'interfejs',format: () => 'ACT', type: 'action', trk: false },
+  { id: 'delete',   keys: ['del', ''],lbl: 'usuń',    format: () => 'ACT', type: 'action', trk: false },
+  { id: 'accClear', keys: [';', ''],  lbl: 'czyść',   format: () => 'ACT', type: 'action', trk: false }
 ];
 
 window.setFocus = function(layer, index) {
@@ -576,11 +583,24 @@ function renderUI() {
     
     let keyHtml = m.keys.map(k => {
       if (!k) return `<span style="display:inline-block; width:22px; margin-right:4px;"></span>`;
-      let displayKey = k === '%' ? '%' : (k === 'del' ? 'del' : k);
-      let pressed = pk.has(k.toLowerCase()) || pk.has(k);
+      
+      let displayKey = k;
+      let pressed = false;
+      
+      if (k === 'spa') { displayKey = 'spa'; pressed = pk.has(' '); }
+      else if (k === '\\') { displayKey = '\\\\'; pressed = pk.has('\\'); }
+      else if (k === 'del') { displayKey = 'del'; pressed = pk.has('del'); }
+      else { displayKey = k; pressed = pk.has(k.toLowerCase()) || pk.has(k); }
+
+      if (m.id === 'mul10' && state.mulMode === 10) pressed = true;
+      if (m.id === 'mul01' && state.mulMode === 0.1) pressed = true;
+
+      let kw = displayKey.length > 2 ? 26 : 22; 
+      
       let borderColor = pressed ? '#00f3ff' : (active ? '#fff' : '#555');
       let color = pressed ? '#00f3ff' : (active ? '#fff' : '#888');
-      return `<span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${borderColor}; color:${color}; font-size:11px; margin-right:4px;">${displayKey}</span>`;
+      
+      return `<span style="display:inline-block; width:${kw}px; height:18px; line-height:16px; text-align:center; border:1px solid ${borderColor}; color:${color}; font-size:11px; margin-right:4px;">${displayKey}</span>`;
     }).join('');
 
     let lblColor = active ? '#fff' : '#888';
@@ -588,24 +608,8 @@ function renderUI() {
     let valBg = active ? 'rgba(0,243,255,0.15)' : 'transparent';
     let valPad = active ? 'padding: 0 4px;' : 'padding: 0;';
 
-    menuHtml += `<div style="display:flex; align-items:center; margin-bottom:2px;">${cur}<div style="display:flex; width:52px;">${keyHtml}</div><span style="color:${lblColor}; width:65px; display:inline-block;">${m.lbl}</span><span style="color:${valColor}; background:${valBg}; border-radius:2px; ${valPad}">${vStr}</span></div>`;
+    menuHtml += `<div style="display:flex; align-items:center; margin-bottom:2px;">${cur}<div style="display:flex; width:56px;">${keyHtml}</div><span style="color:${lblColor}; width:65px; display:inline-block;">${m.lbl}</span><span style="color:${valColor}; background:${valBg}; border-radius:2px; ${valPad}">${vStr}</span></div>`;
   });
-
-  const mul10Active = state.mulMode === 10;
-  const mul01Active = state.mulMode === 0.1;
-  const col10 = mul10Active ? '#00f3ff' : '#888';
-  const brd10 = mul10Active ? '#00f3ff' : '#555';
-  const col01 = mul01Active ? '#00f3ff' : '#888';
-  const brd01 = mul01Active ? '#00f3ff' : '#555';
-
-  const legendHtml = `<div style="color:#555; margin-top:6px; margin-bottom:2px;">ważne</div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${brd10}; color:${col10}; font-size:11px; margin-right:4px;">0</span></div><span style="color:${col10}; width:90px; display:inline-block;">*10</span></div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${brd01}; color:${col01}; font-size:11px; margin-right:4px;">9</span></div><span style="color:${col01}; width:90px; display:inline-block;">*0.1</span></div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('o')?'#00f3ff':'#555'}; color:${pk.has('o')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">o</span></div><span style="color:#888; width:120px; display:inline-block;">pokaż/schowaj</span></div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('p')?'#00f3ff':'#555'}; color:${pk.has('p')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">p</span></div><span style="color:#888; width:120px; display:inline-block;">przypnij</span></div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:34px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has(' ')?'#00f3ff':'#555'}; color:${pk.has(' ')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">spa</span></div><span style="color:#888; width:120px; display:inline-block;">przebituj</span></div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('\\\\')?'#00f3ff':'#555'}; color:${pk.has('\\\\')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">\\\\</span></div><span style="color:#888; width:120px; display:inline-block;">przekoloruj</span></div>` +
-    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('i')?'#00f3ff':'#555'}; color:${pk.has('i')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">i</span></div><span style="color:#888; width:120px; display:inline-block;">interfejs</span></div>`;
 
   hud.innerHTML =
     `<div style="font-size:14px; font-weight:bold; color:#fff; margin-bottom:4px;">tempolux</div>` +
@@ -613,9 +617,19 @@ function renderUI() {
     `<div style="margin-bottom:12px; color:#aaa;">png ` +
     `<span class="clickable" onclick="exportPNG(1)">1x</span>  <span class="clickable" onclick="exportPNG(2)">2x</span>  <span class="clickable" onclick="exportPNG(4)">4x</span>   <span class="clickable" onclick="exportPNG(16)">16x</span></div>` +
     chRowHtml + emRowHtml + grRowHtml +
-    menuHtml + legendHtml;
+    menuHtml;
     
   drawInspect();
+  
+  // Element HUD scrolluje się automatycznie do aktywnego kursora
+  const hudElement = document.querySelector('.hud');
+  const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 5]; // Offset dla nagłówków
+  if (cursorElement) {
+      const topPos = cursorElement.offsetTop;
+      if (topPos < hudElement.scrollTop || topPos > hudElement.scrollTop + hudElement.clientHeight - 30) {
+          hudElement.scrollTo({ top: topPos - hudElement.clientHeight / 2 + 15, behavior: 'smooth' });
+      }
+  }
 }
 
 function reseedPhys(id) {
@@ -642,6 +656,14 @@ function reseedPal(id) {
 function handleValChange(m, dir, mul) {
   if (m.type === 'action') {
     if (m.id === 'accClear') { state.accClear = true; state.dirtyRender = true; }
+    else if (m.id === 'mul10') { state.mulMode = state.mulMode === 10 ? 1 : 10; }
+    else if (m.id === 'mul01') { state.mulMode = state.mulMode === 0.1 ? 1 : 0.1; }
+    else if (m.id === 'mute') { toggleMuteTarget(); }
+    else if (m.id === 'attach') { handleCreateAttachPlace(); }
+    else if (m.id === 'reseedP') { reseedPhys(state.sel); dirty(); }
+    else if (m.id === 'reseedC') { state.tracks[state.sel].palSeed = Date.now()>>>0; reseedPal(state.sel); dirty(false); }
+    else if (m.id === 'hud') { state.hudMode = (state.hudMode + 1) % 3; }
+    else if (m.id === 'delete') { deleteTarget(); }
   } else if (m.id === 'accumulate') {
     state.accumulate = !state.accumulate;
     if (!state.accumulate) state.accClear = true;
@@ -755,7 +777,7 @@ function doRightClickRevert() {
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   
-  if (k === 'backspace') { e.preventDefault(); state.pressedKeys.add('del'); }
+  if (k === 'delete') { e.preventDefault(); state.pressedKeys.add('del'); }
   else if (e.key === ' ') { e.preventDefault(); state.pressedKeys.add(' '); }
   else if (e.key === '\\') { e.preventDefault(); state.pressedKeys.add('\\'); }
   else { state.pressedKeys.add(k); }
@@ -765,22 +787,24 @@ window.addEventListener("keydown", e => {
   if (k === "z") { state.zDown = true; return; }
   const mul = state.mulMode; 
 
-  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','o','p','delete',' ','h','0','9','`','backspace','\\']);
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','o','p','delete',' ','h','0','9','`','backspace','\\', ';']);
   if (e.repeat && noRepeat.has(k)) return;
 
   if (k >= '1' && k <= '8') { state.sel = parseInt(k) - 1; state.selSub = 'none'; flash(`chan_${state.sel}`); renderUI(); return; }
   if (k === 't') { state.selSub = state.selSub === 'em' ? 'none' : 'em'; renderUI(); return; }
   if (e.key === 'X') { state.selSub = state.selSub === 'grav' ? 'none' : 'grav'; renderUI(); return; } 
 
+  // Skróty z klawiatury poza systemem nawigacji listowej
   if (k === 'o') { toggleMuteTarget(); return; }
   if (k === 'delete') { deleteTarget(); return; }
   if (k === 'p') { handleCreateAttachPlace(); return; }
-  
   if (k === '0') { state.mulMode = state.mulMode === 10 ? 1 : 10; renderUI(); return; }
   if (k === '9') { state.mulMode = state.mulMode === 0.1 ? 1 : 0.1; renderUI(); return; }
-
   if (k === 'u') { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; dirty(false); renderUI(); return; }
-  if (k === 'backspace') { state.accClear = true; state.dirtyRender = true; renderUI(); return; }
+  if (k === ';') { state.accClear = true; state.dirtyRender = true; renderUI(); return; }
+  if (e.key === ' ') { reseedPhys(state.sel); dirty(); renderUI(); return; }
+  if (e.key === '\\') { state.tracks[state.sel].palSeed = Date.now()>>>0; reseedPal(state.sel); dirty(false); renderUI(); return; }
+  if (k === 'i') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); return; }
 
   if (e.key === "ArrowUp") { 
     do { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; } while(MENU[state.cursor].type === 'header'); 
@@ -791,7 +815,18 @@ window.addEventListener("keydown", e => {
     renderUI(); return; 
   }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-    handleValChange(MENU[state.cursor], e.key === "ArrowRight" ? 1 : -1, mul); return;
+    const m = MENU[state.cursor];
+    // Zabezpieczenie, by action nie odpalało się lewo/prawo, tylko na enter
+    if (m.type !== 'action') { handleValChange(m, e.key === "ArrowRight" ? 1 : -1, mul); }
+    return;
+  }
+  if (e.key === "Enter") {
+    const m = MENU[state.cursor];
+    if (m.type === 'action' || m.type === 'bool') {
+      handleValChange(m, 1, mul);
+      flashRow(state.cursor);
+    }
+    return;
   }
 
   const map = {
@@ -802,7 +837,7 @@ window.addEventListener("keydown", e => {
     '[':['zoom',-1], ']':['zoom',1],
     'q':['twist',1], 'e':['resetH',1], 'r':['drawMode',1], 'k':['colMode',1],
     'l':['bgMode',1], ',':['bits',1], 'f':['shape',1], 'j':['type',1],
-    '5':['blend',1], '%':['blend',1], '/':['mirror',1], '.':['lod',1]
+    '%':['blend',1], '/':['mirror',1], '.':['lod',1]
   };
   
   if (map[k]) {
@@ -811,20 +846,11 @@ window.addEventListener("keydown", e => {
     if (mIdx >= 0) { handleValChange(MENU[mIdx], dir, mul); flashRow(mIdx); }
     return;
   }
-
-  if (e.key === ' ') {
-    reseedPhys(state.sel); dirty(); renderUI();
-  }
-  if (e.key === '\\') {
-    state.tracks[state.sel].palSeed = Date.now()>>>0;
-    reseedPal(state.sel); dirty(false); renderUI();
-  }
-  if (k === 'i') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); }
 });
 
 window.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
-  if (k === 'backspace') state.pressedKeys.delete('del');
+  if (k === 'delete') state.pressedKeys.delete('del');
   else if (e.key === ' ') state.pressedKeys.delete(' ');
   else if (e.key === '\\') state.pressedKeys.delete('\\');
   else state.pressedKeys.delete(k); 
@@ -834,7 +860,6 @@ window.addEventListener("keyup", e => {
 });
 
 canvas.addEventListener("pointerdown", e => {
-  // Nie reagujemy na kliknięcia jeśli użytkownik kliknął w HUD
   if (e.target.closest('.hud')) return;
 
   if (e.button === 2) { e.preventDefault(); doRightClickRevert(); return; }
@@ -878,7 +903,7 @@ canvas.addEventListener("pointermove", e => {
   if (state.hudMode === 2) drawInspect();
 });
 canvas.addEventListener("wheel", e => {
-  if (e.target.closest('.hud')) return; // Pozwala na scrollowanie UI bez powiększania canvasa
+  if (e.target.closest('.hud')) return; 
   e.preventDefault();
   state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
   dirty(false); renderUI();
@@ -929,7 +954,6 @@ ${structsWGSL}
   var p = T.b.zw;
   var head = T.h0.w; 
   
-  // Jeśli rekąt (Reset Heading) jest WYŁĄCZONY (0), zamiast losowego kąta robimy idealny rozkład 360 promieniście
   if (u32(T.f.y) == 0u) { 
       head += (f32(word) / words_total) * 6.2831853; 
   }
@@ -1145,7 +1169,6 @@ function updateUniforms(baseWord) {
     uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=0;
     uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
     
-    // Użycie T.g.w zamiast P.v0.w
     uArr[o+0] = t.angle*(Math.PI/180); 
     uArr[o+3] = t.words;
   }
