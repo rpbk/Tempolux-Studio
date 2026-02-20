@@ -351,7 +351,11 @@ function buildRenderProps() {
   let n = ecs.nodes[ecs.listCursor];
   if (!n) return;
 
-  NODE_PROPS[n.type].forEach(pKey => {
+  // actions row at top — random + rename, always present
+  state.renderProps.push({ logic: 'action_random',  lbl: 'wylosuj', valStr: '', keys: ["'"] });
+  state.renderProps.push({ logic: 'action_rename',  lbl: 'nazwa',   valStr: n.name, keys: ['r'] });
+
+
       let pDef = PROP_DEF[pKey];
       let val = n.props[pKey];
       let vStr = pDef.format ? pDef.format(val) : val;
@@ -504,6 +508,13 @@ function handleLogicAction(item, dir, forceAction) {
   let selNode = ecs.nodes[ecs.listCursor];
   let mul = state.mulMode;
 
+  if (item.logic === 'action_random') {
+    randomizeNode(selNode); return;
+  }
+  if (item.logic === 'action_rename') {
+    let newName = prompt('Nowa nazwa:', selNode.name);
+    if (newName) { selNode.name = newName; buildRenderProps(); renderUI(); } return;
+  }
   if (item.logic === 'prop') {
       let pDef = item.def; let pKey = item.key;
       if (pDef.type === 'action' && forceAction) {
@@ -565,7 +576,93 @@ function handleLogicAction(item, dir, forceAction) {
   buildRenderProps(); renderUI();
 }
 
-function renderUI() {
+async function exportPNG(scale) {
+  // 1. render one clean frame to accTex at current res
+  // 2. readback accTex → canvas2D → download
+  const W = canvas.width, H = canvas.height;
+  const bytesPerRow = Math.ceil(W * 4 / 256) * 256;
+  const readBuf = device.createBuffer({
+    size: bytesPerRow * H,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+  });
+  const enc = device.createCommandEncoder();
+  enc.copyTextureToBuffer({ texture: accTex }, { buffer: readBuf, bytesPerRow, rowsPerImage: H }, { width: W, height: H });
+  device.queue.submit([enc.finish()]);
+  await readBuf.mapAsync(GPUMapMode.READ);
+  const raw = new Uint8ClampedArray(readBuf.getMappedRange());
+
+  // copy to 2D canvas (strip padding)
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx2 = out.getContext('2d');
+  const img = ctx2.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    const src = y * bytesPerRow;
+    const dst = y * W * 4;
+    img.data.set(raw.subarray(src, src + W * 4), dst);
+  }
+  ctx2.putImageData(img, 0, 0);
+  readBuf.unmap(); readBuf.destroy();
+
+  // if scale > 1 we need a bigger canvas (re-render at higher res would be ideal,
+  // for now upscale via CSS — better than nothing, real supersampling is future work)
+  let finalCanvas = out;
+  if (scale > 1) {
+    finalCanvas = document.createElement('canvas');
+    finalCanvas.width  = Math.round(W * scale);
+    finalCanvas.height = Math.round(H * scale);
+    const fCtx = finalCanvas.getContext('2d');
+    fCtx.imageSmoothingEnabled = false;
+    fCtx.drawImage(out, 0, 0, finalCanvas.width, finalCanvas.height);
+  }
+
+  finalCanvas.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `tempolux_${W}x${H}_${scale}x.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }, 'image/png');
+}
+
+function randomizeNode(n) {
+  if (!n) return;
+  const rnd = () => Math.random();
+  const rndInt = (lo, hi) => Math.floor(lo + rnd() * (hi - lo + 1));
+  if (n.type === 'gen') {
+    n.props.bits = rndInt(0, lists.bits.length - 1);
+    n.props.seed = Date.now() >>> 0;
+    syncECS(true);
+  } else if (n.type === 'emit') {
+    n.props.words   = rndInt(50, 500);
+    n.props.steps   = rndInt(200, 2000);
+    n.props.stepLen = 0.005 + rnd() * 0.08;
+    n.props.angle   = rnd() * 360;
+    n.props.twist   = rnd() > 0.5;
+    n.props.resetH  = rnd() > 0.5;
+    n.props.head    = rnd() * 360;
+    syncECS(true);
+  } else if (n.type === 'mat') {
+    n.props.drawMode = rndInt(0, lists.draw.length - 1);
+    n.props.colMode  = rndInt(0, lists.col.length - 1);
+    n.props.blend    = rndInt(0, 1);
+    n.props.alpha    = 0.1 + rnd() * 0.8;
+    n.props.lod      = rndInt(1, 5);
+    n.props.palSeed  = Date.now() >>> 0;
+    n.colors = genPalColors(n.props.palSeed);
+    syncECS(true);
+  } else if (n.type === 'grav') {
+    n.props.gravStr = 0.05 + rnd() * 1.5;
+    syncECS(true);
+  } else if (n.type === 'limit') {
+    n.props.shape  = rndInt(0, lists.shape.length - 1);
+    n.props.ltype  = rndInt(0, lists.type.length - 1);
+    n.props.limitA = 0.1 + rnd() * 0.8;
+    n.props.limitB = 0.1 + rnd() * 0.8;
+    syncECS(true);
+  }
+  buildRenderProps(); renderUI();
+}
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
@@ -583,20 +680,20 @@ function renderUI() {
     return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
   }
   // ── helper: build one row
-  function makeRow(keysHtml, lbl, val, isActive, hlVal) {
+  function makeRow(keysHtml, lbl, val, isActive, hlVal, pidx) {
     let rowCls = 'row' + (isActive ? ' row-active' : '');
     let valCls = 'row-val' + (!isActive && hlVal ? ' hl' : '');
-    return `<div class="${rowCls}"><span class="row-keys">${keysHtml}</span><span class="row-lbl">${lbl}</span><span class="${valCls}">${val}</span></div>`;
+    return `<div class="${rowCls}" data-pidx="${pidx}" style="cursor:pointer"><span class="row-keys">${keysHtml}</span><span class="row-lbl">${lbl}</span><span class="${valCls}">${val}</span></div>`;
   }
 
   // ── LEFT: layer list ─────────────────────────────
   let listHtml = `<div class="panel-title">warstwy</div>`;
   listHtml += `<div class="add-bar">
-    <div class="btn-add" onclick="addNode('gen')">+D</div>
-    <div class="btn-add" onclick="addNode('emit')">+Ś</div>
-    <div class="btn-add" onclick="addNode('mat')">+W</div>
-    <div class="btn-add" onclick="addNode('grav')">+A</div>
-    <div class="btn-add" onclick="addNode('limit')">+G</div>
+    <div class="btn-add" data-addtype="gen">+D</div>
+    <div class="btn-add" data-addtype="emit">+Ś</div>
+    <div class="btn-add" data-addtype="mat">+W</div>
+    <div class="btn-add" data-addtype="grav">+A</div>
+    <div class="btn-add" data-addtype="limit">+G</div>
   </div>`;
 
   listHtml += `<div class="list-nodes">`;
@@ -622,16 +719,24 @@ function renderUI() {
   });
   listHtml += `</div>`;
 
+  let mulLabel = state.mulMode !== 1 ? `<span style="color:#ef3333">×${state.mulMode}</span>` : '';
+  let hudLabel = ['○○','●○','●●'][state.hudMode] || '';
+
   listHtml += `<div class="footer">
     <div class="footer-row">
-      <span><span style="color:#555">png</span> <span class="missing-action">1x</span> <span class="missing-action">2x</span> <span class="missing-action">4x</span></span>
-      <span class="missing-action">16x</span>
+      <span style="color:#555">png</span>
+      <span class="clickable" style="color:#888" data-png="1">1x</span>
+      <span class="clickable" style="color:#888" data-png="2">2x</span>
+      <span class="clickable" style="color:#888" data-png="4">4x</span>
     </div>
     <div class="footer-row">
       <span class="missing-action clickable" style="color:#ef3333;">&gt;import</span>
       <span class="missing-action clickable" style="color:#3b82f6;">eksport&gt;</span>
     </div>
-    <div style="color:#2a2a2a;">Tempolux</div>
+    <div class="footer-row" style="color:#2a2a2a;">
+      <span>Tempolux</span>
+      <span>${mulLabel} <span style="color:#2a2a2a">${hudLabel}</span></span>
+    </div>
   </div>`;
 
   // ── RIGHT: props panel ───────────────────────────
@@ -670,7 +775,7 @@ function renderUI() {
         keysHtml = p.keys.map(k => kb(k)).join('');
       }
 
-      propsHtml += makeRow(keysHtml, p.lbl, p.valStr, isActive, p.hl);
+      propsHtml += makeRow(keysHtml, p.lbl, p.valStr, isActive, p.hl, idx);
     });
   } else {
     propsHtml += `<div style="color:#2a2a2a; padding:12px 6px;">Brak warstw.</div>`;
@@ -695,6 +800,7 @@ window.addEventListener("keydown", e => {
   if (k === ']') { state.zoom *= 1.1; syncECS(false); renderUI(); return; }
   if (k === 'l') { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); renderUI(); return; }
   if (k === '/') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
+  if (k === "'") { randomizeNode(ecs.nodes[ecs.listCursor]); return; }
 
   if (e.key === "Escape") { if (ecs.focus === 'props') { ecs.focus = 'list'; renderUI(); } return; }
   if (e.key === "Enter" && ecs.focus === 'list' && ecs.nodes.length > 0) { ecs.focus = 'props'; renderUI(); return; }
@@ -766,37 +872,90 @@ window.addEventListener("keydown", e => {
 });
 
 hud.addEventListener('pointerdown', e => {
-  let visIcon = e.target.closest('.n-vis') || e.target.closest('.target-vis');
+  e.stopPropagation();
+
+  // ── vis toggle (n-vis in list, ph-vis in header)
+  let visIcon = e.target.closest('.n-vis');
   if (visIcon) {
-     let item = e.target.closest('.node-item');
-     let idx = item ? parseInt(item.dataset.idx) : ecs.listCursor;
-     ecs.nodes[idx].active = !ecs.nodes[idx].active;
-     syncECS(true); buildRenderProps(); renderUI();
-     return;
+    let item = e.target.closest('.node-item');
+    if (item) {
+      let idx = parseInt(item.dataset.idx);
+      ecs.nodes[idx].active = !ecs.nodes[idx].active;
+      syncECS(true); buildRenderProps(); renderUI();
+    }
+    return;
+  }
+  let visHeader = e.target.closest('.ph-vis');
+  if (visHeader) {
+    ecs.nodes[ecs.listCursor].active = !ecs.nodes[ecs.listCursor].active;
+    syncECS(true); buildRenderProps(); renderUI();
+    return;
   }
 
+  // ── node item — select
   let nodeItem = e.target.closest('.node-item');
   if (nodeItem) {
-     ecs.listCursor = parseInt(nodeItem.dataset.idx);
-     ecs.focus = 'list';
-     buildRenderProps(); renderUI();
-     return;
+    let idx = parseInt(nodeItem.dataset.idx);
+    if (ecs.listCursor === idx && ecs.focus === 'list') {
+      ecs.focus = 'props'; ecs.propCursor = 0;
+    } else {
+      ecs.listCursor = idx; ecs.focus = 'list';
+      buildRenderProps();
+    }
+    renderUI();
+    return;
   }
 
-  let propRow = e.target.closest('.prop-row');
-  if (propRow) {
-     ecs.focus = 'props';
-     ecs.propCursor = parseInt(propRow.dataset.pidx);
-     let item = state.renderProps[ecs.propCursor];
-     if (item.def && (item.def.type === 'action' || item.def.type === 'bool')) {
-         handleLogicAction(item, 1, true);
-     } else if (item.logic.startsWith('rel_')) {
-         handleLogicAction(item, 1, true);
-     }
-     renderUI();
-     return;
+  // ── props panel header — switch focus back to list
+  let ph = e.target.closest('.ph');
+  if (ph) {
+    ecs.focus = (ecs.focus === 'list') ? 'props' : 'list';
+    renderUI();
+    return;
+  }
+
+  // ── prop row click
+  let row = e.target.closest('.row[data-pidx]');
+  if (row) {
+    let pidx = parseInt(row.dataset.pidx);
+    ecs.focus = 'props';
+    ecs.propCursor = pidx;
+    let item = state.renderProps[pidx];
+    if (item) {
+      if (item.def && (item.def.type === 'action' || item.def.type === 'bool')) {
+        handleLogicAction(item, 1, true);
+      } else if (item.logic && item.logic.startsWith('rel_')) {
+        handleLogicAction(item, 1, true);
+      }
+    }
+    buildRenderProps(); renderUI();
+    return;
+  }
+
+  // ── png export
+  let pngBtn = e.target.closest('[data-png]');
+  if (pngBtn) { exportPNG(parseFloat(pngBtn.dataset.png)); return; }
+
+  // ── add-type rows at bottom (data-addtype)
+  let addRow = e.target.closest('[data-addtype]');
+  if (addRow) {
+    addNode(addRow.dataset.addtype);
+    return;
   }
 });
+
+hud.addEventListener('wheel', e => {
+  let row = e.target.closest('.row[data-pidx]');
+  if (!row) return;
+  e.preventDefault(); e.stopPropagation();
+  let pidx = parseInt(row.dataset.pidx);
+  let item = state.renderProps[pidx];
+  if (!item || item.logic !== 'prop') return;
+  if (!item.def || !item.def.step) return;
+  ecs.focus = 'props'; ecs.propCursor = pidx;
+  let dir = e.deltaY < 0 ? 1 : -1;
+  handleLogicAction(item, dir, false);
+}, { passive: false });
 
 let draggingNode = null; let lastX = 0; let lastY = 0;
 
@@ -833,7 +992,8 @@ canvas.addEventListener("wheel", e => {
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
-  if (state.hudMode === 0) return;
+  // hudMode: 0=all hidden, 1=UI+overlay, 2=UI only (clean, no markers)
+  if (state.hudMode !== 1) return;
 
   function w2s(wx, wy) {
     const asp = canvas.width / canvas.height;
@@ -844,26 +1004,43 @@ function drawInspect() {
   function w2sr(r) { return r * state.zoom / (canvas.width / canvas.height) * ov.width / 2; }
 
   ecs.nodes.forEach((n, i) => {
+    if (!n.active) return;
     let isSel = (i === ecs.listCursor);
-    let col = isSel ? '#ef3333' : (n.active ? '#555' : '#222');
-    
+    let col = isSel ? '#ef3333' : '#444';
+    let lw = isSel ? 1.5 : 0.75;
+    ovCtx.strokeStyle = col; ovCtx.lineWidth = lw;
+    ovCtx.font = '10px Menlo,monospace';
+    ovCtx.fillStyle = col;
+
     if (n.type === 'limit') {
       const [cx, cy] = w2s(n.props.x, n.props.y);
-      ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 2 : 1; ovCtx.setLineDash(n.active ? [4, 4] : [1, 8]);
+      ovCtx.setLineDash([4, 4]);
       ovCtx.beginPath();
-      if (n.props.shape === 2) { ovCtx.arc(cx, cy, w2sr(n.props.limitA), 0, Math.PI * 2); } 
-      else { const rw = w2sr(n.props.limitA); const rh = w2sr(n.props.limitB); ovCtx.rect(cx - rw, cy - rh, rw * 2, rh * 2); }
+      if (n.props.shape === 2) {
+        ovCtx.arc(cx, cy, w2sr(n.props.limitA), 0, Math.PI * 2);
+      } else {
+        const rw = w2sr(n.props.limitA); const rh = w2sr(n.props.limitB);
+        ovCtx.rect(cx - rw, cy - rh, rw * 2, rh * 2);
+      }
       ovCtx.stroke(); ovCtx.setLineDash([]);
+      if (isSel) ovCtx.fillText(getDisplayId(n) + ' ' + n.name, cx + 6, cy - 6);
     }
     if (n.type === 'grav') {
       const [gx, gy] = w2s(n.props.x, n.props.y);
-      ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 2 : 1;
-      ovCtx.beginPath(); ovCtx.arc(gx, gy, 12, 0, Math.PI * 2); ovCtx.moveTo(gx-8, gy); ovCtx.lineTo(gx+8, gy); ovCtx.moveTo(gx, gy-8); ovCtx.lineTo(gx, gy+8); ovCtx.stroke();
+      let r = 10 + Math.abs(n.props.gravStr) * 8;
+      ovCtx.beginPath(); ovCtx.arc(gx, gy, r, 0, Math.PI * 2); ovCtx.stroke();
+      ovCtx.beginPath(); ovCtx.moveTo(gx-6, gy); ovCtx.lineTo(gx+6, gy); ovCtx.moveTo(gx, gy-6); ovCtx.lineTo(gx, gy+6); ovCtx.stroke();
+      if (isSel) ovCtx.fillText(getDisplayId(n) + ' ' + n.name, gx + 14, gy - 4);
     }
     if (n.type === 'emit') {
       const [ex, ey] = w2s(n.props.x, n.props.y);
-      ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 2 : 1;
-      ovCtx.beginPath(); ovCtx.moveTo(ex - 8, ey - 8); ovCtx.lineTo(ex + 8, ey + 8); ovCtx.moveTo(ex + 8, ey - 8); ovCtx.lineTo(ex - 8, ey + 8); ovCtx.stroke();
+      let sz = isSel ? 8 : 5;
+      ovCtx.beginPath(); ovCtx.moveTo(ex - sz, ey - sz); ovCtx.lineTo(ex + sz, ey + sz); ovCtx.moveTo(ex + sz, ey - sz); ovCtx.lineTo(ex - sz, ey + sz); ovCtx.stroke();
+      // draw heading arrow
+      let headRad = n.props.head * Math.PI / 180;
+      let arLen = 20;
+      ovCtx.beginPath(); ovCtx.moveTo(ex, ey); ovCtx.lineTo(ex + Math.cos(headRad) * arLen, ey + Math.sin(headRad) * arLen); ovCtx.stroke();
+      if (isSel) ovCtx.fillText(getDisplayId(n) + ' ' + n.name, ex + 10, ey - 8);
     }
   });
 }
