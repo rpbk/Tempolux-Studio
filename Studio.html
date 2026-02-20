@@ -15,26 +15,27 @@
     background: rgba(8, 8, 8, 0.85); 
     border: 1px solid #333; 
     padding: 12px; overflow-y: auto; overflow-x: hidden;
-    display: flex; gap: 20px; min-width: 480px;
+    display: flex; gap: 24px; min-width: 520px;
   }
   .hud.hidden { opacity: 0; pointer-events: none; }
-  .col-tree { flex: 1.2; border-right: 1px dashed #333; padding-right: 10px; display: flex; flex-direction: column; }
+  .col-list { flex: 1.3; border-right: 1px dashed #333; padding-right: 12px; display: flex; flex-direction: column; }
   .col-props { flex: 1; display: flex; flex-direction: column; }
-  .hud-title { font-weight: bold; color: #fff; margin-bottom: 12px; border-bottom: 1px solid #444; padding-bottom: 4px; text-transform: uppercase;}
+  .hud-title { font-weight: bold; color: #fff; margin-bottom: 12px; border-bottom: 1px solid #444; padding-bottom: 4px; text-transform: uppercase; letter-spacing: 1px;}
   
-  .tree-node { padding: 2px 4px; margin-bottom: 2px; display: flex; align-items: center;}
-  .tree-node.sel { color: #fff; }
-  .tree-node.active { background: #222; color: #00f3ff; }
-  .tree-node.muted { opacity: 0.4; text-decoration: line-through; }
+  .list-item { padding: 2px 4px; margin-bottom: 2px; display: flex; align-items: center;}
+  .list-item.sel { color: #fff; }
+  .list-item.active { background: #222; color: #00f3ff; }
+  .list-item.muted { opacity: 0.35; text-decoration: line-through; }
   
   .prop-row { display: flex; padding: 2px 0; }
   .prop-row.active { color: #00f3ff; background: #222; }
-  .prop-lbl { width: 10ch; display: inline-block; color: #777; }
-  .prop-val { display: inline-block; }
+  .prop-lbl { width: 12ch; display: inline-block; color: #777; }
+  .prop-val { display: inline-block; color: #aaa; }
   .prop-row.active .prop-lbl { color: #ccc; }
+  .prop-row.active .prop-val { color: #00f3ff; }
 
-  .help-text { margin-top: auto; color: #555; font-size: 10px; line-height: 1.3; padding-top: 15px;}
-  .help-text span { color: #888; }
+  .help-text { margin-top: auto; color: #555; font-size: 10px; line-height: 1.4; padding-top: 15px;}
+  .help-text span { color: #888; display: inline-block; width: 4ch; }
   .stats-panel { margin-top: auto; color: #00f3ff; font-size: 10px; line-height: 1.4; padding-top: 15px; border-top: 1px dashed #333; }
 </style>
 </head>
@@ -114,40 +115,41 @@ const lists = {
 };
 
 const PROP_DEF = {
-  parent: { lbl: 'przypięcie', type: 'parent' }, 
-  bits: { lbl: 'algorytm', type: 'list', opts: lists.bits },
-  seed: { lbl: 'ziarno', type: 'action' },
-  words: { lbl: 'foton', step: 10, min: 1 },
-  steps: { lbl: 'kroki', step: 20, min: 1 },
-  stepLen: { lbl: 'linia', step: 0.005, format: v=>v.toFixed(4) },
-  angle: { lbl: 'kąt', step: 1, format: v=>v.toFixed(2)+'°' },
-  twist: { lbl: 'twist', type: 'bool' },
-  resetH: { lbl: 'rekąt', type: 'bool' },
-  x: { lbl: 'poz X', step: 0.05, format: v=>v.toFixed(3) },
-  y: { lbl: 'poz Y', step: 0.05, format: v=>v.toFixed(3) },
-  head: { lbl: 'obrót', step: 1, format: v=>v.toFixed(2)+'°' },
+  parent_gen:  { lbl: 'źródło',  type: 'parent', targetType: 'gen', dataKey: 'parent' }, 
+  parent_emit: { lbl: 'ścieżka', type: 'parent', targetType: 'emit', dataKey: 'parent' }, 
+  bits:     { lbl: 'algorytm', type: 'list', opts: lists.bits },
+  seed:     { lbl: 'ziarno', type: 'action' },
+  words:    { lbl: 'fotonów', step: 10, min: 1 },
+  steps:    { lbl: 'dł.życia', step: 20, min: 1 },
+  stepLen:  { lbl: 'krok', step: 0.005, format: v=>v.toFixed(4) },
+  angle:    { lbl: 'kąt bazy', step: 1, format: v=>v.toFixed(2)+'°' },
+  twist:    { lbl: 'twist', type: 'bool' },
+  resetH:   { lbl: 'rekąt', type: 'bool' },
+  x:        { lbl: 'poz X', step: 0.05, format: v=>v.toFixed(3) },
+  y:        { lbl: 'poz Y', step: 0.05, format: v=>v.toFixed(3) },
+  head:     { lbl: 'obrót', step: 1, format: v=>v.toFixed(2)+'°' },
   drawMode: { lbl: 'rysuj', type: 'list', opts: lists.draw },
-  colMode: { lbl: 'kolor', type: 'list', opts: lists.col },
-  blend: { lbl: 'blend', type: 'list', opts: ['Alfa', 'Add'] },
-  alpha: { lbl: 'przez', step: 0.05, min: 0, format: v=>Math.round(v*100)+'%' },
-  lod: { lbl: 'detal', step: 1, min: 1 },
-  palSeed: { lbl: 'paleta', type: 'action' },
-  shape: { lbl: 'forma', type: 'list', opts: lists.shape },
-  ltype: { lbl: 'skraj', type: 'list', opts: lists.type },
-  limitA: { lbl: 'rozm A', step: 0.05, format: v=>v.toFixed(2) },
-  limitB: { lbl: 'rozm B', step: 0.05, format: v=>v.toFixed(2) },
-  gravStr: { lbl: 'siła', step: 0.05, format: v=>v.toFixed(3) }
+  colMode:  { lbl: 'kolor', type: 'list', opts: lists.col },
+  blend:    { lbl: 'blend', type: 'list', opts: ['Alfa', 'Add'] },
+  alpha:    { lbl: 'przez', step: 0.05, min: 0, format: v=>Math.round(v*100)+'%' },
+  lod:      { lbl: 'detal', step: 1, min: 1 },
+  palSeed:  { lbl: 'paleta', type: 'action' },
+  shape:    { lbl: 'forma', type: 'list', opts: lists.shape },
+  ltype:    { lbl: 'skraj', type: 'list', opts: lists.type },
+  limitA:   { lbl: 'rozm A', step: 0.05, format: v=>v.toFixed(2) },
+  limitB:   { lbl: 'rozm B', step: 0.05, format: v=>v.toFixed(2) },
+  gravStr:  { lbl: 'siła', step: 0.05, format: v=>v.toFixed(3) }
 };
 
 const NODE_TYPES = {
-  gen: ['bits', 'seed'],
-  emit: ['parent', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'x', 'y', 'head'],
-  mat: ['parent', 'drawMode', 'colMode', 'blend', 'alpha', 'lod', 'palSeed'],
+  gen:   ['bits', 'seed'],
+  emit:  ['parent_gen', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'x', 'y', 'head'],
+  mat:   ['parent_emit', 'drawMode', 'colMode', 'blend', 'alpha', 'lod', 'palSeed'],
   limit: ['shape', 'ltype', 'limitA', 'limitB', 'x', 'y'],
-  grav: ['gravStr', 'x', 'y']
+  grav:  ['gravStr', 'x', 'y']
 };
 
-const PHYSICS_PROPS = ['parent', 'bits', 'seed', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'shape', 'ltype', 'limitA', 'limitB', 'gravStr', 'x', 'y', 'head'];
+const PHYSICS_PROPS = ['parent_gen', 'parent_emit', 'bits', 'seed', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'shape', 'ltype', 'limitA', 'limitB', 'gravStr', 'x', 'y', 'head'];
 
 const TYPE_NAMES = {gen:'[ŹRÓDŁO]', emit:'[ŚCIEŻKA]', mat:'[MATERIAŁ]', grav:'[GRAWITER]', limit:'[GRANICA]'};
 const TYPE_ORDER = {gen:1, emit:2, mat:3, grav:4, limit:5};
@@ -163,13 +165,15 @@ function genPalColors(seed) {
 }
 
 const ecs = {
-  focus: 'tree', treeCursor: 0, propCursor: 0,
+  focus: 'list', listCursor: 0, propCursor: 0,
   nodes: [
-    { id: 'g1', type: 'gen', active: true, name: 'Zasilacz', props: { bits: 3, seed: 2023631538 } },
+    { id: 'g1', type: 'gen', active: true, name: 'Zasilacz Główny', props: { bits: 3, seed: 2023631538 } },
     { id: 'e1', type: 'emit', active: true, name: 'Strumień L', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.035, angle: 228, twist: true, resetH: false, x: -0.5, y: 0, head: -90 } },
     { id: 'e2', type: 'emit', active: true, name: 'Strumień P', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.025, angle: 45, twist: false, resetH: true, x: 0.5, y: 0, head: 90 } },
     { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', parent: 'e1', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173 } },
-    { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', parent: 'e2', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345 } }
+    { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', parent: 'e2', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345 } },
+    { id: 'l1', type: 'limit', active: true, name: 'Blokada Rdzenia', props: { shape: 1, ltype: 1, limitA: 0.2, limitB: 0.8, x: 0, y: 0, excludes: [] } },
+    { id: 'x1', type: 'grav', active: true, name: 'Anomalia Graw', props: { gravStr: 0.4, x: -0.2, y: 0, excludes: [] } }
   ]
 };
 
@@ -209,7 +213,7 @@ function addNode(type) {
       parent = emits.length > 0 ? emits[0].id : null;
       props = { drawMode: 1, colMode: 0, blend: 0, alpha: 0.5, lod: 1, palSeed: Date.now()>>>0 };
   }
-  if(type === 'limit') { name = 'Blokada'; props = { shape: 1, ltype: 1, limitA: 0.5, limitB: 0.5, x: 0, y: 0, excludes: [] }; }
+  if(type === 'limit') { name = 'Granica'; props = { shape: 1, ltype: 1, limitA: 0.5, limitB: 0.5, x: 0, y: 0, excludes: [] }; }
   if(type === 'grav') { name = 'Anomalia'; props = { gravStr: 0.5, x: 0, y: 0, excludes: [] }; }
 
   let newNode = { id, type, active: true, name, parent, props };
@@ -217,14 +221,14 @@ function addNode(type) {
   
   ecs.nodes.push(newNode);
   ecs.nodes.sort((a,b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type]);
-  ecs.treeCursor = ecs.nodes.indexOf(newNode);
+  ecs.listCursor = ecs.nodes.indexOf(newNode);
   syncECS(true); renderUI();
 }
 
 function deleteNode(index) {
   if (index >= 0 && index < ecs.nodes.length) {
       ecs.nodes.splice(index, 1);
-      ecs.treeCursor = Math.max(0, Math.min(index, ecs.nodes.length - 1));
+      ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length - 1));
       syncECS(true); renderUI();
   }
 }
@@ -239,9 +243,9 @@ function syncECS(doCompute = false) {
 
   let emIdx = 0, limIdx = 0, gravIdx = 0;
   let ecsMap = {}; 
-  let hwTracks = []; // Pomocnicze do mapowania wykluczeń
+  let hwTracks = [];
 
-  // 1. Zbieramy aktywną fizykę
+  // 1. Zbieramy aktywną fizykę (Granice i Grawitery)
   ecs.nodes.forEach(n => {
     if (!n.active) return;
     if (n.type === 'limit' && limIdx < 8) {
@@ -269,7 +273,7 @@ function syncECS(doCompute = false) {
     if (emIdx < 8) {
        let e = engine.emitters[emIdx];
        e.active = true;
-       e.emId = em.id; // Zapamiętujemy z której ścieżki to jest, by Limity wiedziały kogo wykluczyć
+       e.emId = em.id; // Podstawa do wykluczeń
        e.x = em.props.x; e.y = em.props.y; e.head = em.props.head;
        e.words = em.props.words; e.steps = em.props.steps; e.stepLen = em.props.stepLen;
        e.angle = em.props.angle; e.twist = em.props.twist; e.resetH = em.props.resetH;
@@ -287,7 +291,7 @@ function syncECS(doCompute = false) {
     }
   });
 
-  // 3. Budujemy maski wykluczeń na podstawie emId przypisanego do sprzętowego tracku
+  // 3. Budujemy maski wykluczeń (Opt-out)
   ecs.nodes.forEach(n => {
       if (!n.active) return;
       if (n.type === 'limit' && n.props.excludes) {
@@ -325,30 +329,33 @@ function renderUI() {
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
-  let treeHtml = `<div class="hud-title">Lista Obiektów</div>`;
+  let listHtml = `<div class="hud-title">Lista Obiektów</div>`;
   ecs.nodes.forEach((n, i) => {
-    let isSel = (i === ecs.treeCursor);
-    let isActive = isSel && ecs.focus === 'tree';
+    let isSel = (i === ecs.listCursor);
+    let isActive = isSel && ecs.focus === 'list';
     
     let icon = TYPE_NAMES[n.type];
-    let cls = 'tree-node' + (isSel ? ' sel' : '') + (isActive ? ' active' : '') + (!n.active ? ' muted' : '');
-    treeHtml += `<div class="${cls}"><span style="color:#666; width:12ch; display:inline-block;">${icon}</span> ${i+1}. ${n.name}</div>`;
+    let cls = 'list-item' + (isSel ? ' sel' : '') + (isActive ? ' active' : '') + (!n.active ? ' muted' : '');
+    // Flat list layout: Icon [12ch] | Number [3ch] | Name
+    listHtml += `<div class="${cls}"><span style="color:#666; width:12ch; display:inline-block;">${icon}</span><span style="color:#888; width:3ch; display:inline-block;">${i+1}.</span> ${n.name}</div>`;
   });
 
   let propsHtml = `<div class="hud-title">Właściwości</div>`;
-  let selNode = ecs.nodes[ecs.treeCursor];
+  let selNode = ecs.nodes[ecs.listCursor];
   
   if (selNode && ecs.nodes.length > 0) {
       NODE_TYPES[selNode.type].forEach((pKey, pIdx) => {
          let pDef = PROP_DEF[pKey];
-         let val = selNode.props[pKey];
+         let actualKey = pDef.dataKey || pKey;
+         
+         let val = (pDef.type === 'parent') ? selNode[actualKey] : selNode.props[actualKey];
          let vStr = pDef.format ? pDef.format(val) : val;
          
          if (pDef.type === 'list') vStr = pDef.opts[val];
          if (pDef.type === 'bool') vStr = val ? 'TAK' : 'nie';
          if (pDef.type === 'action') vStr = '[ENTER]';
          if (pDef.type === 'parent') {
-             let parentNode = ecs.nodes.find(n => n.id === selNode.parent);
+             let parentNode = ecs.nodes.find(n => n.id === val);
              vStr = parentNode ? parentNode.name : '< BRAK >';
          }
          
@@ -359,11 +366,11 @@ function renderUI() {
          propsHtml += `<div class="${rowCls}">${cur}<span class="prop-lbl">${pDef.lbl}</span> <span class="prop-val">${vStr}</span></div>`;
       });
       
-      // Dynamiczny panel wykluczeń (Opt-out)
+      // Lista wykluczeń (Opt-out)
       if (selNode.type === 'limit' || selNode.type === 'grav') {
           let emitters = ecs.nodes.filter(n => n.type === 'emit');
           if (emitters.length > 0) {
-              propsHtml += `<div class="hud-title" style="margin-top:15px;">Wyklucz Ścieżki</div>`;
+              propsHtml += `<div class="hud-title" style="margin-top:15px; border-bottom: 1px solid #333;">Wyklucz Ścieżki</div>`;
               if (!selNode.props.excludes) selNode.props.excludes = [];
               emitters.forEach((em, idx) => {
                   let isExcluded = selNode.props.excludes.includes(em.id);
@@ -378,16 +385,16 @@ function renderUI() {
       }
       
   } else {
-      propsHtml += `<div style="color:#555; margin-top:20px;">Wybierz warstwę.</div>`;
+      propsHtml += `<div style="color:#555; margin-top:20px;">Wybierz obiekt z listy.</div>`;
   }
 
   let slotColor = (state.activeEmits >= 8 || state.activeLimits >= 8 || state.activeGravs >= 8) ? '#ef4444' : '#888';
 
   hud.innerHTML = `
-    <div class="col-tree">
-      ${treeHtml}
+    <div class="col-list">
+      ${listHtml}
       <div class="help-text">
-        <span style="color:${slotColor}">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span><br><br>
+        <span style="color:${slotColor}; width:100%; border-bottom: 1px dashed #333; padding-bottom: 4px; margin-bottom: 6px;">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span><br>
         <span>[1]</span> Źródło   <span>[2]</span> Ścieżka <span>[3]</span> Materiał<br>
         <span>[4]</span> Grawiter <span>[5]</span> Granica <span>[Del]</span> Usuń<br>
         <span>[R]</span> Nazwa    <span>[Shift+▲/▼]</span> Przesuń<br>
@@ -421,42 +428,42 @@ window.addEventListener("keydown", e => {
   if (k === ']') { state.zoom *= 1.1; syncECS(false); renderUI(); return; }
 
   if (e.key === "Escape") {
-      if (ecs.focus === 'props') { ecs.focus = 'tree'; renderUI(); }
+      if (ecs.focus === 'props') { ecs.focus = 'list'; renderUI(); }
       return;
   }
-  if (e.key === "Enter" && ecs.focus === 'tree' && ecs.nodes.length > 0) {
+  if (e.key === "Enter" && ecs.focus === 'list' && ecs.nodes.length > 0) {
       ecs.focus = 'props'; ecs.propCursor = 0; renderUI(); return;
   }
 
-  // Zamiana miejsc odbywa się teraz w obrębie typów (aby nie psuć sortowania)
-  if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && ecs.focus === 'tree') {
+  // Przesuwanie elementów tylko w ramach swojego typu, aby utrzymać stały układ warstw
+  if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && ecs.focus === 'list') {
       let dir = e.key === "ArrowUp" ? -1 : 1;
-      let targetIdx = ecs.treeCursor + dir;
-      if (targetIdx >= 0 && targetIdx < ecs.nodes.length && ecs.nodes[ecs.treeCursor].type === ecs.nodes[targetIdx].type) {
-          let temp = ecs.nodes[ecs.treeCursor];
-          ecs.nodes[ecs.treeCursor] = ecs.nodes[targetIdx];
+      let targetIdx = ecs.listCursor + dir;
+      if (targetIdx >= 0 && targetIdx < ecs.nodes.length && ecs.nodes[ecs.listCursor].type === ecs.nodes[targetIdx].type) {
+          let temp = ecs.nodes[ecs.listCursor];
+          ecs.nodes[ecs.listCursor] = ecs.nodes[targetIdx];
           ecs.nodes[targetIdx] = temp;
-          ecs.treeCursor = targetIdx;
+          ecs.listCursor = targetIdx;
           syncECS(true); renderUI();
       }
       return;
   }
 
-  if (ecs.focus === 'tree') {
+  if (ecs.focus === 'list') {
       const addMap = {'1':'gen', '2':'emit', '3':'mat', '4':'grav', '5':'limit'};
       if (addMap[k]) { addNode(addMap[k]); return; }
-      if (k === 'delete') { deleteNode(ecs.treeCursor); return; }
+      if (k === 'delete') { deleteNode(ecs.listCursor); return; }
       if (k === 'r' && ecs.nodes.length > 0) {
-          let newName = prompt("Nowa nazwa warstwy:", ecs.nodes[ecs.treeCursor].name);
-          if (newName) { ecs.nodes[ecs.treeCursor].name = newName; renderUI(); }
+          let newName = prompt("Nowa nazwa obiektu:", ecs.nodes[ecs.listCursor].name);
+          if (newName) { ecs.nodes[ecs.listCursor].name = newName; renderUI(); }
           return;
       }
       if (k === 'o' && ecs.nodes.length > 0) { 
-          ecs.nodes[ecs.treeCursor].active = !ecs.nodes[ecs.treeCursor].active;
+          ecs.nodes[ecs.listCursor].active = !ecs.nodes[ecs.listCursor].active;
           syncECS(true); renderUI(); return;
       }
       if (k === "'" && ecs.nodes.length > 0) { 
-          let n = ecs.nodes[ecs.treeCursor];
+          let n = ecs.nodes[ecs.listCursor];
           if (n.type === 'gen') { n.props.bits = Math.floor(Math.random() * lists.bits.length); n.props.seed = Date.now() >>> 0; } 
           else if (n.type === 'emit') { n.props.words = Math.floor(10 + Math.random()*500); n.props.steps = Math.floor(100 + Math.random()*1500); n.props.stepLen = 0.005 + Math.random()*0.045; n.props.angle = Math.floor(Math.random()*360); n.props.twist = Math.random() > 0.5; n.props.resetH = Math.random() > 0.5; } 
           else if (n.type === 'mat') { n.props.drawMode = Math.random() > 0.8 ? 1 : 0; n.props.colMode = Math.floor(Math.random() * lists.col.length); n.props.blend = Math.random() > 0.5 ? 1 : 0; n.props.alpha = 0.1 + Math.random() * 0.9; n.props.lod = Math.floor(1 + Math.random()*3); n.props.palSeed = Date.now() >>> 0; n.colors = genPalColors(n.props.palSeed); } 
@@ -467,14 +474,14 @@ window.addEventListener("keydown", e => {
   }
 
   if (e.key === "ArrowUp") {
-     if (ecs.focus === 'tree') ecs.treeCursor = Math.max(0, ecs.treeCursor - 1);
+     if (ecs.focus === 'list') ecs.listCursor = Math.max(0, ecs.listCursor - 1);
      else ecs.propCursor = Math.max(0, ecs.propCursor - 1);
      renderUI(); return;
   }
   if (e.key === "ArrowDown") {
-     if (ecs.focus === 'tree') ecs.treeCursor = Math.min(ecs.nodes.length - 1, ecs.treeCursor + 1);
+     if (ecs.focus === 'list') ecs.listCursor = Math.min(ecs.nodes.length - 1, ecs.listCursor + 1);
      else {
-        let selNode = ecs.nodes[ecs.treeCursor];
+        let selNode = ecs.nodes[ecs.listCursor];
         let pLen = NODE_TYPES[selNode.type].length;
         if (selNode.type === 'limit' || selNode.type === 'grav') pLen += ecs.nodes.filter(n => n.type === 'emit').length;
         ecs.propCursor = Math.min(pLen - 1, ecs.propCursor + 1);
@@ -485,7 +492,7 @@ window.addEventListener("keydown", e => {
   if (ecs.focus !== 'props') return;
 
   let isModKey = (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Enter");
-  let selNode = ecs.nodes[ecs.treeCursor];
+  let selNode = ecs.nodes[ecs.listCursor];
   let pKey = null; let dir = 0; let forceAction = false;
   let baseLen = NODE_TYPES[selNode.type].length;
 
@@ -493,6 +500,7 @@ window.addEventListener("keydown", e => {
       if (ecs.propCursor < baseLen) {
           pKey = NODE_TYPES[selNode.type][ecs.propCursor];
       } else {
+          // Obsługa Omijania/Wykluczania
           if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Enter") {
               let emIdx = ecs.propCursor - baseLen;
               let emNode = ecs.nodes.filter(n => n.type === 'emit')[emIdx];
@@ -511,14 +519,15 @@ window.addEventListener("keydown", e => {
 
   if (pKey) {
       let pDef = PROP_DEF[pKey];
+      let actualKey = pDef.dataKey || pKey;
       
       if (pDef.type === 'parent' && dir !== 0) {
-          let targetType = selNode.type === 'emit' ? 'gen' : 'emit';
+          let targetType = pDef.targetType;
           let candidates = ecs.nodes.filter(n => n.type === targetType);
           if (candidates.length > 0) {
-              let idx = candidates.findIndex(n => n.id === selNode.parent);
+              let idx = candidates.findIndex(n => n.id === selNode[actualKey]);
               idx = (idx + dir + candidates.length) % candidates.length;
-              selNode.parent = candidates[idx].id;
+              selNode[actualKey] = candidates[idx].id;
           }
       }
       else if (pDef.type === 'action' && forceAction) {
@@ -526,14 +535,14 @@ window.addEventListener("keydown", e => {
           if (pKey === 'palSeed') { selNode.props.palSeed = Date.now()>>>0; selNode.colors = genPalColors(selNode.props.palSeed); }
       } 
       else if (pDef.type === 'list' && dir !== 0) {
-          selNode.props[pKey] = (selNode.props[pKey] + dir + pDef.opts.length) % pDef.opts.length;
+          selNode.props[actualKey] = (selNode.props[actualKey] + dir + pDef.opts.length) % pDef.opts.length;
       } 
       else if (pDef.type === 'bool' && (forceAction || dir !== 0)) {
-          selNode.props[pKey] = !selNode.props[pKey];
+          selNode.props[actualKey] = !selNode.props[actualKey];
       } 
       else if (pDef.step && dir !== 0) {
-          selNode.props[pKey] += pDef.step * dir * mul;
-          if (pDef.min !== undefined) selNode.props[pKey] = Math.max(pDef.min, selNode.props[pKey]);
+          selNode.props[actualKey] += pDef.step * dir * mul;
+          if (pDef.min !== undefined) selNode.props[actualKey] = Math.max(pDef.min, selNode.props[actualKey]);
       }
       
       let needsCompute = PHYSICS_PROPS.includes(pKey);
@@ -545,7 +554,7 @@ window.addEventListener("keydown", e => {
 let draggingNode = null; let lastX = 0; let lastY = 0;
 canvas.addEventListener("pointerdown", e => {
   if (e.button === 0 && ecs.nodes.length > 0) {
-    let selNode = ecs.nodes[ecs.treeCursor];
+    let selNode = ecs.nodes[ecs.listCursor];
     if (NODE_TYPES[selNode.type].includes('x')) { draggingNode = selNode; }
     lastX = e.clientX; lastY = e.clientY;
   }
@@ -581,7 +590,7 @@ function drawInspect() {
   function w2sr(r) { return r * state.zoom / (canvas.width / canvas.height) * ov.width / 2; }
 
   ecs.nodes.forEach((n, i) => {
-    let isSel = (i === ecs.treeCursor);
+    let isSel = (i === ecs.listCursor);
     let col = isSel ? '#00f3ff' : (n.active ? '#555' : '#222');
     
     if (n.type === 'limit') {
