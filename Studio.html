@@ -355,7 +355,7 @@ function buildRenderProps() {
   state.renderProps.push({ logic: 'action_random',  lbl: 'wylosuj', valStr: '', keys: ["'"] });
   state.renderProps.push({ logic: 'action_rename',  lbl: 'nazwa',   valStr: n.name, keys: ['r'] });
 
-
+  NODE_PROPS[n.type].forEach(pKey => {
       let pDef = PROP_DEF[pKey];
       let val = n.props[pKey];
       let vStr = pDef.format ? pDef.format(val) : val;
