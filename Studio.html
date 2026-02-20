@@ -5,95 +5,146 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Tempolux Studio</title>
 <style>
-  html, body { margin:0; height:100%; background:#050505; overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace; }
+  html, body { margin:0; height:100%; background:#050505; overflow:hidden; font-family:"Menlo","Consolas","Monaco",monospace; }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
-  
-  /* --- TRACKER UI KIT (RED & DARK THEME) --- */
+
+  /* ─── HUD SHELL ─── */
   .hud {
-    position: fixed; left: 16px; top: 16px; bottom: 16px;
-    color: #888; font-size: 12px; line-height: 1.4;
-    user-select: none; pointer-events: auto; white-space: pre;
-    display: flex; gap: 16px; min-width: 580px;
+    position:fixed; left:0; top:0; bottom:0;
+    color:#888; font-size:12px; line-height:1.4;
+    user-select:none; pointer-events:auto;
+    display:flex; gap:0;
   }
-  .hud.hidden { opacity: 0; pointer-events: none; }
-  
-  .panel {
-    background: transparent;
-    display: flex; flex-direction: column;
+  .hud.hidden { opacity:0; pointer-events:none; }
+
+  /* ─── COLUMNS ─── */
+  .col-list {
+    width:210px; padding:10px 8px 10px 10px;
+    border-right:1px solid #181818;
+    display:flex; flex-direction:column;
+    background:rgba(0,0,0,0.80);
   }
-  .col-list { width: 240px; border-right: 1px solid #333; padding-right: 16px; }
-  .col-props { width: 280px; }
-  
-  .panel-title { color: #fff; margin-bottom: 12px; font-weight: normal; }
-  
-  /* Pasek dodawania warstw */
-  .add-bar { display: flex; gap: 4px; margin-bottom: 16px; }
-  .btn-add { 
-      background: #444; color: #aaa; 
-      padding: 2px 8px; cursor: pointer; text-align: center; flex: 1; 
+  .col-props {
+    width:256px; padding:0 8px 10px 8px;
+    display:flex; flex-direction:column;
+    background:rgba(0,0,0,0.80);
+    overflow-y:auto;
   }
-  .btn-add:hover { background: #666; color: #fff; }
+  .col-props::-webkit-scrollbar { width:3px; }
+  .col-props::-webkit-scrollbar-thumb { background:#1e1e1e; }
 
-  /* Lista warstw */
-  .list-nodes { flex: 1; overflow-y: auto; overflow-x: hidden; }
-  .list-nodes::-webkit-scrollbar { width: 4px; }
-  .list-nodes::-webkit-scrollbar-thumb { background: #333; }
-  
-  .node-item { 
-      display: flex; align-items: center; padding: 2px 4px; cursor: pointer; 
-      margin-bottom: 2px; border: 1px solid transparent; 
+  /* ─── ADD BAR ─── */
+  .panel-title { color:#3a3a3a; font-size:11px; margin-bottom:6px; letter-spacing:.08em; }
+  .add-bar { display:flex; gap:2px; margin-bottom:8px; }
+  .btn-add {
+    flex:1; text-align:center; padding:3px 0;
+    background:#0e0e0e; color:#555; cursor:pointer;
+    border:1px solid #1c1c1c;
   }
-  .node-item.sel { background: #111; color: #ddd; }
-  .node-item.active { background: #ef3333; color: #fff; }
-  .node-item.muted { opacity: 0.4; }
-  
-  .n-id { width: 4ch; color: #666; }
-  .node-item.sel .n-id { color: #999; }
-  .node-item.active .n-id { color: #fff; }
-  .n-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-  .n-vis { color: #555; width: 2ch; text-align: center; }
-  .node-item.active .n-vis { color: #fff; }
+  .btn-add:hover { background:#1a1a1a; color:#ccc; border-color:#333; }
 
-  /* Lista właściwości */
-  .props-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding-top: 4px; }
-  .props-list::-webkit-scrollbar { width: 4px; }
-  .props-list::-webkit-scrollbar-thumb { background: #333; }
-  
-  .prop-header { color: #fff; margin: 12px 0 6px 0; font-weight: bold; }
-  .prop-row { display: flex; align-items: center; padding: 2px 4px; margin-bottom: 1px; }
-  .prop-row.active { background: #ef3333; color: #fff; }
-  
-  .p-keys { width: 7ch; display: flex; gap: 2px; }
-  .k-box { border: 1px solid #444; padding: 0 2px; color: #aaa; font-size: 10px; line-height: 12px; height: 12px; }
-  .prop-row.active .k-box { border-color: #fff; color: #fff; }
-  
-  .p-lbl { width: 10ch; color: #888; }
-  .prop-row.active .p-lbl { color: #fff; }
-  
-  .p-val { flex: 1; text-align: right; color: #777; background: #111; padding: 0 4px; margin-left: 8px;}
-  .prop-row.active .p-val { color: #fff; background: transparent; }
-  .p-val.highlight { color: #aaa; }
+  /* ─── NODE LIST ─── */
+  .list-nodes { flex:1; overflow-y:auto; overflow-x:hidden; }
+  .list-nodes::-webkit-scrollbar { width:2px; }
+  .list-nodes::-webkit-scrollbar-thumb { background:#1e1e1e; }
 
-  /* Top info header w prawym panelu */
-  .target-header { display: flex; align-items: center; background: #222; padding: 4px; margin-bottom: 8px; border: 1px solid #333;}
-  .target-header.active-header { background: #ef3333; border-color: #ef3333; }
-  .target-id { width: 4ch; color: #fff; }
-  .target-name { flex: 1; color: #fff; }
-  .target-vis { width: 2ch; color: #fff; text-align: center; cursor: pointer;}
+  .node-item {
+    display:flex; align-items:center; gap:4px;
+    padding:2px 3px 2px 2px; cursor:pointer;
+    border:1px solid transparent; margin-bottom:1px;
+    min-height:17px;
+  }
+  .node-item.list-sel  { border-color:#ef3333; }
+  .node-item.list-act  { background:#ef3333; border-color:#ef3333; }
+  .node-item.muted     { opacity:0.3; }
+  .n-thumb { width:13px; height:13px; flex-shrink:0; border:1px solid #2a2a2a; display:inline-block; }
+  .n-ltr   { color:#3a3a3a; font-size:11px; flex-shrink:0; }
+  .node-item.list-sel .n-ltr,
+  .node-item.list-act .n-ltr { color:#fff; }
+  .n-name  { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#666; }
+  .node-item.list-sel .n-name,
+  .node-item.list-act .n-name { color:#fff; }
+  .n-vis   { color:#2a2a2a; width:14px; text-align:center; flex-shrink:0; font-size:13px; }
+  .node-item.list-sel .n-vis { color:#666; }
+  .node-item.list-act .n-vis { color:#fff; }
 
-  /* Stopki i utilsy */
-  .footer { margin-top: auto; padding-top: 12px; font-size: 11px; color: #888; display: flex; flex-direction: column; }
-  
-  .missing-action { text-decoration: line-through; opacity: 0.5; cursor: not-allowed !important; }
-  .clickable { cursor: pointer; }
-  .clickable:hover { opacity: 0.8; }
+  /* ─── PROPS PANEL HEADER ─── */
+  .ph {
+    display:flex; align-items:center; gap:5px;
+    padding:5px 6px; border-bottom:1px solid #181818;
+    margin-bottom:1px; flex-shrink:0;
+  }
+  .ph.ph-list  { background:#141414; }
+  .ph.ph-props { background:#ef3333; }
+  .ph-id   { color:#aaa; font-size:11px; flex-shrink:0; }
+  .ph.ph-props .ph-id { color:#fff; }
+  .ph-name { flex:1; color:#aaa; font-weight:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ph.ph-props .ph-name { color:#fff; }
+  .ph-vis  { color:#aaa; cursor:pointer; font-size:13px; flex-shrink:0; }
+  .ph.ph-props .ph-vis { color:#fff; }
 
-  .stats-block { text-align: right; line-height: 1.6; color: #555; border-top: 1px dashed #333; border-bottom: 1px dashed #333; padding: 12px 0; margin: auto 0 16px 0; }
-  .stats-block .hl { color: #00f3ff; font-weight: bold; }
-  
-  .help-text { color: #555; font-size: 11px; line-height: 1.6; text-align: center; margin-bottom: 8px; }
-  .help-text span { color: #888; }
+  /* ─── UNIVERSAL ROW ─── */
+  .row {
+    display:flex; align-items:center;
+    padding:1px 0; min-height:16px; cursor:default;
+  }
+  .row.row-active { background:#ef3333; }
 
+  .row-keys {
+    display:flex; gap:2px; align-items:center;
+    width:36px; flex-shrink:0; padding-left:4px;
+  }
+
+  /* THE box: keyboard key OR type badge — same component */
+  .kb {
+    display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid #2a2a2a; color:#444;
+    font-size:10px; line-height:12px; height:12px;
+    min-width:12px; padding:0 2px; box-sizing:border-box; flex-shrink:0;
+  }
+  .row-active .kb { border-color:rgba(255,255,255,0.6); color:#fff; }
+
+  /* type badge tint */
+  .kb-gen   { border-color:#3a3a3a; color:#666; }
+  .kb-emit  { border-color:#3a3a3a; color:#666; }
+  .kb-mat   { border-color:#3a3a3a; color:#666; }
+  .kb-grav  { border-color:#3a3a3a; color:#666; }
+  .kb-limit { border-color:#3a3a3a; color:#666; }
+  .row-active .kb-gen,
+  .row-active .kb-emit,
+  .row-active .kb-mat,
+  .row-active .kb-grav,
+  .row-active .kb-limit { border-color:#fff; color:#fff; }
+
+  .kb-thumb {
+    width:12px; height:12px; border:1px solid #2a2a2a;
+    flex-shrink:0; display:inline-block; vertical-align:middle;
+  }
+  .row-active .kb-thumb { border-color:#fff; }
+
+  .row-lbl { flex:1; color:#555; padding-left:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row-active .row-lbl { color:#fff; }
+
+  .row-val {
+    min-width:50px; text-align:right; color:#333;
+    padding-right:5px; white-space:nowrap; flex-shrink:0;
+  }
+  .row-active .row-val { color:#fff; }
+  .row-val.hl { color:#666; }
+
+  .row-sep {
+    padding:5px 4px 1px; color:#2e2e2e; font-size:10px; letter-spacing:.1em;
+  }
+
+  /* ─── FOOTER ─── */
+  .footer {
+    margin-top:auto; padding-top:8px;
+    font-size:11px; color:#444; display:flex; flex-direction:column;
+  }
+  .footer-row { display:flex; justify-content:space-between; margin-bottom:4px; }
+  .missing-action { text-decoration:line-through; opacity:0.35; cursor:not-allowed; }
+  .clickable { cursor:pointer; }
+  .clickable:hover { color:#aaa; }
 </style>
 </head>
 <body>
@@ -306,39 +357,50 @@ function buildRenderProps() {
       let vStr = pDef.format ? pDef.format(val) : val;
       if (pDef.type === 'list') vStr = pDef.opts[val];
       if (pDef.type === 'bool') vStr = val ? 'TAK' : 'nie';
-      if (pDef.type === 'action') vStr = '[ENTER]';
-      
-      state.renderProps.push({ logic: 'prop', key: pKey, lbl: pDef.lbl, valStr: vStr, keys: pDef.keys || [], def: pDef });
+      if (pDef.type === 'action') vStr = 'ENTER';
+      state.renderProps.push({ logic: 'prop', key: pKey, lbl: pDef.lbl, valStr: vStr, keys: pDef.keys || [], def: pDef, badge: null });
   });
 
   if (n.type !== 'gen') state.renderProps.push({ logic: 'header', lbl: 'relacje' });
 
   if (n.type === 'emit') {
       let pGen = ecs.nodes.find(g => g.id === n.parent);
-      state.renderProps.push({ logic: 'rel_parent', targetType: 'gen', lbl: getDisplayId(n) + ' Decyzja', valStr: pGen ? pGen.name + ' ↓' : 'brak ----- ↓', hl: true });
+      state.renderProps.push({ logic: 'rel_parent', targetType: 'gen',
+        badge: pGen ? { text: getDisplayId(pGen), type: 'gen' } : null,
+        lbl: 'Decyzja', valStr: pGen ? pGen.name + ' ↓' : 'brak ↓', hl: !!pGen });
       ecs.nodes.filter(m => m.type === 'mat').forEach(m => {
           let targeted = m.props.targets && m.props.targets.includes(n.id);
-          state.renderProps.push({ logic: 'rel_mat', targetId: m.id, lbl: getDisplayId(m) + ' ' + m.name, valStr: targeted ? 'TAK' : 'nie', hl: targeted });
+          state.renderProps.push({ logic: 'rel_mat', targetId: m.id,
+            badge: { text: null, type: 'mat', colors: m.colors },
+            lbl: m.name, valStr: targeted ? 'TAK' : 'nie', hl: targeted });
       });
       ecs.nodes.filter(a => a.type === 'grav').forEach(a => {
           let excluded = a.props.excludes && a.props.excludes.includes(n.id);
-          state.renderProps.push({ logic: 'rel_physics', targetId: a.id, lbl: getDisplayId(a) + ' ' + a.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
+          state.renderProps.push({ logic: 'rel_physics', targetId: a.id,
+            badge: { text: getDisplayId(a), type: 'grav' },
+            lbl: a.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
       });
       ecs.nodes.filter(g => g.type === 'limit').forEach(g => {
           let excluded = g.props.excludes && g.props.excludes.includes(n.id);
-          state.renderProps.push({ logic: 'rel_physics', targetId: g.id, lbl: getDisplayId(g) + ' ' + g.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
+          state.renderProps.push({ logic: 'rel_physics', targetId: g.id,
+            badge: { text: getDisplayId(g), type: 'limit' },
+            lbl: g.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
       });
   }
   else if (n.type === 'mat') {
       ecs.nodes.filter(e => e.type === 'emit').forEach(e => {
           let targeted = n.props.targets && n.props.targets.includes(e.id);
-          state.renderProps.push({ logic: 'rel_self_mat', targetId: e.id, lbl: getDisplayId(e) + ' ' + e.name, valStr: targeted ? 'TAK' : 'nie', hl: targeted });
+          state.renderProps.push({ logic: 'rel_self_mat', targetId: e.id,
+            badge: { text: getDisplayId(e), type: 'emit' },
+            lbl: e.name, valStr: targeted ? 'TAK' : 'nie', hl: targeted });
       });
   }
   else if (n.type === 'grav' || n.type === 'limit') {
       ecs.nodes.filter(e => e.type === 'emit').forEach(e => {
           let excluded = n.props.excludes && n.props.excludes.includes(e.id);
-          state.renderProps.push({ logic: 'rel_self_physics', targetId: e.id, lbl: getDisplayId(e) + ' ' + e.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
+          state.renderProps.push({ logic: 'rel_self_physics', targetId: e.id,
+            badge: { text: getDisplayId(e), type: 'emit' },
+            lbl: e.name, valStr: !excluded ? 'TAK' : 'nie', hl: !excluded });
       });
   }
 
@@ -506,107 +568,116 @@ function renderUI() {
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
+  const TYPE_LTR = {gen:'D', emit:'Ś', mat:'W', grav:'A', limit:'G'};
+
+  // ── helper: one kb box
+  function kb(text, typeClass) {
+    let cls = 'kb' + (typeClass ? ' kb-'+typeClass : '');
+    return `<span class="${cls}">${text}</span>`;
+  }
+  // ── helper: mat color swatch as inline SVG data URI
+  function thumbStyle(colors) {
+    if (!colors || !colors.h0 || !colors.h1 || !colors.h2) return 'background:#222';
+    const c = (rgb) => `rgb(${Math.round(rgb[0]*255)},${Math.round(rgb[1]*255)},${Math.round(rgb[2]*255)})`;
+    return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
+  }
+  // ── helper: build one row
+  function makeRow(keysHtml, lbl, val, isActive, hlVal) {
+    let rowCls = 'row' + (isActive ? ' row-active' : '');
+    let valCls = 'row-val' + (!isActive && hlVal ? ' hl' : '');
+    return `<div class="${rowCls}"><span class="row-keys">${keysHtml}</span><span class="row-lbl">${lbl}</span><span class="${valCls}">${val}</span></div>`;
+  }
+
+  // ── LEFT: layer list ─────────────────────────────
   let listHtml = `<div class="panel-title">warstwy</div>`;
   listHtml += `<div class="add-bar">
-      <div class="btn-add" onclick="addNode('gen')">+D</div>
-      <div class="btn-add" onclick="addNode('emit')">+Ś</div>
-      <div class="btn-add" onclick="addNode('mat')">+W</div>
-      <div class="btn-add" onclick="addNode('grav')">+A</div>
-      <div class="btn-add" onclick="addNode('limit')">+G</div>
+    <div class="btn-add" onclick="addNode('gen')">+D</div>
+    <div class="btn-add" onclick="addNode('emit')">+Ś</div>
+    <div class="btn-add" onclick="addNode('mat')">+W</div>
+    <div class="btn-add" onclick="addNode('grav')">+A</div>
+    <div class="btn-add" onclick="addNode('limit')">+G</div>
   </div>`;
-  
+
   listHtml += `<div class="list-nodes">`;
   ecs.nodes.forEach((n, i) => {
     let isSel = (i === ecs.listCursor);
-    let isActive = isSel && ecs.focus === 'list';
-    
-    let dId = getDisplayId(n);
-    let cls = 'node-item' + (isSel ? ' sel' : '') + (isActive ? ' active' : '') + (!n.active ? ' muted' : '');
-    let visIcon = n.active ? 'o' : '-';
-    
+    let isListFocus = ecs.focus === 'list';
+    let cls = 'node-item'
+      + (isSel && isListFocus  ? ' list-act' : '')
+      + (isSel && !isListFocus ? ' list-sel' : '')
+      + (!n.active ? ' muted' : '');
+    let thumbHtml = '';
+    if (n.type === 'mat' && n.colors) {
+      thumbHtml = `<span class="n-thumb" style="${thumbStyle(n.colors)}"></span>`;
+    }
+    let ltr = TYPE_LTR[n.type];
+    let visIcon = n.active ? '●' : '○';
     listHtml += `<div class="${cls}" data-idx="${i}">
-        <span class="n-id">${dId}</span>
-        <span class="n-name">${n.name}</span>
-        <span class="n-vis">${visIcon}</span>
+      ${thumbHtml}
+      <span class="n-ltr">${ltr}</span>
+      <span class="n-name">${n.name}</span>
+      <span class="n-vis">${visIcon}</span>
     </div>`;
   });
   listHtml += `</div>`;
-  
-  listHtml += `
-    <div class="footer">
-        <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-            <span><span style="color:#fff">png</span> <span class="missing-action">1x</span> <span class="missing-action">2x</span> <span class="missing-action">4x</span></span>
-            <span class="missing-action">16x</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
-            <span class="missing-action clickable" style="color: #ef3333;">>import</span>
-            <span class="missing-action clickable" style="color: #3b82f6;">eksport></span>
-        </div>
-        <div style="color:#777;">Tempolux</div>
-    </div>`;
 
+  listHtml += `<div class="footer">
+    <div class="footer-row">
+      <span><span style="color:#555">png</span> <span class="missing-action">1x</span> <span class="missing-action">2x</span> <span class="missing-action">4x</span></span>
+      <span class="missing-action">16x</span>
+    </div>
+    <div class="footer-row">
+      <span class="missing-action clickable" style="color:#ef3333;">&gt;import</span>
+      <span class="missing-action clickable" style="color:#3b82f6;">eksport&gt;</span>
+    </div>
+    <div style="color:#2a2a2a;">Tempolux</div>
+  </div>`;
+
+  // ── RIGHT: props panel ───────────────────────────
   let selNode = ecs.nodes[ecs.listCursor];
   let propsHtml = '';
-  
-  if (selNode) {
-      let isTargetHeaderActive = ecs.focus === 'list' && ecs.nodes.length > 0;
-      let targetHeaderCls = 'target-header' + (isTargetHeaderActive ? ' active-header' : '');
 
-      propsHtml += `<div class="${targetHeaderCls}">
-          <span class="target-id">${getDisplayId(selNode)}</span>
-          <span class="target-name">${selNode.name}</span>
-          <span class="target-vis">${selNode.active ? 'o' : '-'}</span>
-      </div>`;
-      
-      propsHtml += `<div class="props-list">`;
-      state.renderProps.forEach((p, idx) => {
-          if (p.logic === 'header') {
-              propsHtml += `<div class="prop-header">${p.lbl}</div>`;
-          } else {
-              let isActive = (idx === ecs.propCursor && ecs.focus === 'props');
-              let rowCls = 'prop-row' + (isActive ? ' active' : '');
-              let hlCls = p.hl ? ' highlight' : '';
-              
-              let keysHtml = '';
-              if (p.keys && p.keys.length > 0) {
-                  keysHtml = p.keys.map(k => `<span class="k-box">${k}</span>`).join('');
-              }
-              
-              propsHtml += `<div class="${rowCls}" data-pidx="${idx}">
-                  <span class="p-keys">${keysHtml}</span>
-                  <span class="p-lbl">${p.lbl}</span>
-                  <span class="p-val${hlCls}">${p.valStr}</span>
-              </div>`;
-          }
-      });
-      propsHtml += `</div>`;
+  if (selNode) {
+    let inProps = ecs.focus === 'props';
+    let dId = getDisplayId(selNode);
+    propsHtml += `<div class="ph ${inProps ? 'ph-props' : 'ph-list'}">
+      <span class="ph-id">${dId}</span>
+      <span class="ph-name">${selNode.name}</span>
+      <span class="ph-vis target-vis">${selNode.active ? '●' : '○'}</span>
+    </div>`;
+
+    state.renderProps.forEach((p, idx) => {
+      if (p.logic === 'header') {
+        propsHtml += `<div class="row-sep">${p.lbl}</div>`;
+        return;
+      }
+
+      let isActive = (idx === ecs.propCursor && inProps);
+
+      // ── key area
+      let keysHtml = '';
+      if (p.badge) {
+        // relation badge
+        if (p.badge.text === null && p.badge.type === 'mat') {
+          // mat thumbnail swatch
+          keysHtml = `<span class="kb-thumb" style="${thumbStyle(p.badge.colors)}"></span>`;
+        } else {
+          keysHtml = kb(p.badge.text, p.badge.type);
+        }
+      } else if (p.keys && p.keys.length > 0) {
+        // keyboard keys — first key = decrease, second = increase
+        keysHtml = p.keys.map(k => kb(k)).join('');
+      }
+
+      propsHtml += makeRow(keysHtml, p.lbl, p.valStr, isActive, p.hl);
+    });
   } else {
-      propsHtml += `<div style="color:#555; margin-top:20px;">Brak warstw.</div>`;
+    propsHtml += `<div style="color:#2a2a2a; padding:12px 6px;">Brak warstw.</div>`;
   }
 
-  let slotColor = (state.activeEmits >= 8 || state.activeLimits >= 8 || state.activeGravs >= 8) ? '#ef4444' : '#888';
-
   hud.innerHTML = `
-    <div class="panel col-list">${listHtml}</div>
-    <div class="panel col-props">
-      ${propsHtml}
-      <div class="stats-block">
-        FPS: <span class="hl">${state.stats.fps}</span><br>
-        PTS: <span class="hl">${(state.stats.pts / 1000000).toFixed(2)}M</span> / ${(MAX_PTS*8 / 1000000).toFixed(1)}M<br>
-        RAM: ${(performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : '?')} MB | VRAM: ~${(258 + (canvas.width * canvas.height * 8) / 1048576).toFixed(0)} MB
-      </div>
-      <div class="help-text">
-<span style="color:${slotColor}; display:block; margin-bottom:12px;">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span>
-<span>[1]</span> Źródło   <span>[2]</span> Ścieżka        <span>[3]</span> Materiał
-<span>[4]</span> Grawiter <span>[5]</span> Granica        <span>[Del]</span> Usuń
-<span>[R]</span> Nazwa    <span>[Shift+▲▼]</span> Przesuń
-<span style="display:inline-block; margin-bottom: 12px;"><span>[O]</span> Zmutuj   <span>[']</span> Wylosuj</span>
-
-<span>[ENT]</span> Edytuj   <span>[ESC]</span> Lista
-<span>[U]</span> Akumuluj <span>[;]</span> Czyść
-<span>[L]</span> Tło      <span>[/]</span> Lustro
-      </div>
-    </div>
+    <div class="col-list">${listHtml}</div>
+    <div class="col-props">${propsHtml}</div>
   `;
   drawInspect();
 }
