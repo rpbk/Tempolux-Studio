@@ -663,6 +663,8 @@ function randomizeNode(n) {
   }
   buildRenderProps(); renderUI();
 }
+
+function renderUI() {
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
