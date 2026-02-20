@@ -105,8 +105,8 @@ function drawInspect() {
       if (t.shape === 2) {
         ovCtx.arc(cx, cy, w2sr(t.limitA), 0, Math.PI * 2);
       } else {
-        const rw = w2sr(t.limitA) * (canvas.width / canvas.height);
-        const rh = w2sr(t.limitB) * (canvas.width / canvas.height);
+        const rw = w2sr(t.limitA);
+        const rh = w2sr(t.limitB);
         ovCtx.rect(cx - rw, cy - rh, rw * 2, rh * 2);
       }
       ovCtx.stroke();
@@ -158,7 +158,6 @@ function resize() {
 }
 resize(); window.addEventListener("resize", resize);
 
-// Inicjalizacja WebGPU
 if (!navigator.gpu) {
   showFatalError("Twoja przeglądarka nie obsługuje technologii WebGPU.<br><br>Zalecane kroki:<br>- Upewnij się, że używasz najnowszej wersji przeglądarki Chrome lub Edge.<br>- Wpisz w pasek adresu: <i>chrome://flags/#enable-unsafe-webgpu</i> i ustaw na Enabled.");
 }
@@ -190,7 +189,6 @@ context.configure({ device, format, alphaMode: "premultiplied" });
 
 function mulberry32(a) { return function() { let t = a += 0x6D2B79F5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-// Silnik CPU TPX
 class TPXMachine {
   constructor(seed) {
     let r = mulberry32(seed);
@@ -206,7 +204,6 @@ class TPXMachine {
 
   step() {
     if (this.globalPos >= this.G.length) this.globalPos = this.G.length - 1; 
-
     const lBit = this.L[this.localPos];
     const gBit = this.G[this.globalPos];
     const res = lBit ^ gBit;
@@ -336,7 +333,6 @@ window.importState = function() {
       try {
         const parsed = JSON.parse(readerEvent.target.result);
         if (parsed.tracks) {
-          // Bezpieczny merge z domyślnymi parametrami dla starych zapisów
           state.tracks = parsed.tracks.map((pt, i) => {
              const defaultTrack = createTrack(i);
              return { ...defaultTrack, ...pt };
@@ -364,9 +360,25 @@ window.exportPNG = async function(scale) {
   if (btn) btn.innerText = '[Wait]';
   await new Promise(r => setTimeout(r, 50)); 
 
-  const maxDim = device.limits.maxTextureDimension2D || 8192;
-  const tw = Math.min(maxDim, Math.floor(canvas.width * scale));
-  const th = Math.min(maxDim, Math.floor(canvas.height * scale));
+  // Pancerne limity VRAM zapobiegające wywaleniu GPU w kosmos na starych kartach
+  const scaleMaxDim = device.limits.maxTextureDimension2D || 8192;
+  let tw = Math.floor(canvas.width * scale);
+  let th = Math.floor(canvas.height * scale);
+  
+  if (tw > scaleMaxDim || th > scaleMaxDim) {
+      const ratio = Math.min(scaleMaxDim / tw, scaleMaxDim / th);
+      tw = Math.floor(tw * ratio);
+      th = Math.floor(th * ratio);
+  }
+
+  const maxBufSize = device.limits.maxBufferSize || 268435456;
+  while (true) {
+      const bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
+      if (bytesPerRow * th <= maxBufSize) break;
+      tw = Math.floor(tw * 0.9);
+      th = Math.floor(th * 0.9);
+  }
+
   const enc = device.createCommandEncoder();
   let srcAccTexView;
 
@@ -451,7 +463,6 @@ window.exportPNG = async function(scale) {
   if (btn) btn.innerText = oldText;
 };
 
-// Słowniki list
 const lists = {
   shape: ['Wolna', 'Kwadrat', 'Koło'],
   type: ['Wolny', 'Odbicie', 'Refrakcja'],
@@ -1069,14 +1080,39 @@ fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
 }
 
 @vertex fn vs_ln(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
-  let T = P.tr[i.id]; let sP = max(0u, u32(T.g.z)-1u); let w = (vid/2u) / sP; let s = (vid/2u) % sP;
-  let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + (vid%2u); let p = pos[idx];
-  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
+  let T = P.tr[i.id]; 
+  let lod = u32(T.h1.w);
+  let stride = max(1u, lod);
+  let sP = max(0u, u32(T.g.z)-1u); 
+  let drawnSeg = vid / 2u;
+  let end = vid % 2u;
+  var safeSeg = drawnSeg * stride;
+  if (lod >= 10u) {
+      let w = min(drawnSeg, max(0u, u32(T.g.w) - 1u));
+      safeSeg = w * sP + max(0u, sP - 1u);
+  }
+  let w = safeSeg / max(1u, sP); 
+  let s = safeSeg % max(1u, sP);
+  let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + end; 
+  let p = pos[idx];
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; 
+  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
 @vertex fn vs_pt(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
-  let T = P.tr[i.id]; let idx = i.id * ${MAX_PTS}u + vid; let p = pos[idx];
-  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; let w = vid / u32(T.g.z); return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
+  let T = P.tr[i.id]; 
+  let lod = u32(T.h1.w);
+  let stride = max(1u, lod);
+  var localIdx = vid * stride;
+  if (lod >= 10u) {
+      let w = min(vid, max(0u, u32(T.g.w) - 1u));
+      localIdx = w * u32(T.g.z) + max(0u, u32(T.g.z) - 1u);
+  }
+  let idx = i.id * ${MAX_PTS}u + localIdx; 
+  let p = pos[idx];
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; 
+  let w = localIdx / max(1u, u32(T.g.z)); 
+  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> { return in.c; }
@@ -1117,7 +1153,12 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
   } else if(m==4u){ 
     bg=U.col.xyz; 
   }
-  if(m==2u){ return fg; } return vec4<f32>(mix(bg, fg.rgb, fg.a), 1.0);
+  
+  if(m==2u){ return fg; } 
+  // FIX dla "skaczącej jasności": 
+  // fg.rgb jest już premultiplikowane (blended w akumulacji), więc mix jest błędem.
+  let a = clamp(fg.a, 0.0, 1.0);
+  return vec4<f32>(fg.rgb + bg * (1.0 - a), 1.0);
 }
 `;
 
@@ -1185,7 +1226,7 @@ function updateUniforms(baseWord) {
     uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
     uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
     uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; uArr[o+27]=t.emHead * (Math.PI/180);
-    uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=0;
+    uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=t.lod;
     uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
     
     uArr[o+0] = t.angle*(Math.PI/180); 
