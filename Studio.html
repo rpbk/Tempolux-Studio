@@ -588,12 +588,7 @@ function renderUI() {
     let valBg = active ? 'rgba(0,243,255,0.15)' : 'transparent';
     let valPad = active ? 'padding: 0 4px;' : 'padding: 0;';
 
-    menuHtml += `<div style="display:flex; align-items:center; margin-bottom:2px;">
-      ${cur}
-      <div style="display:flex; width:52px;">${keyHtml}</div>
-      <span style="color:${lblColor}; width:65px; display:inline-block;">${m.lbl}</span>
-      <span style="color:${valColor}; background:${valBg}; border-radius:2px; ${valPad}">${vStr}</span>
-    </div>`;
+    menuHtml += `<div style="display:flex; align-items:center; margin-bottom:2px;">${cur}<div style="display:flex; width:52px;">${keyHtml}</div><span style="color:${lblColor}; width:65px; display:inline-block;">${m.lbl}</span><span style="color:${valColor}; background:${valBg}; border-radius:2px; ${valPad}">${vStr}</span></div>`;
   });
 
   const mul10Active = state.mulMode === 10;
@@ -603,44 +598,14 @@ function renderUI() {
   const col01 = mul01Active ? '#00f3ff' : '#888';
   const brd01 = mul01Active ? '#00f3ff' : '#555';
 
-  const legendHtml = `
-    <div style="color:#555; margin-top:6px; margin-bottom:2px;">ważne</div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${brd10}; color:${col10}; font-size:11px; margin-right:4px;">0</span></div>
-      <span style="color:${col10}; width:90px; display:inline-block;">*10</span>
-    </div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${brd01}; color:${col01}; font-size:11px; margin-right:4px;">9</span></div>
-      <span style="color:${col01}; width:90px; display:inline-block;">*0.1</span>
-    </div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('o')?'#00f3ff':'#555'}; color:${pk.has('o')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">o</span></div>
-      <span style="color:#888; width:120px; display:inline-block;">pokaż/schowaj</span>
-    </div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('p')?'#00f3ff':'#555'}; color:${pk.has('p')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">p</span></div>
-      <span style="color:#888; width:120px; display:inline-block;">przypnij</span>
-    </div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:34px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has(' ')?'#00f3ff':'#555'}; color:${pk.has(' ')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">spa</span></div>
-      <span style="color:#888; width:120px; display:inline-block;">przebituj</span>
-    </div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('\\')?'#00f3ff':'#555'}; color:${pk.has('\\')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">\\</span></div>
-      <span style="color:#888; width:120px; display:inline-block;">przekoloruj</span>
-    </div>
-    <div style="display:flex; align-items:center; margin-bottom:2px;">
-      <span style="width:12px; display:inline-block;"> </span>
-      <div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('i')?'#00f3ff':'#555'}; color:${pk.has('i')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">i</span></div>
-      <span style="color:#888; width:120px; display:inline-block;">interfejs</span>
-    </div>
-  `;
+  const legendHtml = `<div style="color:#555; margin-top:6px; margin-bottom:2px;">ważne</div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${brd10}; color:${col10}; font-size:11px; margin-right:4px;">0</span></div><span style="color:${col10}; width:90px; display:inline-block;">*10</span></div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${brd01}; color:${col01}; font-size:11px; margin-right:4px;">9</span></div><span style="color:${col01}; width:90px; display:inline-block;">*0.1</span></div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('o')?'#00f3ff':'#555'}; color:${pk.has('o')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">o</span></div><span style="color:#888; width:120px; display:inline-block;">pokaż/schowaj</span></div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('p')?'#00f3ff':'#555'}; color:${pk.has('p')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">p</span></div><span style="color:#888; width:120px; display:inline-block;">przypnij</span></div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:34px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has(' ')?'#00f3ff':'#555'}; color:${pk.has(' ')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">spa</span></div><span style="color:#888; width:120px; display:inline-block;">przebituj</span></div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('\\\\')?'#00f3ff':'#555'}; color:${pk.has('\\\\')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">\\\\</span></div><span style="color:#888; width:120px; display:inline-block;">przekoloruj</span></div>` +
+    `<div style="display:flex; align-items:center; margin-bottom:2px;"><span style="width:12px; display:inline-block;"> </span><div style="display:flex; width:52px;"><span style="display:inline-block; width:22px; height:18px; line-height:16px; text-align:center; border:1px solid ${pk.has('i')?'#00f3ff':'#555'}; color:${pk.has('i')?'#00f3ff':'#888'}; font-size:11px; margin-right:4px;">i</span></div><span style="color:#888; width:120px; display:inline-block;">interfejs</span></div>`;
 
   hud.innerHTML =
     `<div style="font-size:14px; font-weight:bold; color:#fff; margin-bottom:4px;">tempolux</div>` +
@@ -955,7 +920,7 @@ ${structsWGSL}
   
   let baseWord = u32(P.g2.w);
   let word = baseWord + localWord;
-  let words_total = max(1.0, P.v0.w);
+  let words_total = max(1.0, T.g.w);
   let steps = u32(T.g.z); let seed = u32(T.s.y);
   
   let start_idx = word * steps;
@@ -1180,7 +1145,7 @@ function updateUniforms(baseWord) {
     uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=0;
     uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
     
-    // Pass words total for proper 360 spread
+    // Użycie T.g.w zamiast P.v0.w
     uArr[o+0] = t.angle*(Math.PI/180); 
     uArr[o+3] = t.words;
   }
