@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux Studio</title>
+<title>Tempolux Studio 1.0</title>
 <style>
   html, body { margin:0; height:100%; background:#000; overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace; }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
@@ -19,12 +19,13 @@
   }
   .hud.hidden { opacity: 0; pointer-events: none; }
   .col-tree { flex: 1.2; border-right: 1px dashed #333; padding-right: 10px; display: flex; flex-direction: column; }
-  .col-props { flex: 1; }
+  .col-props { flex: 1; display: flex; flex-direction: column; }
   .hud-title { font-weight: bold; color: #fff; margin-bottom: 12px; border-bottom: 1px solid #444; padding-bottom: 4px; text-transform: uppercase;}
   
   .tree-node { padding: 2px 4px; margin-bottom: 2px; display: flex; align-items: center;}
   .tree-node.sel { color: #fff; }
   .tree-node.active { background: #222; color: #00f3ff; }
+  .tree-node.muted { opacity: 0.4; text-decoration: line-through; }
   
   .prop-row { display: flex; padding: 2px 0; }
   .prop-row.active { color: #00f3ff; background: #222; }
@@ -34,6 +35,7 @@
 
   .help-text { margin-top: auto; color: #555; font-size: 10px; line-height: 1.3; padding-top: 15px;}
   .help-text span { color: #888; }
+  .stats-panel { margin-top: auto; color: #00f3ff; font-size: 10px; line-height: 1.4; padding-top: 15px; border-top: 1px dashed #333; }
 </style>
 </head>
 <body>
@@ -112,7 +114,7 @@ const lists = {
 };
 
 const PROP_DEF = {
-  parent: { lbl: 'źródło', type: 'parent' }, // Dynamiczne powiązania w drzewie
+  parent: { lbl: 'źródło', type: 'parent' }, 
   bits: { lbl: 'algorytm', type: 'list', opts: lists.bits },
   seed: { lbl: 'ziarno', type: 'action' },
   words: { lbl: 'foton', step: 10, min: 1 },
@@ -127,7 +129,7 @@ const PROP_DEF = {
   drawMode: { lbl: 'rysuj', type: 'list', opts: lists.draw },
   colMode: { lbl: 'kolor', type: 'list', opts: lists.col },
   blend: { lbl: 'blend', type: 'list', opts: ['Alfa', 'Add'] },
-  alpha: { lbl: 'przez', step: 0.05, format: v=>Math.round(v*100)+'%' },
+  alpha: { lbl: 'przez', step: 0.05, min: 0, format: v=>Math.round(v*100)+'%' },
   lod: { lbl: 'detal', step: 1, min: 1 },
   palSeed: { lbl: 'paleta', type: 'action' },
   shape: { lbl: 'forma', type: 'list', opts: lists.shape },
@@ -160,11 +162,11 @@ function genPalColors(seed) {
 const ecs = {
   focus: 'tree', treeCursor: 0, propCursor: 0,
   nodes: [
-    { id: 'g1', type: 'gen', name: 'Zasilacz', props: { bits: 3, seed: 2023631538 } },
-    { id: 'e1', type: 'emit', name: 'Strumień L', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.035, angle: 228, twist: true, resetH: false, x: -0.5, y: 0, head: -90 } },
-    { id: 'm1', type: 'mat', name: 'Kolor Ognia', parent: 'e1', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173 } },
-    { id: 'e2', type: 'emit', name: 'Strumień P', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.025, angle: 45, twist: false, resetH: true, x: 0.5, y: 0, head: 90 } },
-    { id: 'm2', type: 'mat', name: 'Kolor Szumu', parent: 'e2', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345 } }
+    { id: 'g1', type: 'gen', active: true, name: 'Zasilacz', props: { bits: 3, seed: 2023631538 } },
+    { id: 'e1', type: 'emit', active: true, name: 'Strumień L', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.035, angle: 228, twist: true, resetH: false, x: -0.5, y: 0, head: -90 } },
+    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', parent: 'e1', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173 } },
+    { id: 'e2', type: 'emit', active: true, name: 'Strumień P', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.025, angle: 45, twist: false, resetH: true, x: 0.5, y: 0, head: 90 } },
+    { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', parent: 'e2', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345 } }
   ]
 };
 
@@ -173,8 +175,15 @@ ecs.nodes.filter(n=>n.type==='mat').forEach(m => m.colors = genPalColors(m.props
 const state = {
   panX: 0, panY: 0, zoom: 0.8, bgMode: 0, bgCol: [0,0,0], accumulate: false, accClear: true,
   computing: true, computeProgress: 0, redrawAll: false, mulMode: 1, hudMode: 1,
-  tracks: Array.from({length: 8}, () => ({ chanState: 'off', emState: 'off', gravState: 'off' })),
+  activeEmits: 0, activeLimits: 0, activeGravs: 0,
+  stats: { frames: 0, fps: 0, lastTime: Date.now(), pts: 0 },
   tpxMachines: new Array(8).fill(null)
+};
+
+const engine = {
+    emitters: Array.from({length:8}, ()=>({active:false})),
+    limits: Array.from({length:8}, ()=>({active:false})),
+    gravs: Array.from({length:8}, ()=>({active:false}))
 };
 
 function addNode(type) {
@@ -196,13 +205,12 @@ function addNode(type) {
       parent = emits.length > 0 ? emits[0].id : null;
       props = { drawMode: 1, colMode: 0, blend: 0, alpha: 0.5, lod: 1, palSeed: Date.now()>>>0 };
   }
-  if(type === 'limit') { name = 'Blokada'; props = { shape: 1, ltype: 1, limitA: 0.5, limitB: 0.5, x: 0, y: 0 }; }
-  if(type === 'grav') { name = 'Anomalia'; props = { gravStr: 0.5, x: 0, y: 0 }; }
+  if(type === 'limit') { name = 'Blokada'; props = { shape: 1, ltype: 1, limitA: 0.5, limitB: 0.5, x: 0, y: 0, excludes: [] }; }
+  if(type === 'grav') { name = 'Anomalia'; props = { gravStr: 0.5, x: 0, y: 0, excludes: [] }; }
 
-  let newNode = { id, type, name, parent, props };
+  let newNode = { id, type, active: true, name, parent, props };
   if(type === 'mat') newNode.colors = genPalColors(props.palSeed);
   
-  // Wstawiamy pod bieżącym kursorem
   ecs.nodes.splice(ecs.treeCursor + 1, 0, newNode);
   ecs.treeCursor++;
   syncECS(true); renderUI();
@@ -217,62 +225,92 @@ function deleteNode(index) {
 }
 
 // =========================================================
-// SMART ECS COMPILER
+// SMART ECS COMPILER (WITH EXCLUSION MASKS)
 // =========================================================
 function syncECS(doCompute = false) {
-  for(let i=0; i<8; i++) {
-    let t = state.tracks[i];
-    t.chanState = 'off'; t.emState = 'off'; t.gravState = 'off'; t.shape = 0; t.type = 0; t.gravStr = 0;
-  }
-  
-  let trackIdx = 0;
-  
+  engine.emitters.forEach(e => e.active = false);
+  engine.limits.forEach(l => l.active = false);
+  engine.gravs.forEach(g => g.active = false);
+
+  let emIdx = 0, limIdx = 0, gravIdx = 0;
+  let ecsMap = {}; // Id z grafu na Idx na karcie
+
   ecs.nodes.forEach(n => {
-    if (n.type === 'limit' && trackIdx < 8) {
-       let t = state.tracks[trackIdx];
-       t.chanState = 'on'; t.shape = n.props.shape; t.type = n.props.ltype;
-       t.limitA = n.props.limitA; t.limitB = n.props.limitB;
-       t.emX = n.props.x; t.emY = n.props.y; 
-       trackIdx++;
-    } else if (n.type === 'grav' && trackIdx < 8) {
-       let t = state.tracks[trackIdx];
-       t.chanState = 'on'; t.gravState = 'on';
-       t.gravX = n.props.x; t.gravY = n.props.y; t.gravStr = n.props.gravStr;
-       trackIdx++;
+    if (!n.active) return;
+    if (n.type === 'limit' && limIdx < 8) {
+       let l = engine.limits[limIdx];
+       l.active = true; l.shape = n.props.shape; l.type = n.props.ltype;
+       l.limitA = n.props.limitA; l.limitB = n.props.limitB;
+       l.x = n.props.x; l.y = n.props.y; 
+       ecsMap[n.id] = limIdx;
+       limIdx++;
+    } else if (n.type === 'grav' && gravIdx < 8) {
+       let g = engine.gravs[gravIdx];
+       g.active = true; g.x = n.props.x; g.y = n.props.y; g.str = n.props.gravStr;
+       ecsMap[n.id] = gravIdx;
+       gravIdx++;
     }
   });
   
   ecs.nodes.filter(n => n.type === 'emit').forEach(em => {
-    if (trackIdx < 8) {
-       let gen = ecs.nodes.find(n => n.id === em.parent);
-       if (!gen) return; // Jeśli emiter nie ma zasilacza, nie kompiluj go na GPU
+    if (!em.active) return;
+    let gen = ecs.nodes.find(n => n.id === em.parent);
+    if (!gen || !gen.active) return; 
        
-       let t = state.tracks[trackIdx];
-       t.chanState = 'on'; t.emState = 'on';
-       t.emX = em.props.x; t.emY = em.props.y; t.emHead = em.props.head;
-       t.words = em.props.words; t.steps = em.props.steps; t.stepLen = em.props.stepLen;
-       t.angle = em.props.angle; t.twist = em.props.twist; t.resetH = em.props.resetH;
+    if (emIdx < 8) {
+       let e = engine.emitters[emIdx];
+       e.active = true;
+       e.x = em.props.x; e.y = em.props.y; e.head = em.props.head;
+       e.words = em.props.words; e.steps = em.props.steps; e.stepLen = em.props.stepLen;
+       e.angle = em.props.angle; e.twist = em.props.twist; e.resetH = em.props.resetH;
        
-       t.bits = gen.props.bits; t.seed = gen.props.seed;
-       if (doCompute) state.tpxMachines[trackIdx] = new TPXMachine(gen.props.seed);
+       e.bits = gen.props.bits; e.seed = gen.props.seed;
+       if (doCompute) state.tpxMachines[emIdx] = new TPXMachine(gen.props.seed);
        
-       let mat = ecs.nodes.find(n => n.type === 'mat' && n.parent === em.id);
+       let mat = ecs.nodes.find(n => n.type === 'mat' && n.parent === em.id && n.active);
        if (mat) {
-          t.drawMode = mat.props.drawMode; t.colMode = mat.props.colMode;
-          t.blend = mat.props.blend; t.alpha = mat.props.alpha; t.lod = mat.props.lod;
-          if (mat.colors) Object.assign(t, mat.colors);
+          e.drawMode = mat.props.drawMode; e.colMode = mat.props.colMode;
+          e.blend = mat.props.blend; e.alpha = mat.props.alpha; e.lod = mat.props.lod;
+          if (mat.colors) Object.assign(e, mat.colors);
+       } else {
+          e.drawMode = 1; e.colMode = 2; e.blend = 0; e.alpha = 0.5; e.lod = 1;
+          e.palC = [1,1,1]; e.palD = [0,0,0]; e.h0 = [1,1,1]; e.h1 = [1,1,1]; e.h2 = [1,1,1];
        }
-       trackIdx++;
+       e.mask = 0; // Maska wykluczeń
+       ecsMap[em.id] = emIdx;
+       emIdx++;
     }
   });
 
+  // Wypełniamy maski wykluczeń w Emiterach na podst. danych z Limitów/Grawitonów
+  ecs.nodes.forEach(n => {
+      if (!n.active) return;
+      if (n.type === 'limit' && n.props.excludes) {
+          let k = ecsMap[n.id]; // Idx sprzętowy Limitu (0..7)
+          if (k !== undefined) {
+              n.props.excludes.forEach(emId => {
+                  let idx = ecsMap[emId]; // Idx sprzętowy Emitera
+                  if (idx !== undefined) engine.emitters[idx].mask |= (1 << k); // Bity 0..7 dla Limitów
+              });
+          }
+      }
+      if (n.type === 'grav' && n.props.excludes) {
+          let j = ecsMap[n.id]; // Idx sprzętowy Grawitonu
+          if (j !== undefined) {
+              n.props.excludes.forEach(emId => {
+                  let idx = ecsMap[emId];
+                  if (idx !== undefined) engine.emitters[idx].mask |= (1 << (j + 8)); // Bity 8..15 dla Grawitonów
+              });
+          }
+      }
+  });
+
+  state.activeEmits = emIdx; state.activeLimits = limIdx; state.activeGravs = gravIdx;
+
   if (doCompute) {
-      state.computing = true; 
-      state.computeProgress = 0;
-      state.accClear = true;
+      state.computing = true; state.computeProgress = 0; state.accClear = true;
   } else {
-      state.redrawAll = true; 
-      if (!state.accumulate) state.accClear = true;
+      state.redrawAll = true; if (!state.accumulate) state.accClear = true;
   }
 }
 
@@ -285,13 +323,12 @@ function renderUI() {
     let isSel = (i === ecs.treeCursor);
     let isActive = isSel && ecs.focus === 'tree';
     
-    // Wcięcia strukturalne dla zagnieżdżeń, wizualizowane pustymi znakami monospace
     let prefix = '';
     if (n.type === 'emit') prefix = '&nbsp;&nbsp;↳ ';
     if (n.type === 'mat') prefix = '&nbsp;&nbsp;&nbsp;&nbsp;↳ ';
     let icon = {gen:'[G]', emit:'[E]', mat:'[M]', limit:'[L]', grav:'[X]'}[n.type];
     
-    let cls = 'tree-node' + (isSel ? ' sel' : '') + (isActive ? ' active' : '');
+    let cls = 'tree-node' + (isSel ? ' sel' : '') + (isActive ? ' active' : '') + (!n.active ? ' muted' : '');
     treeHtml += `<div class="${cls}">${prefix}<span style="color:#666; width:4ch; display:inline-block;">${icon}</span> ${n.name}</div>`;
   });
 
@@ -307,8 +344,6 @@ function renderUI() {
          if (pDef.type === 'list') vStr = pDef.opts[val];
          if (pDef.type === 'bool') vStr = val ? 'TAK' : 'nie';
          if (pDef.type === 'action') vStr = '[ENTER]';
-         
-         // Wyjątek dla parentów (szukanie nazwy po ID)
          if (pDef.type === 'parent') {
              let parentNode = ecs.nodes.find(n => n.id === selNode.parent);
              vStr = parentNode ? parentNode.name : '< BRAK >';
@@ -320,24 +355,52 @@ function renderUI() {
          let rowCls = 'prop-row' + (isActive ? ' active' : '');
          propsHtml += `<div class="${rowCls}">${cur}<span class="prop-lbl">${pDef.lbl}</span> <span class="prop-val">${vStr}</span></div>`;
       });
+      
+      // Dynamiczny panel wykluczeń (Opt-out)
+      if (selNode.type === 'limit' || selNode.type === 'grav') {
+          let emitters = ecs.nodes.filter(n => n.type === 'emit');
+          if (emitters.length > 0) {
+              propsHtml += `<div class="hud-title" style="margin-top:15px;">Wyklucz Strumienie</div>`;
+              if (!selNode.props.excludes) selNode.props.excludes = [];
+              emitters.forEach((em, idx) => {
+                  let isExcluded = selNode.props.excludes.includes(em.id);
+                  let vStr = isExcluded ? 'TAK' : 'nie';
+                  let globalPropIdx = NODE_TYPES[selNode.type].length + idx;
+                  let isActive = (globalPropIdx === ecs.propCursor && ecs.focus === 'props');
+                  let cur = isActive ? '<span style="color:#ef4444; width:2ch; display:inline-block;">X</span>' : '<span style="width:2ch; display:inline-block;"> </span>';
+                  let rowCls = 'prop-row' + (isActive ? ' active' : '');
+                  propsHtml += `<div class="${rowCls}">${cur}<span class="prop-lbl" style="width:14ch">${em.name}</span> <span class="prop-val">${vStr}</span></div>`;
+              });
+          }
+      }
+      
   } else {
       propsHtml += `<div style="color:#555; margin-top:20px;">Wybierz warstwę.</div>`;
   }
+
+  // Ostrzeżenie jeśli przekraczamy limity GPU
+  let slotColor = (state.activeEmits >= 8 || state.activeLimits >= 8 || state.activeGravs >= 8) ? '#ef4444' : '#888';
 
   hud.innerHTML = `
     <div class="col-tree">
       ${treeHtml}
       <div class="help-text">
-        <span>[1]</span> Zasilacz   <span>[2]</span> Strumień<br>
-        <span>[3]</span> Materiał   <span>[4]</span> Blokada<br>
-        <span>[5]</span> Anomalia   <span>[Del]</span> Usuń<br>
-        <span>[R]</span> Zm. Nazwy  <span>[Shift+▲/▼]</span> Przesuń<br>
+        <span style="color:${slotColor}">[GPU SLOTS: Emity ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span><br><br>
+        <span>[1-5]</span> Dodaj Węzeł <span>[Del]</span> Usuń<br>
+        <span>[R]</span> Zmiana Nazwy <span>[Shift+▲/▼]</span> Przesuń<br>
+        <span>[O]</span> Zmutuj Węzeł <span>[']</span> Wylosuj<br>
         <br>
         <span>[ENTER]</span> Edytuj   <span>[ESC]</span> Drzewo<br>
         <span>[U]</span> Akumulacja <span>[;]</span> Czyść
       </div>
     </div>
-    <div class="col-props">${propsHtml}</div>
+    <div class="col-props">
+      ${propsHtml}
+      <div class="stats-panel">
+        FPS: ${state.stats.fps} | PTS: ${(state.stats.pts / 1000000).toFixed(2)}M / ${(MAX_PTS*8 / 1000000).toFixed(1)}M<br>
+        RAM: ${(performance.memory ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1) : '?')} MB | VRAM: ~${(258 + (canvas.width * canvas.height * 8) / 1048576).toFixed(0)} MB
+      </div>
+    </div>
   `;
   drawInspect();
 }
@@ -354,7 +417,6 @@ window.addEventListener("keydown", e => {
   if (k === '[') { state.zoom *= 0.9; syncECS(false); renderUI(); return; }
   if (k === ']') { state.zoom *= 1.1; syncECS(false); renderUI(); return; }
 
-  // Nawigacja ECS
   if (e.key === "Escape") {
       if (ecs.focus === 'props') { ecs.focus = 'tree'; renderUI(); }
       return;
@@ -363,7 +425,6 @@ window.addEventListener("keydown", e => {
       ecs.focus = 'props'; ecs.propCursor = 0; renderUI(); return;
   }
 
-  // Zamiana miejsc warstw
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && ecs.focus === 'tree') {
       let dir = e.key === "ArrowUp" ? -1 : 1;
       let targetIdx = ecs.treeCursor + dir;
@@ -377,7 +438,7 @@ window.addEventListener("keydown", e => {
       return;
   }
 
-  // Skróty w panelu drzewa (Tworzenie/Usuwanie/Zmiana nazwy)
+  // DRZEWO - AKCJE
   if (ecs.focus === 'tree') {
       const addMap = {'1':'gen', '2':'emit', '3':'mat', '4':'limit', '5':'grav'};
       if (addMap[k]) { addNode(addMap[k]); return; }
@@ -386,6 +447,19 @@ window.addEventListener("keydown", e => {
           let newName = prompt("Nowa nazwa warstwy:", ecs.nodes[ecs.treeCursor].name);
           if (newName) { ecs.nodes[ecs.treeCursor].name = newName; renderUI(); }
           return;
+      }
+      if (k === 'o' && ecs.nodes.length > 0) { // MUTE
+          ecs.nodes[ecs.treeCursor].active = !ecs.nodes[ecs.treeCursor].active;
+          syncECS(true); renderUI(); return;
+      }
+      if (k === "'" && ecs.nodes.length > 0) { // RANDOMIZE
+          let n = ecs.nodes[ecs.treeCursor];
+          if (n.type === 'gen') { n.props.bits = Math.floor(Math.random() * lists.bits.length); n.props.seed = Date.now() >>> 0; } 
+          else if (n.type === 'emit') { n.props.words = Math.floor(10 + Math.random()*500); n.props.steps = Math.floor(100 + Math.random()*1500); n.props.stepLen = 0.005 + Math.random()*0.045; n.props.angle = Math.floor(Math.random()*360); n.props.twist = Math.random() > 0.5; n.props.resetH = Math.random() > 0.5; } 
+          else if (n.type === 'mat') { n.props.drawMode = Math.random() > 0.8 ? 1 : 0; n.props.colMode = Math.floor(Math.random() * lists.col.length); n.props.blend = Math.random() > 0.5 ? 1 : 0; n.props.alpha = 0.1 + Math.random() * 0.9; n.props.lod = Math.floor(1 + Math.random()*3); n.props.palSeed = Date.now() >>> 0; n.colors = genPalColors(n.props.palSeed); } 
+          else if (n.type === 'limit') { n.props.shape = Math.floor(Math.random()*3); n.props.ltype = Math.floor(Math.random()*3); n.props.limitA = 0.2 + Math.random()*1.5; n.props.limitB = 0.2 + Math.random()*1.5; } 
+          else if (n.type === 'grav') { n.props.gravStr = (Math.random()*2 - 1) * 0.8; }
+          syncECS(true); renderUI(); return;
       }
   }
 
@@ -397,7 +471,9 @@ window.addEventListener("keydown", e => {
   if (e.key === "ArrowDown") {
      if (ecs.focus === 'tree') ecs.treeCursor = Math.min(ecs.nodes.length - 1, ecs.treeCursor + 1);
      else {
-        let pLen = NODE_TYPES[ecs.nodes[ecs.treeCursor].type].length;
+        let selNode = ecs.nodes[ecs.treeCursor];
+        let pLen = NODE_TYPES[selNode.type].length;
+        if (selNode.type === 'limit' || selNode.type === 'grav') pLen += ecs.nodes.filter(n => n.type === 'emit').length;
         ecs.propCursor = Math.min(pLen - 1, ecs.propCursor + 1);
      }
      renderUI(); return;
@@ -408,9 +484,24 @@ window.addEventListener("keydown", e => {
   let isModKey = (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Enter");
   let selNode = ecs.nodes[ecs.treeCursor];
   let pKey = null; let dir = 0; let forceAction = false;
+  let baseLen = NODE_TYPES[selNode.type].length;
 
   if (isModKey) {
-      pKey = NODE_TYPES[selNode.type][ecs.propCursor];
+      if (ecs.propCursor < baseLen) {
+          pKey = NODE_TYPES[selNode.type][ecs.propCursor];
+      } else {
+          // EXCLUSIONS TOGGLE
+          if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Enter") {
+              let emIdx = ecs.propCursor - baseLen;
+              let emNode = ecs.nodes.filter(n => n.type === 'emit')[emIdx];
+              if (!selNode.props.excludes) selNode.props.excludes = [];
+              let exIdx = selNode.props.excludes.indexOf(emNode.id);
+              if (exIdx >= 0) selNode.props.excludes.splice(exIdx, 1); else selNode.props.excludes.push(emNode.id);
+              syncECS(true); renderUI();
+          }
+          return;
+      }
+      
       if (e.key === "ArrowRight") dir = 1;
       if (e.key === "ArrowLeft") dir = -1;
       if (e.key === "Enter") forceAction = true;
@@ -419,7 +510,6 @@ window.addEventListener("keydown", e => {
   if (pKey) {
       let pDef = PROP_DEF[pKey];
       
-      // Dynamiczne przypinanie rodzica (Zasilacz / Strumień)
       if (pDef.type === 'parent' && dir !== 0) {
           let targetType = selNode.type === 'emit' ? 'gen' : 'emit';
           let candidates = ecs.nodes.filter(n => n.type === targetType);
@@ -478,7 +568,7 @@ canvas.addEventListener("pointermove", e => {
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
-  if (state.hudMode !== 2 && state.hudMode !== 1) return;
+  if (state.hudMode === 0) return;
 
   function w2s(wx, wy) {
     const asp = canvas.width / canvas.height;
@@ -490,11 +580,11 @@ function drawInspect() {
 
   ecs.nodes.forEach((n, i) => {
     let isSel = (i === ecs.treeCursor);
-    let col = isSel ? '#00f3ff' : '#555';
+    let col = isSel ? '#00f3ff' : (n.active ? '#555' : '#222');
     
     if (n.type === 'limit') {
       const [cx, cy] = w2s(n.props.x, n.props.y);
-      ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 2 : 1; ovCtx.setLineDash([4, 4]);
+      ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 2 : 1; ovCtx.setLineDash(n.active ? [4, 4] : [1, 8]);
       ovCtx.beginPath();
       if (n.props.shape === 2) { ovCtx.arc(cx, cy, w2sr(n.props.limitA), 0, Math.PI * 2); } 
       else { const rw = w2sr(n.props.limitA); const rh = w2sr(n.props.limitB); ovCtx.rect(cx - rw, cy - rh, rw * 2, rh * 2); }
@@ -514,7 +604,7 @@ function drawInspect() {
 }
 
 // =========================================================
-// WEBGPU CORE 
+// WEBGPU CORE (New Independent Slot Architecture)
 // =========================================================
 const MAX_PTS = 2097152; 
 let accTex, accView, accSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
@@ -526,13 +616,15 @@ function recreateAcc() {
 recreateAcc();
 
 const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE});
+// Zmiana: 512 floatów (2048 bajtów) spokojnie pomieści 8 emiterów (Trk), 8 Limitów i 8 Grawitonów niezależnie.
 const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 const cpuBitsBuf = device.createBuffer({size: 8 * Math.ceil(MAX_PTS / 32) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
 const cpuBitsArray = new Uint32Array(8 * Math.ceil(MAX_PTS / 32));
 
 const structsWGSL = `
 struct Trk { g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32>, h0: vec4<f32>, h1: vec4<f32>, h2: vec4<f32> };
-struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
+struct Limit { d0: vec4<f32>, d1: vec4<f32> };
+struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gr: array<vec4<f32>,8>, lm: array<Limit,8>, tr: array<Trk,8> };
 fn uhash(x:u32)->u32 { var y=x; y^=y>>16u; y*=0x7feb352du; y^=y>>15u; y*=0x846ca68bu; y^=y>>16u; return y; }
 fn rnd(w:u32,i:u32,s:u32)->f32 { return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u); }
 `;
@@ -540,9 +632,11 @@ const compShader = structsWGSL + `
 @group(0) @binding(0) var<uniform> P: Glob; @group(0) @binding(1) var<storage,read_write> pos: array<vec4<f32>>; @group(0) @binding(2) var<storage,read> cpuBits: array<u32>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let tIdx = id.y; let localWord = id.x; if(tIdx >= 8u) { return; }
-  let T = P.tr[tIdx]; if(T.pc.w < 0.5) { return; }
+  let T = P.tr[tIdx]; if(T.g.w < 0.5) { return; } // T.g.w = words (0 = inactive)
+  let mask = u32(T.h2.w); // Maska wykluczeń!
+
   let baseWord = u32(P.g2.w); let word = baseWord + localWord;
-  let words_total = max(1.0, T.g.w); let steps = u32(T.g.z); let seed = u32(T.s.y);
+  let words_total = T.g.w; let steps = u32(T.g.z); let seed = u32(T.s.y);
   let start_idx = word * steps; if(start_idx + steps > ${MAX_PTS}u) { return; }
   var p = T.b.zw; var head = T.h0.w; 
   if (u32(T.f.y) == 0u) { head += (f32(word) / words_total) * 6.2831853; }
@@ -558,21 +652,27 @@ const compShader = structsWGSL + `
     else if(u32(T.s.x)==4u) { bit = 0.0; } else if(u32(T.s.x)==5u) { bit = 1.0; } else if(u32(T.s.x)==6u) { bit = select(0.0, 1.0, (i % 2u) == 0u); }
     volt += select(-1.0, 1.0, bit>0.5); let turn = select(-T.g.x, T.g.x, bit>0.5);
     if(u32(T.f.x)!=0u) { spin+=turn; head+=spin; } else { head+=turn; }
-    for(var j=0u; j<8u; j++) {
-      if(P.gr[j].z < 0.5) { continue; } let gStr = P.tr[j].pd.w; let d = P.gr[j].xy - p;
+    
+    for(var j=0u; j<8u; j++) { // GRAWITONY
+      if((mask & (1u << (j + 8u))) != 0u) { continue; } // Excluded!
+      if(P.gr[j].z < 0.5) { continue; } let gStr = P.gr[j].w; let d = P.gr[j].xy - p;
       if(dot(d,d)>0.0001) { var dif = atan2(d.y,d.x)-head; dif -= 6.283*floor(dif/6.283+0.5); head += dif*gStr; }
     }
+    
     let old_p = p; p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
-    for(var k=0u; k<8u; k++) {
-      let OT = P.tr[k]; if(OT.pc.w < 0.5) { continue; } let shp = u32(OT.f.z); let typ = u32(OT.f.w); if(shp == 0u || typ == 0u) { continue; }
-      let rel_old = old_p - OT.b.zw; var new_rel = p - OT.b.zw; var hit = false;
-      if(shp == 2u) { let d_old = length(rel_old); let d_new = length(new_rel); let R = OT.b.x; if ( (d_old - R) * (d_new - R) < 0.0 ) { hit = true; if(typ == 1u) { new_rel = (new_rel / max(0.0001, d_new)) * (2.0 * R - d_new); } }
+    
+    for(var k=0u; k<8u; k++) { // LIMITY
+      if((mask & (1u << k)) != 0u) { continue; } // Excluded!
+      let L0 = P.lm[k].d0; let L1 = P.lm[k].d1;
+      let shp = u32(L0.x); let typ = u32(L0.y); if(shp == 0u || typ == 0u) { continue; }
+      let center = L1.xy; let rel_old = old_p - center; var new_rel = p - center; var hit = false;
+      if(shp == 2u) { let d_old = length(rel_old); let d_new = length(new_rel); let R = L0.z; if ( (d_old - R) * (d_new - R) < 0.0 ) { hit = true; if(typ == 1u) { new_rel = (new_rel / max(0.0001, d_new)) * (2.0 * R - d_new); } }
       } else {
-        let W = OT.b.x; let H = OT.b.y; var dx = new_rel.x - rel_old.x; if (abs(dx) < 0.000001) { dx = select(-0.000001, 0.000001, dx >= 0.0); } var dy = new_rel.y - rel_old.y; if (abs(dy) < 0.000001) { dy = select(-0.000001, 0.000001, dy >= 0.0); }
+        let W = L0.z; let H = L0.w; var dx = new_rel.x - rel_old.x; if (abs(dx) < 0.000001) { dx = select(-0.000001, 0.000001, dx >= 0.0); } var dy = new_rel.y - rel_old.y; if (abs(dy) < 0.000001) { dy = select(-0.000001, 0.000001, dy >= 0.0); }
         if((rel_old.x - W)*(new_rel.x - W)<0.0){let t=(W - rel_old.x)/dx; let y_int=rel_old.y+t*dy; if(abs(y_int)<=H){new_rel.x=2.0*W - new_rel.x; hit=true;}} else if((rel_old.x + W)*(new_rel.x + W)<0.0){let t=(-W - rel_old.x)/dx; let y_int=rel_old.y+t*dy; if(abs(y_int)<=H){new_rel.x=-2.0*W - new_rel.x; hit=true;}}
         if((rel_old.y - H)*(new_rel.y - H)<0.0){let t=(H - rel_old.y)/dy; let x_int=rel_old.x+t*dx; if(abs(x_int)<=W){new_rel.y=2.0*H - new_rel.y; hit=true;}} else if((rel_old.y + H)*(new_rel.y + H)<0.0){let t=(-H - rel_old.y)/dy; let x_int=rel_old.x+t*dx; if(abs(x_int)<=W){new_rel.y=-2.0*H - new_rel.y; hit=true;}}
       }
-      if(hit) { if(typ == 2u) { p = OT.b.zw; } else { p = OT.b.zw + new_rel; } }
+      if(hit) { if(typ == 2u) { p = center; } else { p = center + new_rel; } }
     }
     pos[base+i] = vec4<f32>(p, bit, volt);
   }
@@ -591,38 +691,22 @@ fn opmap_color(T: Trk, colMode: u32, bit: f32, volt: f32, steps_f: f32, word: u3
   let u = tW; let mid = smoothstep(0.0, 1.0, u); let a0 = smoothstep(0.0, 0.5, mid); let a1 = smoothstep(0.5, 1.0, mid); let c01 = mix(T.h0.xyz, T.h1.xyz, a0); return mix(c01, T.h2.xyz, a1) * (0.85 + 0.25 * bit);
 }
 fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> { return vec4<f32>(opmap_color(T, u32(T.s.z), p.z, p.w, T.g.z, word), T.s.w); }
-@vertex fn vs_ln(@builtin(vertex_index) vid: u32, i: Inst) -> VOut { let T = P.tr[i.id]; let lod = u32(T.h1.w); let stride = max(1u, lod); let sP = max(0u, u32(T.g.z)-1u); let drawnSeg = vid / 2u; let end = vid % 2u; var safeSeg = drawnSeg * stride; if (lod >= 10u) { let w = min(drawnSeg, max(0u, u32(T.g.w) - 1u)); safeSeg = w * sP + max(0u, sP - 1u); } let w = safeSeg / max(1u, sP); let s = safeSeg % max(1u, sP); let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + end; let p = pos[idx]; var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p)); }
-@vertex fn vs_pt(@builtin(vertex_index) vid: u32, i: Inst) -> VOut { let T = P.tr[i.id]; let lod = u32(T.h1.w); let stride = max(1u, lod); var localIdx = vid * stride; if (lod >= 10u) { let w = min(vid, max(0u, u32(T.g.w) - 1u)); localIdx = w * u32(T.g.z) + max(0u, u32(T.g.z) - 1u); } let idx = i.id * ${MAX_PTS}u + localIdx; let p = pos[idx]; var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; let w = localIdx / max(1u, u32(T.g.z)); return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p)); }
+@vertex fn vs_ln(@builtin(vertex_index) vid: u32, i: Inst) -> VOut { let T = P.tr[i.id]; if(T.g.w < 0.5) { return VOut(vec4(0.0),vec4(0.0)); } let lod = u32(T.h1.w); let stride = max(1u, lod); let sP = max(0u, u32(T.g.z)-1u); let drawnSeg = vid / 2u; let end = vid % 2u; var safeSeg = drawnSeg * stride; if (lod >= 10u) { let w = min(drawnSeg, max(0u, u32(T.g.w) - 1u)); safeSeg = w * sP + max(0u, sP - 1u); } let w = safeSeg / max(1u, sP); let s = safeSeg % max(1u, sP); let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + end; let p = pos[idx]; var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p)); }
+@vertex fn vs_pt(@builtin(vertex_index) vid: u32, i: Inst) -> VOut { let T = P.tr[i.id]; if(T.g.w < 0.5) { return VOut(vec4(0.0),vec4(0.0)); } let lod = u32(T.h1.w); let stride = max(1u, lod); var localIdx = vid * stride; if (lod >= 10u) { let w = min(vid, max(0u, u32(T.g.w) - 1u)); localIdx = w * u32(T.g.z) + max(0u, u32(T.g.z) - 1u); } let idx = i.id * ${MAX_PTS}u + localIdx; let p = pos[idx]; var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; let w = localIdx / max(1u, u32(T.g.z)); return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> { return in.c; }
 `;
 const presShader = `
 @group(0) @binding(0) var s: sampler; @group(0) @binding(1) var t: texture_2d<f32>;
 struct Uni { mode: vec4<f32>, col: vec4<f32>, asp: vec4<f32> }; 
 @group(0) @binding(2) var<uniform> U: Uni;
-
 struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
-@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
-  var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
-  return VOut(vec4<f32>(p[i],0.0,1.0), vec4<f32>(p[i]*0.5+0.5,0.0,0.0));
-}
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut { var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0)); return VOut(vec4<f32>(p[i],0.0,1.0), vec4<f32>(p[i]*0.5+0.5,0.0,0.0)); }
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
   var uv = in.uv.xy; let mirr = u32(U.asp.y); 
   if(mirr==1u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);} else if(mirr==2u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);} else if(mirr==3u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);if(uv.x>uv.y){let tmp=uv.x;uv.x=uv.y;uv.y=tmp;}}
-  
   let fg = textureSample(t,s,uv); var bg = vec3<f32>(0.0); let m = u32(U.mode.x);
-  if(m==1u){ 
-    bg=vec3<f32>(1.0); 
-  } else if(m==3u){ 
-    let wp = vec2<f32>((uv.x*2.0-1.0) * U.asp.x / U.mode.w - U.mode.y, -(uv.y*2.0-1.0) / U.mode.w - U.mode.z);
-    let fw = fwidth(wp); let grid1 = abs(fract(wp - 0.5) - 0.5) / fw; let line1 = clamp(1.0 - min(grid1.x, grid1.y), 0.0, 1.0);
-    let fw10 = fwidth(wp*10.0); let grid10 = abs(fract(wp*10.0 - 0.5) - 0.5) / fw10; let line10 = clamp(1.0 - min(grid10.x, grid10.y), 0.0, 1.0);
-    bg = vec3<f32>(max(line1 * 0.35, line10 * 0.15));
-  } else if(m==4u){ 
-    bg=U.col.xyz; 
-  }
-  
-  if(m==2u){ return fg; } 
-  return vec4<f32>(fg.rgb + bg * (1.0 - clamp(fg.a, 0.0, 1.0)), 1.0);
+  if(m==1u){ bg=vec3<f32>(1.0); } else if(m==3u){ let wp = vec2<f32>((uv.x*2.0-1.0) * U.asp.x / U.mode.w - U.mode.y, -(uv.y*2.0-1.0) / U.mode.w - U.mode.z); let fw = fwidth(wp); let grid1 = abs(fract(wp - 0.5) - 0.5) / fw; let line1 = clamp(1.0 - min(grid1.x, grid1.y), 0.0, 1.0); let fw10 = fwidth(wp*10.0); let grid10 = abs(fract(wp*10.0 - 0.5) - 0.5) / fw10; let line10 = clamp(1.0 - min(grid10.x, grid10.y), 0.0, 1.0); bg = vec3<f32>(max(line1 * 0.35, line10 * 0.15)); } else if(m==4u){ bg=U.col.xyz; }
+  if(m==2u){ return fg; } return vec4<f32>(fg.rgb + bg * (1.0 - clamp(fg.a, 0.0, 1.0)), 1.0);
 }
 `;
 
@@ -643,21 +727,27 @@ const uArr = new Float32Array(2048/4); const pArr = new Float32Array(12);
 function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord; uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
+  
   for (let i = 0; i < 8; i++) {
-    const t = state.tracks[i];
-    uArr[16+i*4] = t.gravX; uArr[17+i*4] = t.gravY; uArr[18+i*4] = t.gravState === 'on' ? 1.0 : 0.0; uArr[19+i*4] = 0;
-    const o = 48 + i*36;
-    const pcw = (t.chanState !== 'off' && t.emState !== 'off') ? 2 : 0;
-    uArr[o+0]=t.angle*(Math.PI/180); uArr[o+1]=t.stepLen; uArr[o+2]=t.steps; uArr[o+3]=t.words;
-    uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
-    uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha;
-    uArr[o+12]=t.limitA; uArr[o+13]=t.limitB; uArr[o+14]=t.emX; uArr[o+15]=t.emY;
-    if(t.palC) { uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; } uArr[o+19]=pcw;
-    if(t.palD) { uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; } uArr[o+23]=t.gravStr;
-    if(t.h0) { uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; } uArr[o+27]=t.emHead * (Math.PI/180);
-    if(t.h1) { uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; } uArr[o+31]=t.lod || 1;
-    if(t.h2) { uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; } uArr[o+35]=0;
+    const g = engine.gravs[i];
+    uArr[16+i*4] = g.x; uArr[17+i*4] = g.y; uArr[18+i*4] = g.active ? 1.0 : 0.0; uArr[19+i*4] = g.str;
   }
+  for (let i = 0; i < 8; i++) {
+    const l = engine.limits[i]; const o = 48 + i*8;
+    uArr[o+0] = l.active ? l.shape : 0; uArr[o+1] = l.type; uArr[o+2] = l.limitA; uArr[o+3] = l.limitB; uArr[o+4] = l.x; uArr[o+5] = l.y;
+  }
+  for (let i = 0; i < 8; i++) {
+    const e = engine.emitters[i]; const o = 112 + i*36;
+    uArr[o+0]=e.angle*(Math.PI/180); uArr[o+1]=e.stepLen; uArr[o+2]=e.steps; uArr[o+3]=e.active ? e.words : 0;
+    uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0; uArr[o+8]=e.bits; uArr[o+9]=e.seed; uArr[o+10]=e.colMode; uArr[o+11]=e.alpha;
+    uArr[o+14]=e.x; uArr[o+15]=e.y; uArr[o+35]=e.mask;
+    if(e.palC) { uArr[o+16]=e.palC[0]; uArr[o+17]=e.palC[1]; uArr[o+18]=e.palC[2]; } 
+    if(e.palD) { uArr[o+20]=e.palD[0]; uArr[o+21]=e.palD[1]; uArr[o+22]=e.palD[2]; } 
+    if(e.h0) { uArr[o+24]=e.h0[0]; uArr[o+25]=e.h0[1]; uArr[o+26]=e.h0[2]; } uArr[o+27]=e.head * (Math.PI/180);
+    if(e.h1) { uArr[o+28]=e.h1[0]; uArr[o+29]=e.h1[1]; uArr[o+30]=e.h1[2]; } uArr[o+31]=e.lod || 1;
+    if(e.h2) { uArr[o+32]=e.h2[0]; uArr[o+33]=e.h2[1]; uArr[o+34]=e.h2[2]; } 
+  }
+  
   pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2]; pArr[8]=canvas.width/canvas.height; pArr[9]=0; 
   device.queue.writeBuffer(uniBuf, 0, uArr); device.queue.writeBuffer(presUniBuf, 0, pArr);
 }
@@ -665,14 +755,20 @@ function updateUniforms(baseWord) {
 syncECS(true); renderUI();
 
 function loop() {
+  state.stats.frames++;
+  const now = Date.now();
+  if (now - state.stats.lastTime >= 1000) {
+      state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = now;
+      let pts = 0;
+      for (let i = 0; i < 8; i++) { if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps; }
+      state.stats.pts = pts;
+      if (state.hudMode !== 0) renderUI(); // Odśwież staty w UI
+  }
+
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll = true; } else if (!pBG) updatePres();
   
   let maxW = 0; let anyAttached = !!draggingNode;
-  for (let i = 0; i < 8; i++) { 
-      if (state.tracks[i].chanState !== 'off' && state.tracks[i].emState !== 'off') {
-          maxW = Math.max(maxW, state.tracks[i].words || 0); 
-      }
-  }
+  for (let i = 0; i < 8; i++) { if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words || 0); }
   
   if (anyAttached && !state.computing) syncECS(true); 
 
@@ -680,35 +776,34 @@ function loop() {
   
   if (state.computing) {
     let wordsToCompute = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress));
-    
     if (wordsToCompute > 0) {
         doCompute = true; 
         cpuBitsArray.fill(0);
         for (let i = 0; i < 8; i++) {
-          const t = state.tracks[i]; if (t.chanState === 'off' || t.bits !== 3 || !state.tpxMachines[i]) continue;
-          let tpx = state.tpxMachines[i]; let wCount = Math.min(wordsToCompute, Math.max(0, t.words - state.computeProgress));
+          const e = engine.emitters[i]; if (!e.active || e.bits !== 3 || !state.tpxMachines[i]) continue;
+          let tpx = state.tpxMachines[i]; let wCount = Math.min(wordsToCompute, Math.max(0, e.words - state.computeProgress));
           let offset = i * Math.ceil(MAX_PTS / 32);
-          for (let w = 0; w < wCount; w++) { for (let s = 0; s < t.steps; s++) { let b = tpx.step(); let bitIndex = w * t.steps + s; let wordIdx = offset + Math.floor(bitIndex / 32); let bitOff = bitIndex % 32; if (b) cpuBitsArray[wordIdx] |= (1 << bitOff); } }
+          for (let w = 0; w < wCount; w++) { for (let s = 0; s < e.steps; s++) { let b = tpx.step(); let bitIndex = w * e.steps + s; let wordIdx = offset + Math.floor(bitIndex / 32); let bitOff = bitIndex % 32; if (b) cpuBitsArray[wordIdx] |= (1 << bitOff); } }
         }
         device.queue.writeBuffer(cpuBitsBuf, 0, cpuBitsArray);
         for (let i=0; i<8; i++) {
-          const t = state.tracks[i]; if (t.chanState === 'off' || t.emState === 'off') continue;
-          let wCount = Math.min(wordsToCompute, Math.max(0, t.words - state.computeProgress)); if (wCount <= 0) continue;
-          const stride = Math.max(1, t.lod || 1); const isLines = (t.drawMode === 0); let firstV = 0, countV = 0;
-          if (isLines) { if (t.lod >= 10) { firstV = state.computeProgress * 2; countV = wCount * 2; } else { let segsBefore = Math.floor((state.computeProgress * Math.max(0, t.steps-1)) / stride); let segsAfter = Math.floor(((state.computeProgress + wCount) * Math.max(0, t.steps-1)) / stride); firstV = segsBefore * 2; countV = (segsAfter - segsBefore) * 2; } } 
-          else { if (t.lod >= 10) { firstV = state.computeProgress; countV = wCount; } else { let ptsBefore = Math.floor((state.computeProgress * t.steps) / stride); let ptsAfter = Math.floor(((state.computeProgress + wCount) * t.steps) / stride); firstV = ptsBefore; countV = ptsAfter - ptsBefore; } }
-          if (countV > 0) drawCommands.push({ i, isLines, firstV, countV });
+          const e = engine.emitters[i]; if (!e.active) continue;
+          let wCount = Math.min(wordsToCompute, Math.max(0, e.words - state.computeProgress)); if (wCount <= 0) continue;
+          const stride = Math.max(1, e.lod || 1); const isLines = (e.drawMode === 0); let firstV = 0, countV = 0;
+          if (isLines) { if (e.lod >= 10) { firstV = state.computeProgress * 2; countV = wCount * 2; } else { let segsBefore = Math.floor((state.computeProgress * Math.max(0, e.steps-1)) / stride); let segsAfter = Math.floor(((state.computeProgress + wCount) * Math.max(0, e.steps-1)) / stride); firstV = segsBefore * 2; countV = (segsAfter - segsBefore) * 2; } } 
+          else { if (e.lod >= 10) { firstV = state.computeProgress; countV = wCount; } else { let ptsBefore = Math.floor((state.computeProgress * e.steps) / stride); let ptsAfter = Math.floor(((state.computeProgress + wCount) * e.steps) / stride); firstV = ptsBefore; countV = ptsAfter - ptsBefore; } }
+          if (countV > 0) drawCommands.push({ i, isLines, firstV, countV, blend: e.blend });
         }
     } else {
         state.computing = false;
     }
   } else if (state.redrawAll) {
     for (let i=0; i<8; i++) {
-      const t = state.tracks[i]; if (t.chanState === 'off' || t.emState === 'off') continue;
-      let wCount = Math.min(state.computeProgress, t.words); if (wCount <= 0) continue;
-      const stride = Math.max(1, t.lod || 1); const isLines = (t.drawMode === 0); let countV = 0;
-      if (isLines) { if (t.lod >= 10) countV = wCount * 2; else countV = Math.floor((wCount * Math.max(0, t.steps-1)) / stride) * 2; } else { if (t.lod >= 10) countV = wCount; else countV = Math.floor((wCount * t.steps) / stride); }
-      if (countV > 0) drawCommands.push({ i, isLines, firstV: 0, countV });
+      const e = engine.emitters[i]; if (!e.active) continue;
+      let wCount = Math.min(state.computeProgress, e.words); if (wCount <= 0) continue;
+      const stride = Math.max(1, e.lod || 1); const isLines = (e.drawMode === 0); let countV = 0;
+      if (isLines) { if (e.lod >= 10) countV = wCount * 2; else countV = Math.floor((wCount * Math.max(0, e.steps-1)) / stride) * 2; } else { if (e.lod >= 10) countV = wCount; else countV = Math.floor((wCount * e.steps) / stride); }
+      if (countV > 0) drawCommands.push({ i, isLines, firstV: 0, countV, blend: e.blend });
     }
     state.redrawAll = false;
   }
@@ -718,7 +813,7 @@ function loop() {
     if (doCompute) { updateUniforms(state.computeProgress); const cpass = enc.beginComputePass(); cpass.setPipeline(cPipe); cpass.setBindGroup(0, cBG); let wordsToCompute = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress)); if (wordsToCompute > 0) { cpass.dispatchWorkgroups(Math.ceil(wordsToCompute / 64), 8); } cpass.end(); } else if (drawCommands.length > 0 || state.accClear) { updateUniforms(0); }
     if (drawCommands.length > 0 || state.accClear) {
       const pass = enc.beginRenderPass({ colorAttachments:[{view:accView, loadOp:(state.accClear)?'clear':'load', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}] });
-      for (let cmd of drawCommands) { const t = state.tracks[cmd.i]; const isAdd = (t.blend === 1); pass.setPipeline(cmd.isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha)); pass.setBindGroup(0, cmd.isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha)); pass.draw(cmd.countV, 1, cmd.firstV, cmd.i); }
+      for (let cmd of drawCommands) { const isAdd = (cmd.blend === 1); pass.setPipeline(cmd.isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha)); pass.setBindGroup(0, cmd.isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha)); pass.draw(cmd.countV, 1, cmd.firstV, cmd.i); }
       pass.end(); state.accClear = false;
     }
     const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]}); pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end(); device.queue.submit([enc.finish()]);
