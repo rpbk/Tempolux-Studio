@@ -523,12 +523,10 @@ const MENU = [
   { id: 'drawMode', keys: ['r', ''],  lbl: 'rysuj',   format: v => lists.draw[v], type: 'list', opts: lists.draw },
   { id: 'colMode',  keys: ['k', ''],  lbl: 'kolor',   format: v => lists.col[v], type: 'list', opts: lists.col },
   { id: 'bgMode',   keys: ['l', ''],  lbl: 'tło',     format: v => lists.bg[v], type: 'list', opts: lists.bg, trk: false },
-  { type: 'header', lbl: 'limit' },
   { id: 'shape',    keys: ['f', ''],  lbl: 'forma',   format: v => lists.shape[v], type: 'list', opts: lists.shape },
   { id: 'type',     keys: ['j', ''],  lbl: 'skraj',   format: v => lists.type[v], type: 'list', opts: lists.type },
   { id: 'limitA',   keys: ['g', 'h'], lbl: 'f sze',   format: v => v.toFixed(2), step: 0.05 },
   { id: 'limitB',   keys: ['y', 'b'], lbl: 'f wys',   format: v => v.toFixed(2), step: 0.05 },
-  { type: 'header', lbl: 'mniej ważne' },
   { id: 'emX',      keys: ['', ''],   lbl: '#T x',    format: v => v.toFixed(3), step: 0.05 },
   { id: 'emY',      keys: ['', ''],   lbl: '#T y',    format: v => v.toFixed(3), step: 0.05 },
   { id: 'emHead',   keys: ['', ''],   lbl: '#T ob',   format: v => v.toFixed(3), step: 1 },
@@ -539,7 +537,6 @@ const MENU = [
   { id: 'mirror',   keys: ['/', ''],  lbl: 'lustro',  format: v => lists.mirror[v], type: 'list', opts: lists.mirror, trk: false },
   { id: 'lod',      keys: ['.', ''],  lbl: 'detal',   format: v => v, step: 1 },
   { id: 'accumulate',keys: ['u', ''], lbl: 'akumu',   format: v => v ? 'TAK' : 'nie', type: 'bool', trk: false },
-  { type: 'header', lbl: 'ważne (enter działa)' },
   { id: 'mul10',    keys: ['0', ''],  lbl: '*10',     format: () => state.mulMode === 10 ? 'ON' : '', type: 'action', trk: false },
   { id: 'mul01',    keys: ['9', ''],  lbl: '*0.1',    format: () => state.mulMode === 0.1 ? 'ON' : '', type: 'action', trk: false },
   { id: 'mute',     keys: ['o', ''],  lbl: 'widok',   format: () => 'ACT', type: 'action', trk: false },
@@ -625,10 +622,6 @@ function renderUI() {
 
   let menuHtml = '';
   MENU.forEach((m, i) => {
-    if (m.type === 'header') {
-      menuHtml += `<div style="color:#555; margin-top:6px; margin-bottom:2px;">${m.lbl}</div>`;
-      return;
-    }
     let val = m.trk !== false ? t[m.id] : state[m.id];
     let vStr = m.format ? m.format(val) : val;
 
@@ -677,7 +670,7 @@ function renderUI() {
   drawInspect();
   
   const hudElement = document.querySelector('.hud');
-  const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 5]; 
+  const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 6]; 
   if (cursorElement) {
       const topPos = cursorElement.offsetTop;
       if (topPos < hudElement.scrollTop || topPos > hudElement.scrollTop + hudElement.clientHeight - 30) {
@@ -910,11 +903,11 @@ window.addEventListener("keydown", e => {
   if (k === 'i') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); return; }
 
   if (e.key === "ArrowUp") { 
-    do { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; } while(MENU[state.cursor].type === 'header'); 
+    state.cursor = (state.cursor - 1 + MENU.length) % MENU.length;
     renderUI(); return; 
   }
   if (e.key === "ArrowDown") { 
-    do { state.cursor = (state.cursor + 1) % MENU.length; } while(MENU[state.cursor].type === 'header'); 
+    state.cursor = (state.cursor + 1) % MENU.length;
     renderUI(); return; 
   }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
