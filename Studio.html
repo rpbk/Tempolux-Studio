@@ -5,146 +5,480 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Tempolux Studio</title>
 <style>
-  html, body { margin:0; height:100%; background:#050505; overflow:hidden; font-family:"Menlo","Consolas","Monaco",monospace; }
+  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
 
   /* ─── HUD SHELL ─── */
   .hud {
     position:fixed; left:0; top:0; bottom:0;
-    color:#888; font-size:12px; line-height:1.4;
+    font-size:var(--font-size); line-height:1.4;
     user-select:none; pointer-events:auto;
-    display:flex; gap:0;
+    display:flex;
   }
   .hud.hidden { opacity:0; pointer-events:none; }
 
-  /* ─── COLUMNS ─── */
-  .col-list {
-    width:210px; padding:10px 8px 10px 10px;
-    border-right:1px solid #181818;
-    display:flex; flex-direction:column;
-    background:rgba(0,0,0,0.80);
-  }
-  .col-props {
-    width:256px; padding:0 8px 10px 8px;
-    display:flex; flex-direction:column;
-    background:rgba(0,0,0,0.80);
-    overflow-y:auto;
-  }
-  .col-props::-webkit-scrollbar { width:3px; }
-  .col-props::-webkit-scrollbar-thumb { background:#1e1e1e; }
+/*
+ * tpx-ui.css
+ * Tempolux UI Kit — monospace dark tracker interface
+ *
+ * Grid: 4px base unit (--u)
+ * All padding, margin, sizing on multiples of 4px
+ * Font: monospace (Menlo / Consolas / Monaco)
+ *
+ * Components:
+ *   Column         .col, .col--list, .col--props
+ *   PanelHeader    .ph, .ph--active
+ *   AddBar         .add-bar, .add-bar__btn
+ *   NodeList       .node-list
+ *   NodeItem       .node-item, --sel, --act, --muted
+ *   NodeBadge      .nb (type letter or thumbnail in list)
+ *   Row            .row, .row--active
+ *   KeyZone        .row-keys
+ *   Badge / Key    .kb, .kb--[type], .kb--thumb
+ *   Label          .row-lbl
+ *   Value          .row-val, .row-val--hl
+ *   Separator      .row-sep
+ *   Footer         .col-footer, .col-footer__row
+ */
 
-  /* ─── ADD BAR ─── */
-  .panel-title { color:#3a3a3a; font-size:11px; margin-bottom:6px; letter-spacing:.08em; }
-  .add-bar { display:flex; gap:2px; margin-bottom:8px; }
-  .btn-add {
-    flex:1; text-align:center; padding:3px 0;
-    background:#0e0e0e; color:#555; cursor:pointer;
-    border:1px solid #1c1c1c;
-  }
-  .btn-add:hover { background:#1a1a1a; color:#ccc; border-color:#333; }
+/* ─── TOKENS ──────────────────────────────────────────────── */
+:root {
+  --u:          4px;    /* base grid unit */
+  --font:       "Menlo","Consolas","Monaco",monospace;
+  --font-size:  12px;
+  --font-xs:    10px;
+  --font-sm:    11px;
 
-  /* ─── NODE LIST ─── */
-  .list-nodes { flex:1; overflow-y:auto; overflow-x:hidden; }
-  .list-nodes::-webkit-scrollbar { width:2px; }
-  .list-nodes::-webkit-scrollbar-thumb { background:#1e1e1e; }
+  /* palette */
+  --bg:         #050505;
+  --bg-panel:   rgba(0,0,0,0.82);
+  --bg-item:    transparent;
+  --bg-item-sel:#0a0a0a;
+  --bg-add:     #0e0e0e;
+  --bg-ph:      #141414;
+  --bg-active:  #ef3333;
+  --border:     #181818;
+  --border-dim: #222;
+  --border-kb:  #2a2a2a;
 
-  .node-item {
-    display:flex; align-items:center; gap:4px;
-    padding:2px 3px 2px 2px; cursor:pointer;
-    border:1px solid transparent; margin-bottom:1px;
-    min-height:17px;
-  }
-  .node-item.list-sel  { border-color:#ef3333; }
-  .node-item.list-act  { background:#ef3333; border-color:#ef3333; }
-  .node-item.muted     { opacity:0.3; }
-  .n-thumb { width:13px; height:13px; flex-shrink:0; border:1px solid #2a2a2a; display:inline-block; }
-  .n-ltr   { color:#3a3a3a; font-size:11px; flex-shrink:0; }
-  .node-item.list-sel .n-ltr,
-  .node-item.list-act .n-ltr { color:#fff; }
-  .n-name  { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#666; }
-  .node-item.list-sel .n-name,
-  .node-item.list-act .n-name { color:#fff; }
-  .n-vis   { color:#2a2a2a; width:14px; text-align:center; flex-shrink:0; font-size:13px; }
-  .node-item.list-sel .n-vis { color:#666; }
-  .node-item.list-act .n-vis { color:#fff; }
+  /* text */
+  --txt-ghost:  #1e1e1e;
+  --txt-dim:    #2e2e2e;
+  --txt-mute:   #3a3a3a;
+  --txt-low:    #444;
+  --txt-mid:    #555;
+  --txt-base:   #666;
+  --txt-med:    #888;
+  --txt-high:   #aaa;
+  --txt-on:     #fff;
+  --txt-val:    #333;
+  --txt-val-hl: #666;
 
-  /* ─── PROPS PANEL HEADER ─── */
-  .ph {
-    display:flex; align-items:center; gap:5px;
-    padding:5px 6px; border-bottom:1px solid #181818;
-    margin-bottom:1px; flex-shrink:0;
-  }
-  .ph.ph-list  { background:#141414; }
-  .ph.ph-props { background:#ef3333; }
-  .ph-id   { color:#aaa; font-size:11px; flex-shrink:0; }
-  .ph.ph-props .ph-id { color:#fff; }
-  .ph-name { flex:1; color:#aaa; font-weight:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .ph.ph-props .ph-name { color:#fff; }
-  .ph-vis  { color:#aaa; cursor:pointer; font-size:13px; flex-shrink:0; }
-  .ph.ph-props .ph-vis { color:#fff; }
+  /* layout */
+  --col-list-w:   200px;
+  --col-props-w:  252px;
+  --key-zone-w:   36px;   /* 9u */
+  --val-zone-w:   56px;   /* 14u */
+  --kb-size:      12px;   /* 3u */
+  --row-h:        16px;   /* 4u */
+  --ph-h:         24px;   /* 6u */
+  --gap:          calc(var(--u) * 1);   /* 4px */
+  --pad:          calc(var(--u) * 2);   /* 8px */
+  --pad-lg:       calc(var(--u) * 3);   /* 12px */
+}
 
-  /* ─── UNIVERSAL ROW ─── */
-  .row {
-    display:flex; align-items:center;
-    padding:1px 0; min-height:16px; cursor:default;
-  }
-  .row.row-active { background:#ef3333; }
+/* ─── COLUMN ──────────────────────────────────────────────── */
+/*
+ * Container pane. Two variants: list (left) and props (right).
+ * Both share background and border. Use flex-column inside.
+ *
+ * HTML:
+ *   <div class="col col--list"> ... </div>
+ *   <div class="col col--props"> ... </div>
+ */
+.col {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  padding: var(--pad);
+  gap: 0;
+}
+.col--list {
+  width: var(--col-list-w);
+  border-right: 1px solid var(--border);
+  padding-bottom: var(--pad);
+  overflow: hidden;
+}
+.col--props {
+  width: var(--col-props-w);
+  padding: 0;                   /* ph is full-bleed top */
+  padding-bottom: var(--pad);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.col--props::-webkit-scrollbar { width: 2px; }
+.col--props::-webkit-scrollbar-thumb { background: var(--border-dim); }
 
-  .row-keys {
-    display:flex; gap:2px; align-items:center;
-    width:36px; flex-shrink:0; padding-left:4px;
-  }
+/* ─── PANEL HEADER (ph) ───────────────────────────────────── */
+/*
+ * Full-bleed header bar at top of props column.
+ * Contains a type badge (.ph-id), name (.ph-name), vis toggle (.ph-vis).
+ * The key zone width (--key-zone-w) is used for ph-id so it aligns
+ * with .row-keys below it.
+ *
+ * States: default (inactive/list), --active (props focus = red)
+ *
+ * HTML:
+ *   <div class="ph ph--active">
+ *     <span class="ph-id">W2</span>
+ *     <span class="ph-name">Kolor Szumu</span>
+ *     <span class="ph-vis">●</span>
+ *   </div>
+ */
+.ph {
+  display: flex;
+  align-items: center;
+  height: var(--ph-h);
+  padding: 0 var(--pad) 0 var(--pad);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: var(--bg-ph);
+  gap: var(--gap);
+  margin-bottom: 1px;
+}
+.ph--active { background: var(--bg-active); }
 
-  /* THE box: keyboard key OR type badge — same component */
-  .kb {
-    display:inline-flex; align-items:center; justify-content:center;
-    border:1px solid #2a2a2a; color:#444;
-    font-size:10px; line-height:12px; height:12px;
-    min-width:12px; padding:0 2px; box-sizing:border-box; flex-shrink:0;
-  }
-  .row-active .kb { border-color:rgba(255,255,255,0.6); color:#fff; }
+.ph-id {
+  width: calc(var(--key-zone-w) - var(--pad)); /* aligns with row-keys content */
+  flex-shrink: 0;
+  color: var(--txt-high);
+  font-size: var(--font-sm);
+}
+.ph--active .ph-id { color: var(--txt-on); }
 
-  /* type badge tint */
-  .kb-gen   { border-color:#3a3a3a; color:#666; }
-  .kb-emit  { border-color:#3a3a3a; color:#666; }
-  .kb-mat   { border-color:#3a3a3a; color:#666; }
-  .kb-grav  { border-color:#3a3a3a; color:#666; }
-  .kb-limit { border-color:#3a3a3a; color:#666; }
-  .row-active .kb-gen,
-  .row-active .kb-emit,
-  .row-active .kb-mat,
-  .row-active .kb-grav,
-  .row-active .kb-limit { border-color:#fff; color:#fff; }
+.ph-name {
+  flex: 1;
+  color: var(--txt-high);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ph--active .ph-name { color: var(--txt-on); }
 
-  .kb-thumb {
-    width:12px; height:12px; border:1px solid #2a2a2a;
-    flex-shrink:0; display:inline-block; vertical-align:middle;
-  }
-  .row-active .kb-thumb { border-color:#fff; }
+.ph-vis {
+  color: var(--txt-high);
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 13px;
+  width: 16px;
+  text-align: center;
+}
+.ph--active .ph-vis { color: var(--txt-on); }
 
-  .row-lbl { flex:1; color:#555; padding-left:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .row-active .row-lbl { color:#fff; }
+/* ─── ADD BAR ─────────────────────────────────────────────── */
+/*
+ * Row of type-add buttons. Each .add-bar__btn is equal width.
+ *
+ * HTML:
+ *   <div class="add-bar">
+ *     <div class="add-bar__btn" data-addtype="gen">+D</div>
+ *     <div class="add-bar__btn" data-addtype="emit">+Ś</div>
+ *     ...
+ *   </div>
+ */
+.add-bar {
+  display: flex;
+  gap: 2px;
+  margin-bottom: var(--pad);
+}
+.add-bar__btn {
+  flex: 1;
+  text-align: center;
+  height: var(--row-h);
+  line-height: var(--row-h);
+  background: var(--bg-add);
+  color: var(--txt-mid);
+  cursor: pointer;
+  border: 1px solid var(--border-dim);
+  font-size: var(--font-sm);
+}
+.add-bar__btn:hover {
+  background: #1a1a1a;
+  color: var(--txt-on);
+  border-color: #333;
+}
 
-  .row-val {
-    min-width:50px; text-align:right; color:#333;
-    padding-right:5px; white-space:nowrap; flex-shrink:0;
-  }
-  .row-active .row-val { color:#fff; }
-  .row-val.hl { color:#666; }
+/* ─── NODE LIST ───────────────────────────────────────────── */
+/*
+ * Scrollable list of layer nodes inside .col--list.
+ * Contains .node-item children.
+ */
+.node-list {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.node-list::-webkit-scrollbar { width: 2px; }
+.node-list::-webkit-scrollbar-thumb { background: var(--border-dim); }
 
-  .row-sep {
-    padding:5px 4px 1px; color:#2e2e2e; font-size:10px; letter-spacing:.1em;
-  }
+/* ─── NODE ITEM ───────────────────────────────────────────── */
+/*
+ * Single layer entry. Contains:
+ *   .nb          — type badge (letter or thumbnail)
+ *   .node-name   — layer name
+ *   .node-vis    — visibility toggle (●/○)
+ *
+ * States:
+ *   --sel   cursor here, focus on list panel (red border)
+ *   --act   cursor here, focus on props panel (red bg)
+ *   --muted layer disabled (dim)
+ *
+ * HTML:
+ *   <div class="node-item node-item--act" data-idx="2">
+ *     <span class="nb nb--thumb" style="background:linear-gradient(...)"></span>
+ *     <span class="node-name">Kolor Szumu</span>
+ *     <span class="node-vis">●</span>
+ *   </div>
+ */
+.node-item {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: 2px var(--pad) 2px var(--gap);
+  height: var(--row-h);
+  cursor: pointer;
+  border: 1px solid transparent;
+  margin-bottom: 1px;
+}
+.node-item--sel  { border-color: var(--bg-active); }
+.node-item--act  { background: var(--bg-active); border-color: var(--bg-active); }
+.node-item--muted { opacity: 0.3; }
 
-  /* ─── FOOTER ─── */
-  .footer {
-    margin-top:auto; padding-top:8px;
-    font-size:11px; color:#444; display:flex; flex-direction:column;
-  }
-  .footer-row { display:flex; justify-content:space-between; margin-bottom:4px; }
-  .missing-action { text-decoration:line-through; opacity:0.35; cursor:not-allowed; }
-  .clickable { cursor:pointer; }
-  .clickable:hover { color:#aaa; }
+/* ─── NODE BADGE (nb) ─────────────────────────────────────── */
+/*
+ * The type indicator inside a NodeItem.
+ * Either a single-letter (.nb--ltr) or a color swatch (.nb--thumb).
+ * Both are square, same size as .kb.
+ */
+.nb {
+  flex-shrink: 0;
+  font-size: var(--font-sm);
+  color: var(--txt-mute);
+}
+.node-item--sel .nb,
+.node-item--act .nb { color: var(--txt-on); }
+
+.nb--thumb {
+  width: var(--kb-size);
+  height: var(--kb-size);
+  border: 1px solid var(--border-kb);
+  display: inline-block;
+}
+.node-item--act .nb--thumb { border-color: var(--txt-on); }
+
+.node-name {
+  flex: 1;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--txt-base);
+}
+.node-item--sel .node-name,
+.node-item--act .node-name { color: var(--txt-on); }
+
+.node-vis {
+  color: var(--txt-ghost);
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.node-item--sel .node-vis { color: var(--txt-mid); }
+.node-item--act .node-vis { color: var(--txt-on); }
+
+/* ─── ROW ─────────────────────────────────────────────────── */
+/*
+ * Universal property/action/relation row.
+ * The core layout primitive. Three zones:
+ *
+ *   [row-keys][  row-lbl flex:1  ][row-val]
+ *    36px                          56px
+ *
+ * State: .row--active = red background, all children invert.
+ *
+ * HTML:
+ *   <div class="row row--active" data-pidx="3">
+ *     <span class="row-keys">
+ *       <span class="kb">z</span>
+ *       <span class="kb">x</span>
+ *     </span>
+ *     <span class="row-lbl">foton</span>
+ *     <span class="row-val">240</span>
+ *   </div>
+ */
+.row {
+  display: flex;
+  align-items: center;
+  height: var(--row-h);
+  cursor: default;
+}
+.row--active { background: var(--bg-active); }
+
+/* ─── KEY ZONE ────────────────────────────────────────────── */
+/*
+ * Fixed-width left zone housing 1–2 .kb elements.
+ * Width matches --key-zone-w so it always aligns with .ph-id above.
+ */
+.row-keys {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  width: var(--key-zone-w);
+  flex-shrink: 0;
+  padding-left: var(--pad);
+}
+
+/* ─── BADGE / KEY (.kb) ───────────────────────────────────── */
+/*
+ * THE box. Used for:
+ *   1. Keyboard shortcuts: <span class="kb">z</span>
+ *   2. Type badges:        <span class="kb kb--emit">Ś1</span>
+ *   3. Color swatches:     <span class="kb kb--thumb" style="..."></span>
+ *
+ * All three variants are the same 12×12 box. Differentiated by:
+ *   - Default .kb: dim border, keyboard shortcut color
+ *   - .kb--[type]: slightly brighter border, type-colored text
+ *   - .kb--thumb: no text, filled background (gradient or solid)
+ *
+ * In .row--active context: all borders/text invert to white.
+ *
+ * Type modifiers: kb--gen, kb--emit, kb--mat, kb--grav, kb--limit
+ */
+.kb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-kb);
+  color: var(--txt-low);
+  font-size: var(--font-xs);
+  height: var(--kb-size);
+  min-width: var(--kb-size);
+  padding: 0 2px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.row--active .kb {
+  border-color: rgba(255,255,255,0.55);
+  color: var(--txt-on);
+}
+
+/* Type tints — all same intensity for now, room to differentiate later */
+.kb--gen, .kb--emit, .kb--mat, .kb--grav, .kb--limit {
+  border-color: var(--border-dim);
+  color: var(--txt-base);
+}
+.row--active .kb--gen,
+.row--active .kb--emit,
+.row--active .kb--mat,
+.row--active .kb--grav,
+.row--active .kb--limit {
+  border-color: var(--txt-on);
+  color: var(--txt-on);
+}
+
+/* Color swatch variant */
+.kb--thumb {
+  width: var(--kb-size);
+  height: var(--kb-size);
+  border-color: var(--border-kb);
+  padding: 0;
+}
+.row--active .kb--thumb { border-color: var(--txt-on); }
+
+/* ─── ROW LABEL & VALUE ───────────────────────────────────── */
+.row-lbl {
+  flex: 1;
+  color: var(--txt-mid);
+  padding-left: var(--gap);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.row--active .row-lbl { color: var(--txt-on); }
+
+.row-val {
+  min-width: var(--val-zone-w);
+  text-align: right;
+  color: var(--txt-val);
+  padding-right: var(--pad);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.row--active .row-val { color: var(--txt-on); }
+.row-val--hl { color: var(--txt-val-hl); }
+
+/* ─── SEPARATOR ───────────────────────────────────────────── */
+/*
+ * Section label / divider between prop groups and relacje.
+ *
+ * HTML:
+ *   <div class="row-sep">relacje</div>
+ */
+.row-sep {
+  padding: var(--pad) var(--pad) var(--gap) calc(var(--key-zone-w) + var(--gap));
+  color: var(--txt-dim);
+  font-size: var(--font-xs);
+  letter-spacing: .1em;
+}
+
+/* ─── FOOTER ──────────────────────────────────────────────── */
+/*
+ * Sticks to bottom of .col--list via margin-top:auto.
+ * Contains .col-footer__row children (flex row, space-between).
+ *
+ * HTML:
+ *   <div class="col-footer">
+ *     <div class="col-footer__row">
+ *       <span>png</span>
+ *       <span class="col-footer__action" data-png="1">1x</span>
+ *     </div>
+ *   </div>
+ */
+.col-footer {
+  margin-top: auto;
+  padding-top: var(--pad);
+  font-size: var(--font-sm);
+  color: var(--txt-low);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.col-footer__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.col-footer__action {
+  cursor: pointer;
+  color: var(--txt-med);
+}
+.col-footer__action:hover { color: var(--txt-on); }
+.col-footer__action--strike {
+  text-decoration: line-through;
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.col-footer__action--red   { color: #ef3333; }
+.col-footer__action--red:hover { color: #ff6666; }
+.col-footer__action--blue  { color: #3b82f6; }
+.col-footer__action--blue:hover { color: #60a5fa; }
+
+/* ─── PANEL TITLE ─────────────────────────────────────────── */
+/*
+ * Small eyebrow label above the list. "warstwy" etc.
+ */
+.panel-title {
+  color: var(--txt-mute);
+  font-size: var(--font-sm);
+  margin-bottom: var(--gap);
+  letter-spacing: .08em;
+}
+
 </style>
 </head>
 <body>
@@ -683,22 +1017,22 @@ function renderUI() {
   }
   // ── helper: build one row
   function makeRow(keysHtml, lbl, val, isActive, hlVal, pidx) {
-    let rowCls = 'row' + (isActive ? ' row-active' : '');
-    let valCls = 'row-val' + (!isActive && hlVal ? ' hl' : '');
+    let rowCls = 'row' + (isActive ? ' row--active' : '');
+    let valCls = 'row-val' + (!isActive && hlVal ? ' row-val--hl' : '');
     return `<div class="${rowCls}" data-pidx="${pidx}" style="cursor:pointer"><span class="row-keys">${keysHtml}</span><span class="row-lbl">${lbl}</span><span class="${valCls}">${val}</span></div>`;
   }
 
   // ── LEFT: layer list ─────────────────────────────
   let listHtml = `<div class="panel-title">warstwy</div>`;
   listHtml += `<div class="add-bar">
-    <div class="btn-add" data-addtype="gen">+D</div>
-    <div class="btn-add" data-addtype="emit">+Ś</div>
-    <div class="btn-add" data-addtype="mat">+W</div>
-    <div class="btn-add" data-addtype="grav">+A</div>
-    <div class="btn-add" data-addtype="limit">+G</div>
+    <div class="add-bar__btn" data-addtype="gen">+D</div>
+    <div class="add-bar__btn" data-addtype="emit">+Ś</div>
+    <div class="add-bar__btn" data-addtype="mat">+W</div>
+    <div class="add-bar__btn" data-addtype="grav">+A</div>
+    <div class="add-bar__btn" data-addtype="limit">+G</div>
   </div>`;
 
-  listHtml += `<div class="list-nodes">`;
+  listHtml += `<div class="node-list">`;
   ecs.nodes.forEach((n, i) => {
     let isSel = (i === ecs.listCursor);
     let isListFocus = ecs.focus === 'list';
@@ -708,15 +1042,15 @@ function renderUI() {
       + (!n.active ? ' muted' : '');
     let thumbHtml = '';
     if (n.type === 'mat' && n.colors) {
-      thumbHtml = `<span class="n-thumb" style="${thumbStyle(n.colors)}"></span>`;
+      thumbHtml = `<span class="nb nb--thumb" style="${thumbStyle(n.colors)}"></span>`;
     }
     let ltr = TYPE_LTR[n.type];
     let visIcon = n.active ? '●' : '○';
     listHtml += `<div class="${cls}" data-idx="${i}">
       ${thumbHtml}
-      <span class="n-ltr">${ltr}</span>
-      <span class="n-name">${n.name}</span>
-      <span class="n-vis">${visIcon}</span>
+      <span class="nb">${ltr}</span>
+      <span class="node-name">${n.name}</span>
+      <span class="node-vis">${visIcon}</span>
     </div>`;
   });
   listHtml += `</div>`;
@@ -724,14 +1058,14 @@ function renderUI() {
   let mulLabel = state.mulMode !== 1 ? `<span style="color:#ef3333">×${state.mulMode}</span>` : '';
   let hudLabel = ['○○','●○','●●'][state.hudMode] || '';
 
-  listHtml += `<div class="footer">
-    <div class="footer-row">
+  listHtml += `<div class="col-footer">
+    <div class="col-footer__row">
       <span style="color:#555">png</span>
       <span class="clickable" style="color:#888" data-png="1">1x</span>
       <span class="clickable" style="color:#888" data-png="2">2x</span>
       <span class="clickable" style="color:#888" data-png="4">4x</span>
     </div>
-    <div class="footer-row">
+    <div class="col-footer__row">
       <span class="missing-action clickable" style="color:#ef3333;">&gt;import</span>
       <span class="missing-action clickable" style="color:#3b82f6;">eksport&gt;</span>
     </div>
@@ -748,7 +1082,7 @@ function renderUI() {
   if (selNode) {
     let inProps = ecs.focus === 'props';
     let dId = getDisplayId(selNode);
-    propsHtml += `<div class="ph ${inProps ? 'ph-props' : 'ph-list'}">
+    propsHtml += `<div class="ph ${inProps ? 'ph--active' : ''}">
       <span class="ph-id">${dId}</span>
       <span class="ph-name">${selNode.name}</span>
       <span class="ph-vis target-vis">${selNode.active ? '●' : '○'}</span>
@@ -784,8 +1118,8 @@ function renderUI() {
   }
 
   hud.innerHTML = `
-    <div class="col-list">${listHtml}</div>
-    <div class="col-props">${propsHtml}</div>
+    <div class="col col--list">${listHtml}</div>
+    <div class="col col--props">${propsHtml}</div>
   `;
   drawInspect();
 }
