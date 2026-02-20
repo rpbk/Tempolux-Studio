@@ -291,13 +291,27 @@ function createTrack(id) {
   };
 }
 
+const INIT_STATE = {"tracks":[{"chanState":"on","words":140,"steps":1080,"stepLen":0.05999999999999999,"angle":289,"alpha":0.2,"twist":true,"resetH":true,"shape":1,"type":1,"limitA":1,"limitB":0.6849999999999997,"bits":3,"colMode":0,"seed":2023631538,"palSeed":2023736802,"palC":[1.298518120776862,1.3616222927812487,1.5196209736168385],"palD":[0.9700886434875429,0.33713120967149734,0.7783726274501532],"h0":[0.30222117154412453,0.7707883687234452,0.8811609195450272],"h1":[0.25545411003582646,0.2343621614527558,0.8696038157307875],"h2":[0.8161272905905427,0.8626487652454071,0.19352469484698842],"drawMode":0,"lod":1,"gravStr":0.4,"blend":0,"emState":"on","emX":0,"emY":0,"emHead":-90,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"on","words":390,"steps":760,"stepLen":0.04999999999999998,"angle":10,"alpha":0.08,"twist":false,"resetH":true,"shape":0,"type":1,"limitA":1,"limitB":1,"bits":0,"colMode":9,"seed":2026494440,"palSeed":2026374579,"palC":[1.2842409070581198,1.9820994227193296,1.257115027634427],"palD":[0.48440765868872404,0.43282935838215053,0.6778842054773122],"h0":[0.11809533793750748,0.2916440189401781,0.8654591709022265],"h1":[0.5963071779835784,0.2953107522660823,0.9038423560001001],"h2":[0.9179293428289085,0.7790695724914372,0.39854693545751874],"drawMode":0,"lod":1,"gravStr":0.4,"blend":1,"emState":"on","emX":1.9582583983619952,"emY":-0.8691267238311913,"emHead":151,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"on","words":250,"steps":300,"stepLen":0.05,"angle":90,"alpha":0.25,"twist":false,"resetH":true,"shape":1,"type":1,"limitA":1.2,"limitB":1.2,"bits":2,"colMode":0,"seed":12312312,"palSeed":98798798,"palC":[1.0,1.0,1.0],"palD":[0.5,0.5,0.5],"h0":[0.5,0.5,0.5],"h1":[0.5,0.5,0.5],"h2":[0.5,0.5,0.5],"drawMode":1,"lod":1,"gravStr":-0.05,"blend":0,"emState":"off","emX":0,"emY":0,"emHead":0,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"off","words":160,"steps":400,"stepLen":0.02,"angle":16,"alpha":0.65,"twist":false,"resetH":true,"shape":0,"type":1,"limitA":1,"limitB":1,"bits":0,"colMode":9,"seed":0,"palSeed":0,"palC":[0,0,0],"palD":[0,0,0],"h0":[0,0,0],"h1":[0,0,0],"h2":[0,0,0],"drawMode":0,"lod":1,"gravStr":0.04,"blend":0,"emState":"off","emX":0,"emY":0,"emHead":0,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"off","words":160,"steps":400,"stepLen":0.02,"angle":18,"alpha":0.65,"twist":false,"resetH":true,"shape":0,"type":1,"limitA":1,"limitB":1,"bits":0,"colMode":9,"seed":0,"palSeed":0,"palC":[0,0,0],"palD":[0,0,0],"h0":[0,0,0],"h1":[0,0,0],"h2":[0,0,0],"drawMode":0,"lod":1,"gravStr":0.04,"blend":0,"emState":"off","emX":0,"emY":0,"emHead":0,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"off","words":160,"steps":400,"stepLen":0.02,"angle":20,"alpha":0.65,"twist":false,"resetH":true,"shape":0,"type":1,"limitA":1,"limitB":1,"bits":0,"colMode":9,"seed":0,"palSeed":0,"palC":[0,0,0],"palD":[0,0,0],"h0":[0,0,0],"h1":[0,0,0],"h2":[0,0,0],"drawMode":0,"lod":1,"gravStr":0.04,"blend":0,"emState":"off","emX":0,"emY":0,"emHead":0,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"off","words":160,"steps":400,"stepLen":0.02,"angle":22,"alpha":0.65,"twist":false,"resetH":true,"shape":0,"type":1,"limitA":1,"limitB":1,"bits":0,"colMode":9,"seed":0,"palSeed":0,"palC":[0,0,0],"palD":[0,0,0],"h0":[0,0,0],"h1":[0,0,0],"h2":[0,0,0],"drawMode":0,"lod":1,"gravStr":0.04,"blend":0,"emState":"off","emX":0,"emY":0,"emHead":0,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0},{"chanState":"off","words":160,"steps":400,"stepLen":0.02,"angle":24,"alpha":0.65,"twist":false,"resetH":true,"shape":0,"type":1,"limitA":1,"limitB":1,"bits":0,"colMode":9,"seed":0,"palSeed":0,"palC":[0,0,0],"palD":[0,0,0],"h0":[0,0,0],"h1":[0,0,0],"h2":[0,0,0],"drawMode":0,"lod":1,"gravStr":0.04,"blend":0,"emState":"off","emX":0,"emY":0,"emHead":0,"emAttached":false,"_prevEmX":0,"_prevEmY":0,"gravState":"off","gravX":0,"gravY":0,"gravAttached":false,"_prevGravX":0,"_prevGravY":0}],"panX":0.10102507128569098,"panY":-0.05832210472736434,"zoom":0.5488116360940263,"bgMode":0,"bgCol":[0.5286112590458008,0.6897737142340039,0.8105892216577044],"accumulate":false,"mirror":0};
+
 const state = {
-  tracks: Array.from({length: NUM_TRACKS}, (_, i) => createTrack(i)),
+  tracks: INIT_STATE.tracks.map((pt, i) => {
+     const defaultTrack = createTrack(i);
+     // Wymuszenie wygenerowania palety Hue, jeśli ta zapisana to wyzerowane czarne zera
+     if (pt.h0 && pt.h0[0] === 0 && pt.h0[1] === 0 && pt.h0[2] === 0) {
+         pt.palSeed = (Date.now()>>>0)^(i*0x3333);
+         const rnd = mulberry32(pt.palSeed);
+         const h0 = rnd(); const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1; const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
+         const s  = 0.65 + 0.25 * rnd(); const l0 = 0.45 + 0.15 * rnd(); const l1 = 0.55 + 0.15 * rnd(); const l2 = 0.50 + 0.20 * rnd();
+         pt.h0 = hslToRgb(h0, s, l0); pt.h1 = hslToRgb(h1, s, l1); pt.h2 = hslToRgb(h2, s, l2);
+     }
+     return { ...defaultTrack, ...pt };
+  }),
   sel: 0, cursor: 0,
-  panX: 0, panY: 0, zoom: 1.0,
-  bgMode: 0, bgCol: [0,0,0], accumulate: true, accClear: true,
+  panX: INIT_STATE.panX, panY: INIT_STATE.panY, zoom: INIT_STATE.zoom,
+  bgMode: INIT_STATE.bgMode, bgCol: INIT_STATE.bgCol, 
+  accumulate: INIT_STATE.accumulate, accClear: true,
   mouseX: 0, mouseY: 0, zDown: false,
-  hudMode: 1, selSub: 'none', flash: {}, mirror: 0, 
+  hudMode: 1, selSub: 'em', flash: {}, mirror: INIT_STATE.mirror, 
   
   computing: true,
   computeProgress: 0,
@@ -335,6 +349,13 @@ window.importState = function() {
         if (parsed.tracks) {
           state.tracks = parsed.tracks.map((pt, i) => {
              const defaultTrack = createTrack(i);
+             if (pt.h0 && pt.h0[0] === 0 && pt.h0[1] === 0 && pt.h0[2] === 0) {
+                 pt.palSeed = (Date.now()>>>0)^(i*0x3333);
+                 const rnd = mulberry32(pt.palSeed);
+                 const h0 = rnd(); const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1; const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
+                 const s  = 0.65 + 0.25 * rnd(); const l0 = 0.45 + 0.15 * rnd(); const l1 = 0.55 + 0.15 * rnd(); const l2 = 0.50 + 0.20 * rnd();
+                 pt.h0 = hslToRgb(h0, s, l0); pt.h1 = hslToRgb(h1, s, l1); pt.h2 = hslToRgb(h2, s, l2);
+             }
              return { ...defaultTrack, ...pt };
           });
         }
@@ -463,7 +484,6 @@ window.exportPNG = async function(scale) {
   if (btn) btn.innerText = oldText;
 };
 
-// Słowniki list
 const lists = {
   shape: ['Wolna', 'Kwadrat', 'Koło'],
   type: ['Wolny', 'Odbicie', 'Refrakcja'],
@@ -565,9 +585,9 @@ function renderUI() {
     return `background:${bg}; color:${fg}; border:${brd}; font-weight:${weight};`;
   }
 
-  let chRowHtml = `<div style="display:flex; margin-bottom:2px;"><span style="width:24px; color:${state.selSub==='none'?'#00f3ff':'#555'};">CH</span>`;
-  let emRowHtml = `<div style="display:flex; margin-bottom:2px;"><span style="width:24px; color:${state.selSub==='em'?'#00f3ff':'#555'};">EM</span>`;
-  let grRowHtml = `<div style="display:flex; margin-bottom:12px;"><span style="width:24px; color:${state.selSub==='grav'?'#00f3ff':'#555'};">GR</span>`;
+  let chRowHtml = `<div style="display:flex; margin-bottom:2px;">`;
+  let emRowHtml = `<div style="display:flex; margin-bottom:2px;">`;
+  let grRowHtml = `<div style="display:flex; margin-bottom:12px;">`;
 
   for (let i=0; i<8; i++) {
     let t_curr = state.tracks[i];
@@ -576,11 +596,11 @@ function renderUI() {
     let fcEM = flashCol(`em_${i}`);
     let fcGR = flashCol(`grav_${i}`);
 
-    let styleCH = fcCH ? `color:#ff0; border:1px solid ${fcCH};` : getCellStyling('ch', t_curr.chanState, isRow && state.selSub === 'none', isRow);
+    let styleCH = fcCH ? `color:#ff0; border:1px solid ${fcCH};` : getCellStyling('ch', t_curr.chanState, isRow, isRow);
     let styleEM = fcEM ? `color:#ff0; border:1px solid ${fcEM};` : getCellStyling('em', t_curr.emState, isRow && state.selSub === 'em', isRow);
     let styleGR = fcGR ? `color:#ff0; border:1px solid ${fcGR};` : getCellStyling('gr', t_curr.gravState, isRow && state.selSub === 'grav', isRow);
 
-    chRowHtml += `<span class="clickable" onclick="setFocus('none',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleCH}">${i+1}</span>`;
+    chRowHtml += `<span class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleCH}">${i+1}</span>`;
     emRowHtml += `<span class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleEM}">T</span>`;
     grRowHtml += `<span class="clickable" onclick="setFocus('grav',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleGR}">X</span>`;
   }
@@ -724,23 +744,13 @@ function flashRow(idx) { state.cursor = idx; renderUI(); }
 function toggleMuteTarget() {
   const t = state.tracks[state.sel];
   let flashed = false;
-  if (state.selSub === 'none') {
-    if (t.chanState === 'on') {
-      t.chanState = 'muted';
-      if (t.emState === 'on') t.emState = 'muted';
-      if (t.gravState === 'on') t.gravState = 'muted';
-    } else {
-      t.chanState = 'on';
-      if (t.emState === 'muted' || t.emState === 'off') t.emState = 'on';
-    }
-    flashed = `chan_${state.sel}`;
-  } else if (state.selSub === 'em') {
+  if (state.selSub === 'em') {
     t.emState = (t.emState === 'on') ? 'muted' : 'on';
-    if (t.emState === 'on' && t.chanState === 'off') t.chanState = 'on';
+    if (t.emState === 'on') t.chanState = 'on';
     flashed = `em_${state.sel}`;
   } else if (state.selSub === 'grav') {
     t.gravState = (t.gravState === 'on') ? 'muted' : 'on';
-    if (t.gravState === 'on' && t.chanState === 'off') t.chanState = 'on';
+    if (t.gravState === 'on') t.chanState = 'on';
     flashed = `grav_${state.sel}`;
   }
   if (flashed) flash(flashed);
@@ -749,25 +759,19 @@ function toggleMuteTarget() {
 
 function deleteTarget() {
   const t = state.tracks[state.sel];
-  if (state.selSub === 'none') {
-    t.chanState = 'off'; 
-    t.emState = 'off'; t.emAttached = false; t.emX = 0; t.emY = 0; t.emHead = 0;
-    t.gravState = 'off'; t.gravAttached = false; t.gravX = 0; t.gravY = 0;
-    flash(`chan_${state.sel}`);
-  } else if (state.selSub === 'em') {
+  if (state.selSub === 'em') {
     t.emState = 'off'; t.emAttached = false; t.emX = 0; t.emY = 0; t.emHead = 0;
     flash(`em_${state.sel}`);
   } else if (state.selSub === 'grav') {
     t.gravState = 'off'; t.gravAttached = false; t.gravX = 0; t.gravY = 0;
     flash(`grav_${state.sel}`);
   }
+  if (t.emState === 'off' && t.gravState === 'off') t.chanState = 'off';
   dirty(); renderUI();
 }
 
 function handleCreateAttachPlace() {
   const t = state.tracks[state.sel];
-  if (state.selSub === 'none') return;
-
   if (state.selSub === 'em') {
     if (t.emState === 'off' || t.emState === 'muted') {
       t.emState = 'on'; t.chanState = 'on';
@@ -823,9 +827,21 @@ window.addEventListener("keydown", e => {
   const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','o','p','delete',' ','h','0','9','`','backspace','\\', ';']);
   if (e.repeat && noRepeat.has(k)) return;
 
-  if (k >= '1' && k <= '8') { state.sel = parseInt(k) - 1; state.selSub = 'none'; flash(`chan_${state.sel}`); renderUI(); return; }
-  if (k === 't') { state.selSub = state.selSub === 'em' ? 'none' : 'em'; renderUI(); return; }
-  if (e.key === 'X') { state.selSub = state.selSub === 'grav' ? 'none' : 'grav'; renderUI(); return; } 
+  if (k >= '1' && k <= '8') { 
+    let idx = parseInt(k) - 1; 
+    if (state.sel === idx) {
+        state.selSub = state.selSub === 'em' ? 'grav' : 'em';
+    } else {
+        state.sel = idx; 
+        state.selSub = 'em'; 
+    }
+    flash(state.selSub === 'em' ? `em_${state.sel}` : `grav_${state.sel}`); 
+    renderUI(); 
+    return; 
+  }
+  
+  if (k === 't') { state.selSub = 'em'; renderUI(); return; }
+  if (e.key === 'X') { state.selSub = 'grav'; renderUI(); return; } 
 
   if (k === 'o') { toggleMuteTarget(); return; }
   if (k === 'delete') { deleteTarget(); return; }
