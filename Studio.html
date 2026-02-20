@@ -114,7 +114,7 @@ const lists = {
 };
 
 const PROP_DEF = {
-  parent: { lbl: 'źródło', type: 'parent' }, 
+  parent: { lbl: 'przypięcie', type: 'parent' }, 
   bits: { lbl: 'algorytm', type: 'list', opts: lists.bits },
   seed: { lbl: 'ziarno', type: 'action' },
   words: { lbl: 'foton', step: 10, min: 1 },
@@ -149,6 +149,9 @@ const NODE_TYPES = {
 
 const PHYSICS_PROPS = ['parent', 'bits', 'seed', 'words', 'steps', 'stepLen', 'angle', 'twist', 'resetH', 'shape', 'ltype', 'limitA', 'limitB', 'gravStr', 'x', 'y', 'head'];
 
+const TYPE_NAMES = {gen:'[ŹRÓDŁO]', emit:'[ŚCIEŻKA]', mat:'[MATERIAŁ]', grav:'[GRAWITER]', limit:'[GRANICA]'};
+const TYPE_ORDER = {gen:1, emit:2, mat:3, grav:4, limit:5};
+
 function genPalColors(seed) {
   const rnd = mulberry32(seed);
   const h0 = rnd(); const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1; const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
@@ -164,12 +167,13 @@ const ecs = {
   nodes: [
     { id: 'g1', type: 'gen', active: true, name: 'Zasilacz', props: { bits: 3, seed: 2023631538 } },
     { id: 'e1', type: 'emit', active: true, name: 'Strumień L', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.035, angle: 228, twist: true, resetH: false, x: -0.5, y: 0, head: -90 } },
-    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', parent: 'e1', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173 } },
     { id: 'e2', type: 'emit', active: true, name: 'Strumień P', parent: 'g1', props: { words: 240, steps: 1200, stepLen: 0.025, angle: 45, twist: false, resetH: true, x: 0.5, y: 0, head: 90 } },
+    { id: 'm1', type: 'mat', active: true, name: 'Kolor Ognia', parent: 'e1', props: { drawMode: 1, colMode: 0, blend: 1, alpha: 0.28, lod: 1, palSeed: 2027799173 } },
     { id: 'm2', type: 'mat', active: true, name: 'Kolor Szumu', parent: 'e2', props: { drawMode: 1, colMode: 2, blend: 0, alpha: 0.6, lod: 1, palSeed: 12345 } }
   ]
 };
 
+ecs.nodes.sort((a,b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type]);
 ecs.nodes.filter(n=>n.type==='mat').forEach(m => m.colors = genPalColors(m.props.palSeed));
 
 const state = {
@@ -211,8 +215,9 @@ function addNode(type) {
   let newNode = { id, type, active: true, name, parent, props };
   if(type === 'mat') newNode.colors = genPalColors(props.palSeed);
   
-  ecs.nodes.splice(ecs.treeCursor + 1, 0, newNode);
-  ecs.treeCursor++;
+  ecs.nodes.push(newNode);
+  ecs.nodes.sort((a,b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type]);
+  ecs.treeCursor = ecs.nodes.indexOf(newNode);
   syncECS(true); renderUI();
 }
 
@@ -225,7 +230,7 @@ function deleteNode(index) {
 }
 
 // =========================================================
-// SMART ECS COMPILER (WITH EXCLUSION MASKS)
+// SMART ECS COMPILER (MATERIAŁ DYKTUJE RENDEROWANIE)
 // =========================================================
 function syncECS(doCompute = false) {
   engine.emitters.forEach(e => e.active = false);
@@ -233,8 +238,10 @@ function syncECS(doCompute = false) {
   engine.gravs.forEach(g => g.active = false);
 
   let emIdx = 0, limIdx = 0, gravIdx = 0;
-  let ecsMap = {}; // Id z grafu na Idx na karcie
+  let ecsMap = {}; 
+  let hwTracks = []; // Pomocnicze do mapowania wykluczeń
 
+  // 1. Zbieramy aktywną fizykę
   ecs.nodes.forEach(n => {
     if (!n.active) return;
     if (n.type === 'limit' && limIdx < 8) {
@@ -252,14 +259,17 @@ function syncECS(doCompute = false) {
     }
   });
   
-  ecs.nodes.filter(n => n.type === 'emit').forEach(em => {
-    if (!em.active) return;
-    let gen = ecs.nodes.find(n => n.id === em.parent);
-    if (!gen || !gen.active) return; 
+  // 2. Materiały dyktują renderowanie ścieżek!
+  ecs.nodes.filter(n => n.type === 'mat' && n.active).forEach(mat => {
+    let em = ecs.nodes.find(n => n.id === mat.parent && n.type === 'emit' && n.active);
+    if (!em) return; 
+    let gen = ecs.nodes.find(n => n.id === em.parent && n.type === 'gen' && n.active);
+    if (!gen) return; 
        
     if (emIdx < 8) {
        let e = engine.emitters[emIdx];
        e.active = true;
+       e.emId = em.id; // Zapamiętujemy z której ścieżki to jest, by Limity wiedziały kogo wykluczyć
        e.x = em.props.x; e.y = em.props.y; e.head = em.props.head;
        e.words = em.props.words; e.steps = em.props.steps; e.stepLen = em.props.stepLen;
        e.angle = em.props.angle; e.twist = em.props.twist; e.resetH = em.props.resetH;
@@ -267,39 +277,36 @@ function syncECS(doCompute = false) {
        e.bits = gen.props.bits; e.seed = gen.props.seed;
        if (doCompute) state.tpxMachines[emIdx] = new TPXMachine(gen.props.seed);
        
-       let mat = ecs.nodes.find(n => n.type === 'mat' && n.parent === em.id && n.active);
-       if (mat) {
-          e.drawMode = mat.props.drawMode; e.colMode = mat.props.colMode;
-          e.blend = mat.props.blend; e.alpha = mat.props.alpha; e.lod = mat.props.lod;
-          if (mat.colors) Object.assign(e, mat.colors);
-       } else {
-          e.drawMode = 1; e.colMode = 2; e.blend = 0; e.alpha = 0.5; e.lod = 1;
-          e.palC = [1,1,1]; e.palD = [0,0,0]; e.h0 = [1,1,1]; e.h1 = [1,1,1]; e.h2 = [1,1,1];
-       }
-       e.mask = 0; // Maska wykluczeń
-       ecsMap[em.id] = emIdx;
+       e.drawMode = mat.props.drawMode; e.colMode = mat.props.colMode;
+       e.blend = mat.props.blend; e.alpha = mat.props.alpha; e.lod = mat.props.lod;
+       if (mat.colors) Object.assign(e, mat.colors);
+       
+       e.mask = 0; 
+       hwTracks.push({ hwIdx: emIdx, emId: em.id });
        emIdx++;
     }
   });
 
-  // Wypełniamy maski wykluczeń w Emiterach na podst. danych z Limitów/Grawitonów
+  // 3. Budujemy maski wykluczeń na podstawie emId przypisanego do sprzętowego tracku
   ecs.nodes.forEach(n => {
       if (!n.active) return;
       if (n.type === 'limit' && n.props.excludes) {
-          let k = ecsMap[n.id]; // Idx sprzętowy Limitu (0..7)
+          let k = ecsMap[n.id];
           if (k !== undefined) {
-              n.props.excludes.forEach(emId => {
-                  let idx = ecsMap[emId]; // Idx sprzętowy Emitera
-                  if (idx !== undefined) engine.emitters[idx].mask |= (1 << k); // Bity 0..7 dla Limitów
+              n.props.excludes.forEach(exId => {
+                  hwTracks.filter(t => t.emId === exId).forEach(t => {
+                      engine.emitters[t.hwIdx].mask |= (1 << k);
+                  });
               });
           }
       }
       if (n.type === 'grav' && n.props.excludes) {
-          let j = ecsMap[n.id]; // Idx sprzętowy Grawitonu
+          let j = ecsMap[n.id];
           if (j !== undefined) {
-              n.props.excludes.forEach(emId => {
-                  let idx = ecsMap[emId];
-                  if (idx !== undefined) engine.emitters[idx].mask |= (1 << (j + 8)); // Bity 8..15 dla Grawitonów
+              n.props.excludes.forEach(exId => {
+                  hwTracks.filter(t => t.emId === exId).forEach(t => {
+                      engine.emitters[t.hwIdx].mask |= (1 << (j + 8));
+                  });
               });
           }
       }
@@ -318,18 +325,14 @@ function renderUI() {
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
-  let treeHtml = `<div class="hud-title">Struktura Grafu</div>`;
+  let treeHtml = `<div class="hud-title">Lista Obiektów</div>`;
   ecs.nodes.forEach((n, i) => {
     let isSel = (i === ecs.treeCursor);
     let isActive = isSel && ecs.focus === 'tree';
     
-    let prefix = '';
-    if (n.type === 'emit') prefix = '&nbsp;&nbsp;↳ ';
-    if (n.type === 'mat') prefix = '&nbsp;&nbsp;&nbsp;&nbsp;↳ ';
-    let icon = {gen:'[G]', emit:'[E]', mat:'[M]', limit:'[L]', grav:'[X]'}[n.type];
-    
+    let icon = TYPE_NAMES[n.type];
     let cls = 'tree-node' + (isSel ? ' sel' : '') + (isActive ? ' active' : '') + (!n.active ? ' muted' : '');
-    treeHtml += `<div class="${cls}">${prefix}<span style="color:#666; width:4ch; display:inline-block;">${icon}</span> ${n.name}</div>`;
+    treeHtml += `<div class="${cls}"><span style="color:#666; width:12ch; display:inline-block;">${icon}</span> ${i+1}. ${n.name}</div>`;
   });
 
   let propsHtml = `<div class="hud-title">Właściwości</div>`;
@@ -360,7 +363,7 @@ function renderUI() {
       if (selNode.type === 'limit' || selNode.type === 'grav') {
           let emitters = ecs.nodes.filter(n => n.type === 'emit');
           if (emitters.length > 0) {
-              propsHtml += `<div class="hud-title" style="margin-top:15px;">Wyklucz Strumienie</div>`;
+              propsHtml += `<div class="hud-title" style="margin-top:15px;">Wyklucz Ścieżki</div>`;
               if (!selNode.props.excludes) selNode.props.excludes = [];
               emitters.forEach((em, idx) => {
                   let isExcluded = selNode.props.excludes.includes(em.id);
@@ -378,19 +381,19 @@ function renderUI() {
       propsHtml += `<div style="color:#555; margin-top:20px;">Wybierz warstwę.</div>`;
   }
 
-  // Ostrzeżenie jeśli przekraczamy limity GPU
   let slotColor = (state.activeEmits >= 8 || state.activeLimits >= 8 || state.activeGravs >= 8) ? '#ef4444' : '#888';
 
   hud.innerHTML = `
     <div class="col-tree">
       ${treeHtml}
       <div class="help-text">
-        <span style="color:${slotColor}">[GPU SLOTS: Emity ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span><br><br>
-        <span>[1-5]</span> Dodaj Węzeł <span>[Del]</span> Usuń<br>
-        <span>[R]</span> Zmiana Nazwy <span>[Shift+▲/▼]</span> Przesuń<br>
-        <span>[O]</span> Zmutuj Węzeł <span>[']</span> Wylosuj<br>
+        <span style="color:${slotColor}">[GPU SLOTS: Ścieżki ${state.activeEmits}/8 | Blok. ${state.activeLimits}/8 | Graw. ${state.activeGravs}/8]</span><br><br>
+        <span>[1]</span> Źródło   <span>[2]</span> Ścieżka <span>[3]</span> Materiał<br>
+        <span>[4]</span> Grawiter <span>[5]</span> Granica <span>[Del]</span> Usuń<br>
+        <span>[R]</span> Nazwa    <span>[Shift+▲/▼]</span> Przesuń<br>
+        <span>[O]</span> Zmutuj   <span>[']</span> Wylosuj<br>
         <br>
-        <span>[ENTER]</span> Edytuj   <span>[ESC]</span> Drzewo<br>
+        <span>[ENTER]</span> Edytuj   <span>[ESC]</span> Lista<br>
         <span>[U]</span> Akumulacja <span>[;]</span> Czyść
       </div>
     </div>
@@ -425,10 +428,11 @@ window.addEventListener("keydown", e => {
       ecs.focus = 'props'; ecs.propCursor = 0; renderUI(); return;
   }
 
+  // Zamiana miejsc odbywa się teraz w obrębie typów (aby nie psuć sortowania)
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && ecs.focus === 'tree') {
       let dir = e.key === "ArrowUp" ? -1 : 1;
       let targetIdx = ecs.treeCursor + dir;
-      if (targetIdx >= 0 && targetIdx < ecs.nodes.length) {
+      if (targetIdx >= 0 && targetIdx < ecs.nodes.length && ecs.nodes[ecs.treeCursor].type === ecs.nodes[targetIdx].type) {
           let temp = ecs.nodes[ecs.treeCursor];
           ecs.nodes[ecs.treeCursor] = ecs.nodes[targetIdx];
           ecs.nodes[targetIdx] = temp;
@@ -438,9 +442,8 @@ window.addEventListener("keydown", e => {
       return;
   }
 
-  // DRZEWO - AKCJE
   if (ecs.focus === 'tree') {
-      const addMap = {'1':'gen', '2':'emit', '3':'mat', '4':'limit', '5':'grav'};
+      const addMap = {'1':'gen', '2':'emit', '3':'mat', '4':'grav', '5':'limit'};
       if (addMap[k]) { addNode(addMap[k]); return; }
       if (k === 'delete') { deleteNode(ecs.treeCursor); return; }
       if (k === 'r' && ecs.nodes.length > 0) {
@@ -448,11 +451,11 @@ window.addEventListener("keydown", e => {
           if (newName) { ecs.nodes[ecs.treeCursor].name = newName; renderUI(); }
           return;
       }
-      if (k === 'o' && ecs.nodes.length > 0) { // MUTE
+      if (k === 'o' && ecs.nodes.length > 0) { 
           ecs.nodes[ecs.treeCursor].active = !ecs.nodes[ecs.treeCursor].active;
           syncECS(true); renderUI(); return;
       }
-      if (k === "'" && ecs.nodes.length > 0) { // RANDOMIZE
+      if (k === "'" && ecs.nodes.length > 0) { 
           let n = ecs.nodes[ecs.treeCursor];
           if (n.type === 'gen') { n.props.bits = Math.floor(Math.random() * lists.bits.length); n.props.seed = Date.now() >>> 0; } 
           else if (n.type === 'emit') { n.props.words = Math.floor(10 + Math.random()*500); n.props.steps = Math.floor(100 + Math.random()*1500); n.props.stepLen = 0.005 + Math.random()*0.045; n.props.angle = Math.floor(Math.random()*360); n.props.twist = Math.random() > 0.5; n.props.resetH = Math.random() > 0.5; } 
@@ -490,7 +493,6 @@ window.addEventListener("keydown", e => {
       if (ecs.propCursor < baseLen) {
           pKey = NODE_TYPES[selNode.type][ecs.propCursor];
       } else {
-          // EXCLUSIONS TOGGLE
           if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Enter") {
               let emIdx = ecs.propCursor - baseLen;
               let emNode = ecs.nodes.filter(n => n.type === 'emit')[emIdx];
@@ -616,7 +618,6 @@ function recreateAcc() {
 recreateAcc();
 
 const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE});
-// Zmiana: 512 floatów (2048 bajtów) spokojnie pomieści 8 emiterów (Trk), 8 Limitów i 8 Grawitonów niezależnie.
 const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 const cpuBitsBuf = device.createBuffer({size: 8 * Math.ceil(MAX_PTS / 32) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
 const cpuBitsArray = new Uint32Array(8 * Math.ceil(MAX_PTS / 32));
