@@ -335,7 +335,13 @@ window.importState = function() {
     reader.onload = readerEvent => {
       try {
         const parsed = JSON.parse(readerEvent.target.result);
-        if (parsed.tracks) state.tracks = parsed.tracks;
+        if (parsed.tracks) {
+          // Bezpieczny merge z domyślnymi parametrami dla starych zapisów
+          state.tracks = parsed.tracks.map((pt, i) => {
+             const defaultTrack = createTrack(i);
+             return { ...defaultTrack, ...pt };
+          });
+        }
         if (parsed.panX !== undefined) state.panX = parsed.panX;
         if (parsed.panY !== undefined) state.panY = parsed.panY;
         if (parsed.zoom !== undefined) state.zoom = parsed.zoom;
@@ -456,7 +462,6 @@ const lists = {
   draw: ['Linie', 'Punkty']
 };
 
-// Unified Menu System - Zawiera teraz też dawne "ważne" elementy na dole.
 const MENU = [
   { id: 'bits',     keys: [',', ''],  lbl: 'anioł',   format: v => lists.bits[v], type: 'list', opts: lists.bits },
   { id: 'words',    keys: ['z', 'x'], lbl: 'foton',   format: v => v, step: 10 },
@@ -621,9 +626,8 @@ function renderUI() {
     
   drawInspect();
   
-  // Element HUD scrolluje się automatycznie do aktywnego kursora
   const hudElement = document.querySelector('.hud');
-  const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 5]; // Offset dla nagłówków
+  const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 5]; 
   if (cursorElement) {
       const topPos = cursorElement.offsetTop;
       if (topPos < hudElement.scrollTop || topPos > hudElement.scrollTop + hudElement.clientHeight - 30) {
@@ -794,7 +798,6 @@ window.addEventListener("keydown", e => {
   if (k === 't') { state.selSub = state.selSub === 'em' ? 'none' : 'em'; renderUI(); return; }
   if (e.key === 'X') { state.selSub = state.selSub === 'grav' ? 'none' : 'grav'; renderUI(); return; } 
 
-  // Skróty z klawiatury poza systemem nawigacji listowej
   if (k === 'o') { toggleMuteTarget(); return; }
   if (k === 'delete') { deleteTarget(); return; }
   if (k === 'p') { handleCreateAttachPlace(); return; }
@@ -816,7 +819,6 @@ window.addEventListener("keydown", e => {
   }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     const m = MENU[state.cursor];
-    // Zabezpieczenie, by action nie odpalało się lewo/prawo, tylko na enter
     if (m.type !== 'action') { handleValChange(m, e.key === "ArrowRight" ? 1 : -1, mul); }
     return;
   }
@@ -1097,7 +1099,24 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
   else if (mirr == 3u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5); if (uv.x > uv.y) { let tmp = uv.x; uv.x = uv.y; uv.y = tmp; } }
 
   let fg = textureSample(t,s,uv); var bg = vec3<f32>(0.0); let m = u32(U.mode.x);
-  if(m==1u){ bg=vec3<f32>(1.0); } else if(m==3u){ let g=step(vec2<f32>(0.95), fract(uv*vec2<f32>(40.0*U.asp.x, 40.0))); bg=vec3<f32>(max(g.x,g.y)*0.2); } else if(m==4u){ bg=U.col.xyz; }
+  if(m==1u){ 
+    bg=vec3<f32>(1.0); 
+  } else if(m==3u){ 
+    let clipX = uv.x * 2.0 - 1.0;
+    let clipY = -(uv.y * 2.0 - 1.0);
+    let wp = vec2<f32>(clipX * U.asp.x / U.mode.w - U.mode.y, clipY / U.mode.w - U.mode.z);
+    let fw = fwidth(wp);
+    let grid1 = abs(fract(wp - 0.5) - 0.5) / fw;
+    let line1 = clamp(1.0 - min(grid1.x, grid1.y), 0.0, 1.0);
+    let wp10 = wp * 10.0;
+    let fw10 = fwidth(wp10);
+    let grid10 = abs(fract(wp10 - 0.5) - 0.5) / fw10;
+    let line10 = clamp(1.0 - min(grid10.x, grid10.y), 0.0, 1.0);
+    let c = max(line1 * 0.35, line10 * 0.15);
+    bg = vec3<f32>(c);
+  } else if(m==4u){ 
+    bg=U.col.xyz; 
+  }
   if(m==2u){ return fg; } return vec4<f32>(mix(bg, fg.rgb, fg.a), 1.0);
 }
 `;
@@ -1173,8 +1192,15 @@ function updateUniforms(baseWord) {
     uArr[o+3] = t.words;
   }
   
-  pArr[0]=state.bgMode; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
-  pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror; 
+  pArr[0]=state.bgMode; 
+  pArr[1]=state.panX; 
+  pArr[2]=state.panY; 
+  pArr[3]=state.zoom;
+  pArr[4]=state.bgCol[0]; 
+  pArr[5]=state.bgCol[1]; 
+  pArr[6]=state.bgCol[2];
+  pArr[8]=canvas.width/canvas.height; 
+  pArr[9]=state.mirror; 
   device.queue.writeBuffer(uniBuf, 0, uArr);
   device.queue.writeBuffer(presUniBuf, 0, pArr);
 }
