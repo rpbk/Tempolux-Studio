@@ -74,6 +74,64 @@
 .panel-title { color:var(--txt-mute); font-size:var(--font-sm); margin-bottom:var(--gap); letter-spacing:.08em; }
 .bits-bar { padding:2px var(--pad); font-size:var(--font-xs); color:var(--txt-dim); border-top:1px solid var(--border); }
 .bits-bar.warn { color:#ef3333; }
+
+/* ─────────────────────────────────────────────────────────────
+   Maldini HUD bits: topbar + stats
+────────────────────────────────────────────────────────────── */
+.topbar{
+  display:flex; align-items:center; justify-content:space-between;
+  height:22px; padding:0 8px;
+  border:1px solid rgba(255,255,255,.10);
+  background:rgba(0,0,0,.32);
+  margin:0 0 6px 0;
+  border-radius:8px;
+}
+.topbar-left{display:flex;align-items:center;gap:8px;min-width:0}
+.help-btn{
+  width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:6px;
+  color:rgba(255,255,255,.85);
+  background:rgba(255,255,255,.04);
+  user-select:none;
+}
+.help-btn:hover{background:rgba(255,255,255,.08)}
+.topbar-title{
+  font:12px/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  color:rgba(255,255,255,.75);
+  letter-spacing:.08em;
+}
+.topbar-right{display:flex;align-items:center;gap:10px;min-width:0}
+.topbar-id{
+  font:12px/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  color:rgba(255,255,255,.8);
+}
+.topbar-name{
+  font:12px/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  color:rgba(255,255,255,.6);
+  max-width:190px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.topbar-dot{color:rgba(255,255,255,.6)}
+
+.stats-bar{
+  margin-top:8px;
+  border:1px solid rgba(255,255,255,.10);
+  background:rgba(0,0,0,.32);
+  border-radius:10px;
+  padding:6px 8px;
+}
+.stats-bar.warn{border-color:rgba(239,51,51,.35)}
+.stats-line{
+  display:grid;
+  grid-template-columns: 22px 1fr auto;
+  gap:10px;
+  align-items:center;
+  height:18px;
+  font:12px/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+.stats-left{color:rgba(255,255,255,.75); text-align:left}
+.stats-mid{color:rgba(255,255,255,.45)}
+.stats-right{color:rgba(255,255,255,.7); text-align:right}
 </style>
 </head>
 <body>
@@ -743,6 +801,7 @@ function renderUI() {
   hud.classList.remove('hidden');
 
   function kb(text, cls) { return `<span class="kb${cls?' kb--'+cls:''}">${text}</span>`; }
+  function escHtml(x){ return String(x??'').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
   function thumbStyle(colors) {
     if (!colors?.h0) return 'background:#222';
     const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
@@ -773,6 +832,26 @@ function navRow(cls, nav, inner) {
 function navActive(nav){ return isListFocus && ecs.navCursor === nav; }
 
 let listHtml = '';
+// Top bar (non-focusable) — Maldini
+{
+  const sel = ecs.nodes[ecs.listCursor] || ecs.nodes[0];
+  const selId = sel ? getDisplayId(sel) : '--';
+  const selName = sel ? (sel.name || sel.type) : '';
+  const selDot = (sel && sel.active) ? '●' : '○';
+  listHtml += `
+    <div class="topbar">
+      <span class="topbar-left">
+        <span class="help-btn" data-help="1">?</span>
+        <span class="topbar-title">TPXPTS</span>
+      </span>
+      <span class="topbar-right">
+        <span class="topbar-id">${selId}</span>
+        <span class="topbar-name">${escHtml(selName)}</span>
+        <span class="topbar-dot">${selDot}</span>
+      </span>
+    </div>
+  `;
+}
 function addSep(){ listHtml += `<div class="row row--sep" data-sep="1"></div>`; }
 
 // Nodes
@@ -869,16 +948,28 @@ const vMB = Math.round((8*MAX_PTS*16 + 8*Math.ceil(MAX_PTS/32)*4) / (1024*1024))
   `);
 }
 
-// Status bar (non-focusable)
+// Status bar (non-focusable) — Maldini: two-line synth readout
 const tpxActive  = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
 const tb = totalBits();
 const warn = maxBits() > 0 && (tb / maxBits()) > 0.8;
-const activePtsK = Math.round(tb / 1000);
-listHtml += `<div class="bits-bar${warn?' warn':''}">
-  <span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span>
-  ${tpxActive}/8 │ ${activePtsK}k pts${warn?' ⚠':''} │ max ${Math.floor(MAX_PTS/1000)}k/em
-</div>`;
-if (state.flashMsg) listHtml += `<div class="bits-bar warn">${state.flashMsg}</div>`;
+const ptsIdx = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
+const limLabel = (PTS_LABELS[ptsIdx] || `${Math.floor(MAX_PTS/1000)}k`) + '/T';
+
+listHtml += `
+  <div class="stats-bar${warn?' warn':''}">
+    <div class="stats-line">
+      <span class="stats-left">${tpxActive}</span>
+      <span class="stats-mid">obecnie</span>
+      <span class="stats-right">${tb}</span>
+    </div>
+    <div class="stats-line">
+      <span class="stats-left">8</span>
+      <span class="stats-mid">maksymalnie</span>
+      <span class="stats-right">${limLabel}</span>
+    </div>
+  </div>
+`;
+if (state.flashMsg) listHtml += `<div class="stats-bar warn"><div class="stats-line"><span class="stats-left">!</span><span class="stats-mid">info</span><span class="stats-right">${state.flashMsg}</span></div></div>`;
 
 // keep nav cursor in bounds
 ecs.navCursor = Math.max(0, Math.min(state.navItems.length-1, ecs.navCursor));
@@ -1210,6 +1301,13 @@ hud.addEventListener('pointerdown', e => {
   const ph = e.target.closest('.ph');
   if (ph) { ecs.focus = ecs.focus==='list'?'props':'list'; renderUI(); return; }
 
+  const hb = e.target.closest('[data-help]');
+  if (hb) {
+    state.flashMsg = state.flashMsg ? '' : 'Help: ↑↓ navigate, Enter act, ←→ change. Click selects. (More soon)';
+    renderUI();
+    return;
+  }
+
 
 const navEl = e.target.closest('[data-nav]');
 if (navEl) {
@@ -1316,7 +1414,7 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 // PNG EXPORT
 // ══════════════════════════════════════════════════════════════════════
-async async function exportPNG(scale) {
+async function exportPNG(scale) {
   // Export = exact screen look (present pass), including selected background/grid/mirror, without Y-flip.
   const W0 = canvas.width, H0 = canvas.height;
   const W = Math.max(1, Math.round(W0 * scale));
