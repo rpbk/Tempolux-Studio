@@ -1242,14 +1242,14 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z)
   if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);}
   let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP);
   let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;let p=pos[idx];
-  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;
   return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
 @vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride;
   if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
   let idx=i.id*${MP}u+localIdx;let p=pos[idx];
-  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
 @fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
