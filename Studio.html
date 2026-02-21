@@ -40,6 +40,12 @@
 .node-list::-webkit-scrollbar { width:2px; }
 .node-list::-webkit-scrollbar-thumb { background:var(--border-dim); }
 .row { display:flex; align-items:center; height:var(--row-h); cursor:default; }
+/* Hover state (mouse over UI) */
+.row:hover:not(.row--active) { background: rgba(255,255,255,0.05); }
+.row:hover:not(.row--active) .row-lbl { color: var(--txt-high); }
+.row:hover:not(.row--active) .row-val { color: var(--txt-med); }
+.ph:hover { background: rgba(255,255,255,0.06); }
+.ph.ph--active:hover { background: var(--bg-active); }
 .row--active { background:var(--bg-active); }
 .row--sel { outline:1px solid var(--bg-active); outline-offset:-1px; }
 .row--muted { opacity:0.3; }
@@ -317,6 +323,10 @@ const lists = {
   mirror: ['nie', 'X', 'XY', 'Kald']
 };
 
+// Memory / limit presets
+const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
+const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
+
 // Per-type badge letters & display IDs
 const TYPE_LETTER = { tpx:'T', xpt:'X', stx:'S' };
 const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulompet', stx:'Septix' };
@@ -359,6 +369,8 @@ const PROP_DEF = {
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['j'] },
   ltype:   { lbl:'typ',      type:'list', opts:lists.ltype, keys:['k'] },
+  // STX: single "limit" list (sets both limitA/limitB)
+  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] },
   limitA:  { lbl:'rozm A',   step:0.05, format:v=>v.toFixed(2), keys:['g','h'] },
   limitB:  { lbl:'rozm B',   step:0.05, format:v=>v.toFixed(2), keys:['y','b'] },
   gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['n','m'] }
@@ -368,7 +380,8 @@ const PROP_DEF = {
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
   xpt:  ['gravStr','x','y'],
-  stx:  ['shape','ltype','limitA','limitB','x','y']
+  // STX: single limit control (list)
+  stx:  ['shape','ltype','limit','x','y']
 };
 const SEP_LABELS = { '_sep_gen':'bity & ziarno', '_sep_emit':'ruch & forma', '_sep_mat':'wygląd' };
 
@@ -627,6 +640,18 @@ function buildRenderProps() {
       state.renderProps.push({ logic:'header', lbl:SEP_LABELS[pKey] || pKey });
       return;
     }
+    // STX "limit" is a virtual prop (sets both limitA/limitB)
+    if (n.type === 'stx' && pKey === 'limit') {
+      const pDef = PROP_DEF.limit;
+      const cur = Number.isFinite(n.props.limitA) ? n.props.limitA : 0.2;
+      let idx = 0;
+      for (let i=0;i<LIMIT_VALS.length;i++) {
+        if (Math.abs(LIMIT_VALS[i]-cur) < Math.abs(LIMIT_VALS[idx]-cur)) idx = i;
+      }
+      state.renderProps.push({ logic:'stxLimit', key:'limit', lbl:pDef.lbl, valStr:pDef.opts[idx], keys:pDef.keys||[], def:pDef, idx });
+      return;
+    }
+
     const pDef = PROP_DEF[pKey];
     let val  = n.props[pKey];
     let vStr = pDef.format ? pDef.format(val) : String(val);
@@ -721,6 +746,24 @@ function handleLogicAction(item, dir, forceAction) {
     }
     clampWords(n);
     syncECS(RECOMPUTE_PROPS.has(key));
+  }
+
+  // STX: unified limit list → writes into limitA/limitB
+  if (item.logic === 'stxLimit' && (dir !== 0 || forceAction)) {
+    snapshot();
+    const n = ecs.nodes[ecs.listCursor];
+    if (n && n.type === 'stx') {
+      const cur = Number.isFinite(n.props.limitA) ? n.props.limitA : LIMIT_VALS[2];
+      let idx = 0;
+      for (let i=0;i<LIMIT_VALS.length;i++) {
+        if (Math.abs(LIMIT_VALS[i]-cur) < Math.abs(LIMIT_VALS[idx]-cur)) idx = i;
+      }
+      const step = (dir !== 0 ? dir : 1);
+      idx = (idx + step + LIMIT_VALS.length) % LIMIT_VALS.length;
+      n.props.limitA = LIMIT_VALS[idx];
+      n.props.limitB = LIMIT_VALS[idx];
+      syncECS(true);
+    }
   }
 
   // Toggle XPT connection from TPX perspective
@@ -884,18 +927,19 @@ function renderUI() {
   const activePtsK = Math.round(tb / 1000);
 
   listHtml += sep('pts/kanał');
-  PTS_PRESETS.forEach((v, i) => {
+  {
     const itemIdx = leftItems.length;
-    leftItems.push({ kind:'pts', v });
-    const sel = v === MAX_PTS;
+    leftItems.push({ kind:'ptsList' });
+    const i = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
+    const v = PTS_PRESETS[i];
     const vMB = Math.round((8*v*16 + 8*Math.ceil(v/32)*4) / (1024*1024));
-    let cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : (sel ? ' row--sel' : ''));
-    listHtml += `<div class="${cls}" style="cursor:pointer" data-pts="${v}" data-lnav="${itemIdx}">
+    const cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : '');
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-ptslist="1" data-lnav="${itemIdx}">
       <span class="row-keys"></span>
-      <span class="row-lbl">${PTS_LABELS[i]}</span>
-      <span class="row-val${sel?'':' row-val--hl'}">~${vMB}MB</span>
+      <span class="row-lbl">limit</span>
+      <span class="row-val row-val--hl">${PTS_LABELS[i]} ~${vMB}MB</span>
     </div>`;
-  });
+  }
   listHtml += `<div class="bits-bar${warn?' warn':''}">
     <span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span>
     ${tpxActive}/8 │ ${activePtsK}k pts${warn?' ⚠':''} │ max ${Math.floor(MAX_PTS/1000)}k/em
@@ -1019,6 +1063,14 @@ function execLeftItem(item, dir = 0, force = false) {
   }
   if (item.kind === 'pts') {
     if (force) reinitGPU(item.v);
+    return;
+  }
+  if (item.kind === 'ptsList') {
+    const curIdx = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
+    const step = (dir !== 0 ? dir : (force ? 1 : 0));
+    if (step === 0) return;
+    const nextIdx = (curIdx + step + PTS_PRESETS.length) % PTS_PRESETS.length;
+    reinitGPU(PTS_PRESETS[nextIdx]);
     return;
   }
   if (item.kind === 'action') {
@@ -1181,8 +1233,8 @@ hud.addEventListener('pointerdown', e => {
   const addRow = e.target.closest('[data-addtype]');
   if (addRow) { if (addRow.dataset.lnav) ecs.listNavCursor = +addRow.dataset.lnav; addNode(addRow.dataset.addtype); return; }
 
-  const ptsBtn = e.target.closest('[data-pts]');
-  if (ptsBtn) { if (ptsBtn.dataset.lnav) ecs.listNavCursor = +ptsBtn.dataset.lnav; reinitGPU(parseInt(ptsBtn.dataset.pts)); return; }
+  const ptsBtn = e.target.closest('[data-ptslist]');
+  if (ptsBtn) { if (ptsBtn.dataset.lnav) ecs.listNavCursor = +ptsBtn.dataset.lnav; execLeftItem({kind:'ptsList'}, 1, true); return; }
 
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn) {
@@ -1258,7 +1310,10 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
-    syncECS(false); return;
+    syncECS(false);
+    // overlay must follow camera during pan
+    drawInspect();
+    return;
   }
   if (draggingNode && e.buttons===1) {
     const asp = canvas.width / canvas.height;
@@ -1281,18 +1336,47 @@ canvas.addEventListener("wheel", e => {
 // PNG EXPORT
 // ══════════════════════════════════════════════════════════════════════
 async function exportPNG(scale) {
+  // Ensure present uniforms match current camera/bg even if we're currently idle
+  updateUniforms(0);
+
   const W = canvas.width, H = canvas.height;
   const bytesPerRow = Math.ceil(W*4/256)*256;
   const readBuf = device.createBuffer({ size:bytesPerRow*H, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ });
   const enc = device.createCommandEncoder();
-  enc.copyTextureToBuffer({texture:accTex},{buffer:readBuf,bytesPerRow,rowsPerImage:H},{width:W,height:H});
+
+  // Export should match what user sees (including chosen background + mirror),
+  // so we render one present-pass into a temporary texture and read that.
+  const expTex = device.createTexture({
+    size:[Math.max(1,W), Math.max(1,H)],
+    format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+  });
+  const expView = expTex.createView();
+  {
+    const pass = enc.beginRenderPass({
+      colorAttachments:[{ view: expView, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0} }]
+    });
+    pass.setPipeline(pPipe);
+    pass.setBindGroup(0, pBG);
+    pass.draw(3);
+    pass.end();
+  }
+
+  enc.copyTextureToBuffer({texture:expTex},{buffer:readBuf,bytesPerRow,rowsPerImage:H},{width:W,height:H});
   device.queue.submit([enc.finish()]);
   await readBuf.mapAsync(GPUMapMode.READ);
   const raw = new Uint8ClampedArray(readBuf.getMappedRange());
   const out = document.createElement('canvas'); out.width=W; out.height=H;
   const ctx2 = out.getContext('2d'); const img = ctx2.createImageData(W,H);
-  for (let y=0;y<H;y++) { const s=y*bytesPerRow,d=y*W*4; img.data.set(raw.subarray(s,s+W*4),d); }
+  // WebGPU readback is top-left origin, but our on-screen presentation is flipped;
+  // write flipped rows so export matches the visible image.
+  for (let y=0;y<H;y++) {
+    const s = y * bytesPerRow;
+    const d = (H - 1 - y) * W * 4;
+    img.data.set(raw.subarray(s, s + W*4), d);
+  }
   ctx2.putImageData(img,0,0); readBuf.unmap(); readBuf.destroy();
+  expTex.destroy();
   let fc = out;
   if (scale>1) {
     fc = document.createElement('canvas'); fc.width=Math.round(W*scale); fc.height=Math.round(H*scale);
