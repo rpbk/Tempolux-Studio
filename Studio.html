@@ -503,6 +503,71 @@ const history = [];
 let   historyIdx = -1;
 let   historyLock = false;
 
+// ══════════════════════════════════════════════════════════════════════
+// HYPER (mini-frames) — rolling last 64 frames, each normalized to 512×512
+// Used only for one-click "tempolulu" export (contact-sheet 512×512)
+// NOTE: No navigation / keybindings here.
+const HYPER_N = 64;
+const HYPER_SIZE = 512;
+const hyperFrames = new Array(HYPER_N).fill(null); // ImageBitmap|null
+let hyperHead = -1;
+let hyperCount = 0;
+let hyperCapturePending = false;
+
+async function captureHyperFrame() {
+  // Avoid piling up async captures on rapid UI interactions
+  if (hyperCapturePending) return;
+  hyperCapturePending = true;
+  try {
+    // capture from the main visible canvas (post-present)
+    const bmp = await createImageBitmap(canvas, {
+      resizeWidth: HYPER_SIZE,
+      resizeHeight: HYPER_SIZE,
+      resizeQuality: 'high'
+    });
+    hyperHead = (hyperHead + 1) % HYPER_N;
+    const prev = hyperFrames[hyperHead];
+    if (prev && prev.close) prev.close();
+    hyperFrames[hyperHead] = bmp;
+    hyperCount = Math.min(HYPER_N, hyperCount + 1);
+  } catch (err) {
+    // Silent: createImageBitmap can fail on some setups (e.g. WebGPU canvas edge cases)
+  } finally {
+    hyperCapturePending = false;
+  }
+}
+
+function exportHyperPNG() {
+  // Compose a 512×512 contact sheet (8×8), each tile is a downscaled 512×512 miniframe
+  const out = document.createElement('canvas');
+  out.width = HYPER_SIZE;
+  out.height = HYPER_SIZE;
+  const ctx = out.getContext('2d', { alpha:true });
+  ctx.clearRect(0,0,out.width,out.height);
+
+  const cols = 8, rows = 8;
+  const tile = Math.floor(HYPER_SIZE / cols); // 64
+
+  // Newest first, row-major (top-left newest)
+  for (let i = 0; i < HYPER_N; i++) {
+    const srcIdx = (hyperHead - i + HYPER_N) % HYPER_N;
+    const bmp = hyperFrames[srcIdx];
+    if (!bmp) continue;
+    const x = (i % cols) * tile;
+    const y = Math.floor(i / cols) * tile;
+    ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, x, y, tile, tile);
+  }
+
+  out.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `tempolulu_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }, 'image/png');
+}
+
 function historySnap() {
   return {
     nodes:       JSON.stringify(ecs.nodes),
@@ -520,6 +585,11 @@ function snapshot() {
   if (historyLock) return;
   historyIdx++;
   history[historyIdx] = historySnap();
+
+  // Also capture a slim rolling visual frame (last 64) for "tempolulu" export.
+  // Fire-and-forget; internally throttled.
+  captureHyperFrame();
+
   // Stara przyszłość NIE jest czyszczona — zostaje jako boczna galeria
   // Circular cap: gdy taśma za długa, wyrzucamy najstarsze
   if (historyIdx >= HISTORY_MAX) {
@@ -1107,6 +1177,7 @@ function renderUI() {
     // Export / Import (no keybindings)
     pushGroup([
       { kind:'action', act:'export', _key:null, front:null, label:'Eksport .tpx', value:'', rawAttrs:`data-action="export" style="cursor:pointer"` },
+      { kind:'action', act:'hyperpng', _key:null, front:null, label:'Eksport Hyper PNG', value:'tempolulu', rawAttrs:`data-action="hyperpng" style="cursor:pointer"` },
       { kind:'action', act:'import', _key:null, front:null, label:'Import .tpx',  value:'', rawAttrs:`data-action="import" style="cursor:pointer"` },
     ]);
   }
@@ -1366,6 +1437,7 @@ function drawInspect() {
 function dispatchAction(act, dir = 1) {
   if (act === 'export') { exportTpx(); return; }
   if (act === 'import') { importTpx(); return; }
+  if (act === 'hyperpng') { exportHyperPNG(); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
