@@ -456,11 +456,10 @@ let idCounter = 100;
 function newId() { return 'n' + (idCounter++); }
 
 const ecs = {
-  focus: 'list',
-  // listCursor = selected node; listNavCursor = keyboard focus row in the LEFT column (nodes + menu rows)
+  // listCursor = selected node (node index)
   listCursor: 0,
-  listNavCursor: 0,
-  propCursor: 0,
+  // unified UI navigation: one pane + one cursor
+  ui: { pane: 'left', cursor: 0 },
   nodes: [
     { id:newId(), type:'tpx', active:true, name:'Strumień A',
       props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true,
@@ -564,7 +563,8 @@ function addNode(type) {
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
-  ecs.listNavCursor = ecs.listCursor;
+  ecs.ui.pane = 'left';
+  ecs.ui.cursor = ecs.listCursor;
   syncECS(true); buildRenderProps(); renderUI();
 }
 
@@ -580,7 +580,8 @@ function deleteNode(index) {
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
-  ecs.listNavCursor = ecs.listCursor;
+  ecs.ui.pane = 'left';
+  ecs.ui.cursor = ecs.listCursor;
   syncECS(true); buildRenderProps(); renderUI();
 }
 
@@ -772,11 +773,14 @@ function buildRenderProps() {
       });
     }
   }
-
-  if (ecs.propCursor >= state.renderProps.length) ecs.propCursor = state.renderProps.length-1;
-  if (ecs.propCursor < 0) ecs.propCursor = 0;
-  // skip headers
-  while (state.renderProps[ecs.propCursor]?.logic === 'header') ecs.propCursor++;
+  // keep unified cursor sane when props pane is active
+  if (!ecs.ui) ecs.ui = { pane:'left', cursor:0 };
+  if (ecs.ui.pane === 'props') {
+    if (ecs.ui.cursor >= state.renderProps.length) ecs.ui.cursor = state.renderProps.length-1;
+    if (ecs.ui.cursor < 0) ecs.ui.cursor = 0;
+    while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor < state.renderProps.length-1) ecs.ui.cursor++;
+    while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor > 0) ecs.ui.cursor--;
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -935,13 +939,9 @@ function renderUI() {
 
     return `<div class="${cls}" ${rawAttrs}><span class="row-keys">${frontHtml}</span><span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
   }
-
-  const isListFocus = ecs.focus === 'list';
-
   // ── LEFT COLUMN: layers + menu ──────────────────────────────────────
   const leftItems = [];
-  const isLeftActive = i => ecs.focus === 'list' && ecs.listNavCursor === i;
-
+  const isLeftActive = i => ecs.ui.pane === 'left' && ecs.ui.cursor === i;
   // ── Left column header ──────────────────────────────────────────────
   let listHtml = `<div class="ph">
     <span class="row-keys">${kb('?')}</span>
@@ -957,8 +957,7 @@ function renderUI() {
 
     const isSelNode  = nodeIdx === ecs.listCursor;
     const activeRow  = isLeftActive(itemIdx);
-    const selButIdle = isSelNode && ecs.focus !== 'list';
-
+    const selButIdle = isSelNode && !activeRow;
     const dId = getDisplayId(n);
     const front = n.type==='tpx' && n.colors
       ? { type:'thumb', html:tpxBadge(n) }
@@ -1076,7 +1075,7 @@ function renderUI() {
   const selNode = ecs.nodes[ecs.listCursor];
 
   if (selNode) {
-    const inProps = ecs.focus === 'props';
+    const inProps = ecs.ui.pane === 'props';
     const dId = getDisplayId(selNode);
 
     // Header row: same height as all other rows, acts as props/list focus toggle
@@ -1089,7 +1088,7 @@ function renderUI() {
 
     state.renderProps.forEach((p, idx) => {
       if (p.logic === 'header') { propsHtml += sep(); return; }
-      const isActive = idx === ecs.propCursor && inProps;
+      const isActive = idx === ecs.ui.cursor && inProps;
 
       let front = null;
       if (p.badge) {
@@ -1116,8 +1115,17 @@ function renderUI() {
   }
 
   state.leftItems = leftItems;
-  if (!Number.isFinite(ecs.listNavCursor)) ecs.listNavCursor = 0;
-  ecs.listNavCursor = Math.max(0, Math.min(ecs.listNavCursor, Math.max(0, leftItems.length - 1)));
+    // Clamp unified cursor to active pane
+  if (!ecs.ui) ecs.ui = { pane:'left', cursor:0 };
+  if (!Number.isFinite(ecs.ui.cursor)) ecs.ui.cursor = 0;
+  if (ecs.ui.pane === 'left') {
+    ecs.ui.cursor = Math.max(0, Math.min(ecs.ui.cursor, Math.max(0, leftItems.length - 1)));
+  } else {
+    ecs.ui.cursor = Math.max(0, Math.min(ecs.ui.cursor, Math.max(0, state.renderProps.length - 1)));
+    // skip headers
+    while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor < state.renderProps.length-1) ecs.ui.cursor++;
+    while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor > 0) ecs.ui.cursor--;
+  }
 
   hud.innerHTML = `<div class="col col--list">${listHtml}</div><div class="col col--props">${propsHtml}</div>`;
   drawInspect();
@@ -1174,14 +1182,15 @@ function drawInspect() {
 // INPUT
 // ══════════════════════════════════════════════════════════════════════
 function leftItem() {
-  return state.leftItems?.[ecs.listNavCursor] || null;
+  if (ecs.ui?.pane !== 'left') return null;
+  return state.leftItems?.[ecs.ui.cursor] || null;
 }
 function execLeftItem(item, dir = 0, force = false) {
   if (!item) return;
   if (item.kind === 'node') {
     ecs.listCursor = item.nodeIdx;
     buildRenderProps();
-    if (force) { ecs.focus = 'props'; ecs.propCursor = 0; buildRenderProps(); }
+    if (force) { ecs.ui.pane = 'props'; ecs.ui.cursor = 0; buildRenderProps(); }
     renderUI();
     return;
   }
@@ -1239,8 +1248,10 @@ function execLeftItem(item, dir = 0, force = false) {
 }
 
 window.addEventListener("keydown", e => {
-  const k = e.key.toLowerCase();
+  const kRaw = e.key;
+  const k = (kRaw.length === 1) ? kRaw.toLowerCase() : kRaw;
 
+  // ── Global controls ────────────────────────────────────────────────
   if ((e.ctrlKey||e.metaKey) && k==='z') { e.preventDefault(); undo(); return; }
   if (k==='h') { state.hudMode=(state.hudMode+1)%3; renderUI(); return; }
   if (k==='0') { state.mulMode=state.mulMode===10?1:10; renderUI(); return; }
@@ -1249,7 +1260,8 @@ window.addEventListener("keydown", e => {
   if (k==='/') { state.mirror=(state.mirror+1)%lists.mirror.length; syncECS(false); renderUI(); return; }
   if (k==="'") { randomizeNode(ecs.nodes[ecs.listCursor]); return; }
   if (k===';') { state.accClear=true; syncECS(false); renderUI(); return; }
-  // r = rename selected node (global, works from list or props focus)
+
+  // rename selected node (global)
   if (k==='r' && ecs.nodes[ecs.listCursor]) {
     const n = ecs.nodes[ecs.listCursor];
     const name = prompt('Nowa nazwa:', n.name);
@@ -1257,85 +1269,103 @@ window.addEventListener("keydown", e => {
     return;
   }
 
-  if (e.key==='Escape') { if (ecs.focus==='props') { ecs.focus='list'; renderUI(); } return; }
-  if (e.key==='Enter' && ecs.focus==='list') {
+  // delete selected node (global)
+  if (k==='delete' || k==='backspace') { deleteNode(ecs.listCursor); return; }
+
+  // add nodes (global)
+  const addMap={'1':'tpx','2':'xpt','3':'stx'};
+  if (addMap[k]) { addNode(addMap[k]); return; }
+
+  // ── Unified UI navigation ──────────────────────────────────────────
+  if (!ecs.ui) ecs.ui = { pane:'left', cursor:0 };
+
+  // Tab toggles pane
+  if (kRaw === 'Tab') {
     e.preventDefault();
-    execLeftItem(leftItem(), 0, true);
+    ecs.ui.pane = (ecs.ui.pane === 'left') ? 'props' : 'left';
+    ecs.ui.cursor = 0;
+    // skip header if needed
+    if (ecs.ui.pane === 'props') {
+      while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor < state.renderProps.length-1) ecs.ui.cursor++;
+    }
+    renderUI();
     return;
   }
 
-  // Shift+↑↓ reorder same type
-  if (e.shiftKey && (e.key==='ArrowUp'||e.key==='ArrowDown') && ecs.focus==='list') {
-    const dir = e.key==='ArrowUp'?-1:1;
-    const ti = ecs.listCursor + dir;
-    if (ti>=0 && ti<ecs.nodes.length && ecs.nodes[ecs.listCursor].type===ecs.nodes[ti].type) {
-      [ecs.nodes[ecs.listCursor], ecs.nodes[ti]] = [ecs.nodes[ti], ecs.nodes[ecs.listCursor]];
-      ecs.listCursor = ti;
-      ecs.listNavCursor = ecs.listCursor;
-      syncECS(true); buildRenderProps(); renderUI();
+  // Escape always returns to left pane
+  if (kRaw === 'Escape') { ecs.ui.pane='left'; renderUI(); return; }
+
+  // Shift+↑↓ reorder same type (only when focused row is a node in left pane)
+  if (e.shiftKey && (kRaw==='ArrowUp'||kRaw==='ArrowDown') && ecs.ui.pane==='left') {
+    const it = leftItem();
+    if (it?.kind === 'node') {
+      const dir = (kRaw==='ArrowUp') ? -1 : 1;
+      const from = it.nodeIdx;
+      const to = from + dir;
+      if (to>=0 && to<ecs.nodes.length && ecs.nodes[from].type===ecs.nodes[to].type) {
+        [ecs.nodes[from], ecs.nodes[to]] = [ecs.nodes[to], ecs.nodes[from]];
+        ecs.listCursor = to;
+        ecs.ui.cursor = Math.max(0, Math.min(ecs.ui.cursor + dir, Math.max(0,(state.leftItems?.length||1)-1)));
+        syncECS(true); buildRenderProps(); renderUI();
+      }
     }
     return;
   }
 
-  if (e.key==='ArrowUp') {
-    if (ecs.focus==='list') {
-      ecs.listNavCursor = Math.max(0, ecs.listNavCursor - 1);
-      const it = leftItem();
-      if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
-      buildRenderProps();
-    }
-    else {
-      ecs.propCursor=Math.max(0,ecs.propCursor-1);
-      while (state.renderProps[ecs.propCursor]?.logic==='header' && ecs.propCursor>0) ecs.propCursor--;
-    }
-    renderUI(); return;
-  }
-  if (e.key==='ArrowDown') {
-    if (ecs.focus==='list') {
-      ecs.listNavCursor = Math.min(Math.max(0, (state.leftItems?.length||1) - 1), ecs.listNavCursor + 1);
-      const it = leftItem();
-      if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
-      buildRenderProps();
-    }
-    else {
-      ecs.propCursor=Math.min(state.renderProps.length-1,ecs.propCursor+1);
-      while (state.renderProps[ecs.propCursor]?.logic==='header' && ecs.propCursor<state.renderProps.length-1) ecs.propCursor++;
-    }
-    renderUI(); return;
-  }
-
-  // Left column: same behavior for keyboard and mouse (←/→ change values, Enter activates)
-  if (ecs.focus==='list' && (e.key==='ArrowLeft' || e.key==='ArrowRight')) {
-    const dir = e.key==='ArrowRight' ? 1 : -1;
-    execLeftItem(leftItem(), dir, true);
-    return;
-  }
-
-  if (ecs.focus==='list') {
-    const addMap={'1':'tpx','2':'xpt','3':'stx'};
-    if (addMap[k]) { addNode(addMap[k]); return; }
-    if (k==='delete'||k==='backspace') { deleteNode(ecs.listCursor); return; }
-    if (k==='o' && ecs.nodes.length>0) {
-      ecs.nodes[ecs.listCursor].active=!ecs.nodes[ecs.listCursor].active;
-      syncECS(true); buildRenderProps(); renderUI(); return;
-    }
-  }
-
-  if (ecs.focus==='props') {
-    const item = state.renderProps[ecs.propCursor];
-    if (!item) return;
-    if (e.key==='ArrowRight'||e.key==='ArrowLeft'||e.key==='Enter') {
-      const dir = e.key==='ArrowRight'?1:(e.key==='ArrowLeft'?-1:0);
-      handleLogicAction(item, dir, e.key==='Enter');
-      return;
-    }
-    // Shortcut keys in props panel
+  // Shortcut keys for props (work from anywhere)
+  if (k.length === 1) {
     const fi = state.renderProps.findIndex(p => p.keys?.includes(k));
     if (fi>=0) {
-      ecs.propCursor=fi;
+      ecs.ui.pane = 'props';
+      ecs.ui.cursor = fi;
+      // skip header safety
+      while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor < state.renderProps.length-1) ecs.ui.cursor++;
       const pd = state.renderProps[fi].def;
       const dir = pd?.keys?.[0]===k ? -1 : 1;
       handleLogicAction(state.renderProps[fi], dir, false);
+      return;
+    }
+  }
+
+  // Arrow navigation (up/down moves cursor inside active pane)
+  if (kRaw==='ArrowUp' || kRaw==='ArrowDown') {
+    const dir = (kRaw==='ArrowUp') ? -1 : 1;
+
+    if (ecs.ui.pane === 'left') {
+      const max = Math.max(0, (state.leftItems?.length||1) - 1);
+      ecs.ui.cursor = Math.max(0, Math.min(max, ecs.ui.cursor + dir));
+      const it = leftItem();
+      if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
+      buildRenderProps();
+      renderUI();
+      return;
+    } else {
+      const max = Math.max(0, state.renderProps.length - 1);
+      ecs.ui.cursor = Math.max(0, Math.min(max, ecs.ui.cursor + dir));
+      while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor < state.renderProps.length-1) ecs.ui.cursor++;
+      while (state.renderProps[ecs.ui.cursor]?.logic === 'header' && ecs.ui.cursor > 0) ecs.ui.cursor--;
+      renderUI();
+      return;
+    }
+  }
+
+  // Left/Right/Enter act on the focused row in active pane
+  if (kRaw==='ArrowLeft' || kRaw==='ArrowRight' || kRaw==='Enter') {
+    const force = (kRaw==='Enter');
+    const dir = (kRaw==='ArrowRight') ? 1 : (kRaw==='ArrowLeft' ? -1 : 0);
+
+    if (ecs.ui.pane === 'left') {
+      if (force) e.preventDefault();
+      execLeftItem(leftItem(), dir, true); // unified: treat as "interactive"
+      // Enter on a node opens props
+      if (force && leftItem()?.kind === 'node') { ecs.ui.pane='props'; ecs.ui.cursor=0; }
+      renderUI();
+      return;
+    } else {
+      const item = state.renderProps[ecs.ui.cursor];
+      if (!item) return;
+      handleLogicAction(item, dir, force);
+      return;
     }
   }
 });
@@ -1349,7 +1379,7 @@ hud.addEventListener('pointerdown', e => {
   if (visEl) {
     snapshot();
     const ni = +visEl.dataset.visIdx;
-    ecs.listNavCursor = ni;
+    ecs.listCursor = ni;
     ecs.nodes[ni].active = !ecs.nodes[ni].active;
     syncECS(true); buildRenderProps(); renderUI(); return;
   }
@@ -1360,27 +1390,42 @@ hud.addEventListener('pointerdown', e => {
     ecs.nodes[ecs.listCursor].active = !ecs.nodes[ecs.listCursor].active;
     syncECS(true); buildRenderProps(); renderUI(); return;
   }
-  // Props panel header → toggle focus (only in right col, not left col header)
+  // Props panel header → toggle pane
   const ph = e.target.closest('.ph');
-  if (ph && ph.closest('.col--props')) { ecs.focus = ecs.focus==='list'?'props':'list'; renderUI(); return; }
+  if (ph && ph.closest('.col--props')) {
+    ecs.ui.pane = (ecs.ui.pane === 'left') ? 'props' : 'left';
+    ecs.ui.cursor = 0;
+    renderUI();
+    return;
+  }
 
   const layerRow = e.target.closest('.row[data-idx]');
   if (layerRow) {
     const idx = +layerRow.dataset.idx;
-    if (layerRow.dataset.lnav) ecs.listNavCursor = +layerRow.dataset.lnav;
-    if (ecs.listCursor===idx && ecs.focus==='list') { ecs.focus='props'; ecs.propCursor=0; }
-    else { ecs.listCursor=idx; ecs.focus='list'; buildRenderProps(); }
-    renderUI(); return;
+    ecs.ui.pane = 'left';
+    if (layerRow.dataset.lnav) ecs.ui.cursor = +layerRow.dataset.lnav;
+
+    if (ecs.listCursor===idx && ecs.ui.pane==='left') {
+      // second click on selected node opens props
+      ecs.ui.pane='props';
+      ecs.ui.cursor=0;
+      buildRenderProps();
+    } else {
+      ecs.listCursor=idx;
+      buildRenderProps();
+    }
+    renderUI();
+    return;
   }
   const addRow = e.target.closest('[data-addtype]');
-  if (addRow) { if (addRow.dataset.lnav) ecs.listNavCursor = +addRow.dataset.lnav; addNode(addRow.dataset.addtype); return; }
+  if (addRow) { ecs.ui.pane='left'; if (addRow.dataset.lnav) ecs.ui.cursor = +addRow.dataset.lnav; addNode(addRow.dataset.addtype); return; }
 
   const ptsBtn = e.target.closest('[data-ptslist]');
-  if (ptsBtn) { if (ptsBtn.dataset.lnav) ecs.listNavCursor = +ptsBtn.dataset.lnav; execLeftItem({kind:'ptsList'}, 1, true); return; }
+  if (ptsBtn) { ecs.ui.pane='left'; if (ptsBtn.dataset.lnav) ecs.ui.cursor = +ptsBtn.dataset.lnav; execLeftItem({kind:'ptsList'}, 1, true); return; }
 
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn) {
-    if (actionBtn.dataset.lnav) ecs.listNavCursor = +actionBtn.dataset.lnav;
+    ecs.ui.pane='left'; if (actionBtn.dataset.lnav) ecs.ui.cursor = +actionBtn.dataset.lnav;
     const act = actionBtn.dataset.action;
     if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); }
     if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); }
@@ -1391,14 +1436,14 @@ hud.addEventListener('pointerdown', e => {
   }
 
   const pngBtn = e.target.closest('[data-png]');
-  if (pngBtn) { if (pngBtn.dataset.lnav) ecs.listNavCursor = +pngBtn.dataset.lnav; exportPNG(parseFloat(pngBtn.dataset.png)); return; }
+  if (pngBtn) { ecs.ui.pane='left'; if (pngBtn.dataset.lnav) ecs.ui.cursor = +pngBtn.dataset.lnav; exportPNG(parseFloat(pngBtn.dataset.png)); return; }
 
   const propRow = e.target.closest('.row[data-pidx]');
   if (propRow) {
     const pidx = +propRow.dataset.pidx;
     const item = state.renderProps[pidx];
     if (!item) return;
-    ecs.focus='props'; ecs.propCursor=pidx;
+    ecs.ui.pane='props'; ecs.ui.cursor=pidx;
     if (item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true);
     else if (item.def?.type==='list') handleLogicAction(item, 1, false);
     else if (item.def?.type==='action'||item.def?.type==='bool') handleLogicAction(item, 1, true);
@@ -1421,7 +1466,7 @@ hud.addEventListener('wheel', e => {
   const pidx = +row.dataset.pidx;
   const item = state.renderProps[pidx];
   if (!item || item.logic!=='prop' || !item.def?.step) return;
-  ecs.focus='props'; ecs.propCursor=pidx;
+  ecs.ui.pane='props'; ecs.ui.cursor=pidx;
   handleLogicAction(item, e.deltaY<0?1:-1, false);
 }, { passive:false });
 
