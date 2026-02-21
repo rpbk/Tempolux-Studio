@@ -534,6 +534,18 @@ function maxBits() {
   return ecs.nodes.filter(n => n.type==='tpx' && n.active).length * MAX_PTS;
 }
 
+// UI formatting helpers
+function formatPts(n) {
+  // Keep it intentionally simple and stable (used in HUD only)
+  const x = Math.max(0, Math.floor(Number(n) || 0));
+  if (x >= 1_000_000) {
+    const m = x / 1_000_000;
+    return (Math.round(m * 10) / 10).toString().replace(/\.0$/, '') + 'M';
+  }
+  if (x >= 1_000) return Math.round(x / 1_000) + 'k';
+  return String(x);
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // ECS OPERATIONS
 // ══════════════════════════════════════════════════════════════════════
