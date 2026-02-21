@@ -19,6 +19,8 @@
   --txt-ghost: #222; --txt-dim: #444; --txt-mute: #555; --txt-low: #666;
   --txt-mid: #777; --txt-base: #999; --txt-med: #bbb; --txt-high: #ddd;
   --txt-on: #fff; --txt-val: #888; --txt-val-hl: #ddd;
+  /* single-column HUD width */
+  --panel-w: 340px;
   --col-list-w: 200px; --col-props-w: 252px; --key-zone-w: 36px; --val-zone-w: 60px;
   --kb-size: 12px; --row-h: 16px;
   --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
@@ -30,7 +32,7 @@
 .col--props { width:var(--col-props-w); padding:var(--pad); overflow-y:auto; overflow-x:hidden; }
 .col--props::-webkit-scrollbar { width:2px; }
 .col--props::-webkit-scrollbar-thumb { background:var(--border-dim); }
-.col--single{ width:calc(var(--col-list-w) + var(--col-props-w)); }
+.col--single{ width:var(--panel-w); }
 
 /* ── Groups (row blocks) ──────────────────────────────────────────── */
 .group{display:flex;flex-direction:column;padding-bottom:var(--row-h);}
@@ -483,7 +485,12 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const state = {
   panX:0, panY:0, zoom:0.8, sceneRot:0, bgMode:3, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
-  redrawAll:false, mulMode:1, hudMode:1, presentDirty:true, flashMsg:null,
+  redrawAll:false,
+  // mulMode = numeric step multiplier for prop nudges (kept, but not shown as UI row now)
+  mulMode:1,
+  // exportScale = 1x/2x/4x used by PNG exporter UI rows
+  exportScale:1,
+  hudMode:1, presentDirty:true, flashMsg:null,
   leftItems: [],
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
@@ -723,7 +730,8 @@ function buildRenderProps() {
     rawAttrs: `data-pidx="0" style="cursor:pointer"`,
     hl: true
   });
-  state.renderProps.push({ logic:'action_random', lbl:'wylosuj', valStr:'', keys:["'"] });NODE_PROPS[n.type].forEach(pKey => {
+  state.renderProps.push({ logic:'action_random', lbl:'wylosuj', valStr:'', keys:["'"] });
+  NODE_PROPS[n.type].forEach(pKey => {
     if (pKey.startsWith('_sep_')) {
       state.renderProps.push({ logic:'groupbreak' });
       return;
@@ -1015,10 +1023,12 @@ function renderUI() {
     g.push(actionRow({label:'tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
     g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
     g.push(actionRow({label:'siatka', key:'g', act:'grid', value: state.showGrid ? 'TAK':'nie'}));
-    g.push(actionRow({label:'1x', key:'1', act:'mul1', value: state.mulMode===1?'TAK':'nie'}));
-    g.push(actionRow({label:'2x', key:'2', act:'mul2', value: state.mulMode===2?'TAK':'nie'}));
-    g.push(actionRow({label:'4x', key:'4', act:'mul4', value: state.mulMode===4?'TAK':'nie'}));
-    g.push(actionRow({label:'limit', key:'l', act:'ptsList', value: formatPts(state.ptsLimit)}));
+    // PNG export scale (used by exportPNG)
+    g.push({ kind:'png', scale:1, front:null, label:'1x', value: state.exportScale===1?'TAK':'nie', rawAttrs:`data-png="1" style="cursor:pointer"` });
+    g.push({ kind:'png', scale:2, front:null, label:'2x', value: state.exportScale===2?'TAK':'nie', rawAttrs:`data-png="2" style="cursor:pointer"` });
+    g.push({ kind:'png', scale:4, front:null, label:'4x', value: state.exportScale===4?'TAK':'nie', rawAttrs:`data-png="4" style="cursor:pointer"` });
+    // Point budget preset (MAX_PTS)
+    g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:{type:'key', text:'•'}, rawAttrs:''});
     g.push({kind:'stat', label:'maksymalnie', value: formatPts(state.ptsLimit), front:{type:'key', text:'•'}, rawAttrs:''});
     pushGroup(g);
@@ -1026,34 +1036,50 @@ function renderUI() {
 
   // Level 1 (node detail)
   if (ecs.ui.level === 1) {
-    const n = ecs.nodes[ecs.listCursor];
-    const top = [{
-      kind:'rename',
-      front:{type:'key', text:'R'},
-      label:'PARAMETRY',
-      value:n ? n.name : '',
-      rawAttrs:`data-rename="1" style="cursor:pointer"`
-    }];
-    pushGroup(top);
+    buildRenderProps(); // fills state.renderProps (rename, random, props, toggles, groupbreaks)
 
-    buildRenderProps(); // updates state.renderProps
-    const props = state.renderProps.map((p, idx) => {
-      const front = p.keys?.length ? {type:'key2', texts:p.keys} : {type:'key', text:''};
-      const icon = p.logic?.startsWith('toggle_') ? (p.bool ? '●' : '○') : null;
-      const value = p.value ?? p.str ?? p.val ?? '';
-      return {
-        kind:'prop',
+    let cur = [];
+    const flush = () => { if (cur.length) { pushGroup(cur); cur = []; } };
+
+    for (let idx=0; idx<state.renderProps.length; idx++) {
+      const p = state.renderProps[idx];
+      if (!p) continue;
+
+      if (p.logic === 'groupbreak') { flush(); continue; }
+
+      // Build front: badge > keys > empty
+      let front = null;
+      if (p.badge) {
+        if (p.badge.type === 'tpx' && p.badge.colors) {
+          front = { type:'thumb', html: `<span class="thumb" style="${thumbStyle(p.badge.colors)}"></span>` };
+        } else {
+          front = { type:'key', text: p.badge.text, ktype: p.badge.type };
+        }
+      } else if (p.keys?.length) {
+        front = (p.keys.length <= 1) ? { type:'key', text: p.keys[0] } : { type:'key2', texts:p.keys };
+      }
+
+      // Value
+      const value = (p.valStr ?? p.value ?? p.str ?? p.val ?? '');
+      const label = (p.lbl ?? p.label ?? p.key ?? '');
+
+      // Icon for visibility toggle (rename row)
+      const icon = p.icon || null;
+      const iconAttrs = p.iconAttrs || '';
+
+      cur.push({
+        kind: (p.logic === 'action_rename') ? 'rename' : 'prop',
         pidx: idx,
         front,
-        label: p.label || p.key || '',
-        value: value,
+        label,
+        value,
         hl: !!p.hl,
         icon,
-        rawAttrs:`data-pidx="${idx}" style="cursor:pointer"`
-      };
-    });
-    // group props into blocks: if you later add sections, keep as one group now
-    pushGroup(props);
+        iconAttrs,
+        rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
+      });
+    }
+    flush();
   }
 
   // ── Cursor binding: focus new node row if requested ──────────────────
@@ -1082,10 +1108,15 @@ function renderUI() {
       } else if (r.kind==='add') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
-        const sel = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || (r.act==='mul1' && state.mulMode===1) || (r.act==='mul2' && state.mulMode===2) || (r.act==='mul4' && state.mulMode===4);
+        const sel = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
         ghtml += row({ active, sel: sel && !active, front:r.front, label:r.label, value:r.value||'', hl:sel, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:active, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+      } else if (r.kind==='png') {
+        const sel = (state.exportScale === r.scale);
+        ghtml += row({ active, sel: sel && !active, front:r.front, label:r.label, value:r.value||'', hl:sel, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+      } else if (r.kind==='ptsList') {
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
@@ -1170,7 +1201,16 @@ function execLeftItem(item, dir = 0, force = false) {
     return;
   }
   if (item.kind === 'png') {
-    if (force) exportPNG(item.scale);
+    // Left/Right selects export scale, Enter/Click exports
+    if (dir !== 0) {
+      state.exportScale = item.scale;
+      renderUI();
+      return;
+    }
+    if (force) {
+      state.exportScale = item.scale;
+      exportPNG(item.scale);
+    }
     return;
   }
   if (item.kind === 'pts') {
@@ -1365,15 +1405,19 @@ hud.addEventListener('pointerdown', e => {
     syncECS(true); renderUI(); return;
   }
 
-  // Rename row
-  const rn = e.target.closest('[data-rename]');
-  if (rn) {
-    if (ecs.ui.level !== 1) return;
-    const n = ecs.nodes[ecs.listCursor];
-    const nn = prompt('Nazwa warstwy:', n?.name || '');
-    if (nn != null && n) { snapshot(); n.name = (nn+'').trim() || n.name; syncECS(false); }
-    renderUI(); return;
+  // PNG export rows
+  const pngRow = e.target.closest('[data-png]');
+  if (pngRow) {
+    const scale = +pngRow.dataset.png || 1;
+    state.exportScale = scale;
+    exportPNG(scale);
+    renderUI();
+    return;
   }
+
+  // Point budget preset list
+  const ptsl = e.target.closest('[data-ptsl]');
+  if (ptsl) { execLeftItem({kind:'ptsList'}, 1, true); return; }
 
   // Node row
   const layerRow = e.target.closest('.row[data-idx]');
@@ -1414,9 +1458,6 @@ hud.addEventListener('pointerdown', e => {
     if (act === 'bg')     { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode===4) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
     if (act === 'rot')    { state.sceneRot = 0; syncECS(false); renderUI(); return; }
     if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-    if (act === 'mul1')   { state.mulMode = 1; syncECS(false); renderUI(); return; }
-    if (act === 'mul2')   { state.mulMode = 2; syncECS(false); renderUI(); return; }
-    if (act === 'mul4')   { state.mulMode = 4; syncECS(false); renderUI(); return; }
     if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, 1, true); return; }
     return;
   }
@@ -1433,7 +1474,7 @@ hud.addEventListener('pointerdown', e => {
     ecs.ui.cursor = lnav;
 
     const t = item.def?.type;
-    if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random') handleLogicAction(item, 1, true);
+    if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true);
     else if (t === 'list') handleLogicAction(item, 1, false);
     renderUI();
   }
