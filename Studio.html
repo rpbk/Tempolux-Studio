@@ -7,13 +7,13 @@
 <style>
   html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
-  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:12px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:14px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
   .hud.hidden { opacity:0; pointer-events:none; }
 
 :root {
   --u: 4px; --font: "Menlo","Consolas","Monaco",monospace;
   --font-size: 12px; --font-xs: 10px; --font-sm: 11px;
-  --bg: #050505; --bg-panel: rgba(0,0,0,0.82);
+  --bg: #050505; --bg-panel: rgba(0,0,0,0.86);
   --bg-ph: #141414;
   --bg-active: #ef3333; --border: #181818; --border-dim: #222; --border-kb: #2a2a2a;
   --txt-ghost: #222; --txt-dim: #444; --txt-mute: #555; --txt-low: #666;
@@ -25,6 +25,9 @@
   --kb-size: 12px; --row-h: 16px;
   --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
 }
+
+.ttl{ color:#25e38a; letter-spacing:0.5px; }
+.ttl2{ color:#25e38a; }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
 .col { display:flex; flex-direction:column; background:var(--bg-panel); padding:var(--pad); gap:0; }
@@ -47,20 +50,17 @@
 }
 
 /* Hover: colour-only, zero layout change */
-.row:hover:not(.row--active):not(.row--muted) { background:rgba(255,255,255,0.05); }
+.row:hover:not(.row--active):not(.row--muted) { background:rgba(255,255,255,0.04); }
 .row:hover:not(.row--active):not(.row--muted) .row-lbl  { color:var(--txt-high); }
 .row:hover:not(.row--active):not(.row--muted) .row-val  { color:var(--txt-med); }
 .row:hover:not(.row--active):not(.row--muted) .row-icon { color:var(--txt-high); }
 
-/* aktywny = keyboard cursor position: subtle white outline + fill */
-.row--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
+.row--active { background:var(--bg-active); }
 .row--active .row-lbl  { color:var(--txt-on); }
-.row--active .row-val  { color:var(--txt-high); }
+.row--active .row-val  { color:var(--txt-on); }
 .row--active .row-icon { color:var(--txt-on); }
-.row--active .kb       { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
 
-/* sel = selected node (listCursor, not keyboard cursor): blue dashed outline */
-.row--sel  { outline:1px dashed #4488ff; outline-offset:-1px; }
+.row--sel  { outline:1px solid rgba(255,255,255,0.72); outline-offset:-1px; }
 .row--muted { opacity:0.28; }
 
 /* ── Row slots ───────────────────────────────────────────────────────── */
@@ -94,14 +94,19 @@
 /* ── Key badges ──────────────────────────────────────────────────────── */
 .kb {
   display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb); color:var(--txt-low);
+  border:1px solid rgba(255,255,255,0.82);
+  color:rgba(255,255,255,0.92);
   font-size:var(--font-xs); height:var(--kb-size); min-width:var(--kb-size);
   padding:0 2px; box-sizing:border-box; flex-shrink:0; line-height:1;
+  background:rgba(0,0,0,0.10);
 }
+.kb--empty{opacity:.35;}
+
+.row--active .kb                      { border-color:rgba(255,255,255,.55); color:var(--txt-on); }
 .kb--tpx,.kb--xpt,.kb--stx           { border-color:var(--border-dim); color:var(--txt-base); }
 .row--active .kb--tpx,
 .row--active .kb--xpt,
-.row--active .kb--stx                 { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
+.row--active .kb--stx                 { border-color:var(--txt-on); color:var(--txt-on); }
 .kb--thumb                            { width:var(--kb-size); height:var(--kb-size); border-color:var(--border-kb); padding:0; }
 .row--active .kb--thumb               { border-color:var(--txt-on); }
 /* Wide key fills the whole key zone */
@@ -125,7 +130,7 @@
   margin-bottom:1px;
 }
 .ph:hover:not(.ph--active) { background:rgba(255,255,255,0.06); }
-.ph--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
+.ph--active { background:var(--bg-active); }
 .ph--active .row-lbl  { color:var(--txt-on); }
 .ph--active .row-val  { color:var(--txt-on); }
 .ph--active .row-icon { color:var(--txt-on); }
@@ -441,12 +446,12 @@ const PROP_DEF = {
   alpha:   { lbl:'przez',    step:0.05, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
-  shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['i'] },
+  shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['j'] },
   ltype:   { lbl:'typ',      type:'list', opts:lists.ltype, keys:['k'] },
-  // STX: single "limit" list (sets both limitA/limitB) — kept for legacy stxLimit logic
+  // STX: single "limit" list (sets both limitA/limitB)
   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] },
-  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['g','h'] },
-  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['b','y'] },
+  limitA:  { lbl:'rozm A',   step:0.05, format:v=>v.toFixed(2), keys:['g','h'] },
+  limitB:  { lbl:'rozm B',   step:0.05, format:v=>v.toFixed(2), keys:['y','b'] },
   gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['n','m'] }
 };
 
@@ -454,7 +459,8 @@ const PROP_DEF = {
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
   xpt:  ['gravStr','x','y'],
-  stx:  ['shape','ltype','limitA','limitB','x','y']
+  // STX: single limit control (list)
+  stx:  ['shape','ltype','limit','x','y']
 };
 const SEP_LABELS = { '_sep_gen':'bity & ziarno', '_sep_emit':'ruch & forma', '_sep_mat':'wygląd' };
 
@@ -491,7 +497,7 @@ const state = {
   mulMode:1,
   // exportScale = 1x/2x/4x used by PNG exporter UI rows
   exportScale:1,
-  hudMode:1, presentDirty:true, flashMsg:null,
+  hudMode:1, inspectMode:false, presentDirty:true, flashMsg:null,
   leftItems: [],
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
@@ -724,25 +730,31 @@ function buildRenderProps() {
   const n = ecs.nodes[ecs.listCursor];
   if (!n) return;
 
-    // Header row 0: [Esc] Wróć — back to list
-  state.renderProps.push({ logic:'action_back', lbl:'Wróć', valStr:'', keys:['Escape'],
-    rawAttrs:`data-pidx="0" style="cursor:pointer"`, _backRow: true
-  });
-  // Header row 1: node ordinal + type icon + visibility (not in lnav, just visual)
-  state.renderProps.push({ logic:'node_identity', lbl:'', valStr:'', _identityRow: true });
-  // Row: Nazwa (rename)
-  state.renderProps.push({ logic:'action_rename', lbl:'Nazwa', valStr:n.name, keys:['\\'],
-    icon: (n.active ? '◉' : '◎'),
+    // Header row (rename) + randomize
+  state.renderProps.push({ logic:'action_rename', lbl:'PARAMETRY', valStr:n.name, keys:['R'],
+    icon: (n.active ? '●' : '○'),
     iconAttrs: `data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`,
-    rawAttrs: `data-pidx="2" style="cursor:pointer"`,
+    rawAttrs: `data-pidx="0" style="cursor:pointer"`,
     hl: true
   });
-  state.renderProps.push({ logic:'action_random', lbl:'Wylosuj', valStr:'', keys:["'"] });
+  state.renderProps.push({ logic:'action_random', lbl:'wylosuj', valStr:'', keys:["'"] });
   NODE_PROPS[n.type].forEach(pKey => {
     if (pKey.startsWith('_sep_')) {
       state.renderProps.push({ logic:'groupbreak' });
       return;
     }
+    // STX "limit" is a virtual prop (sets both limitA/limitB)
+    if (n.type === 'stx' && pKey === 'limit') {
+      const pDef = PROP_DEF.limit;
+      const cur = Number.isFinite(n.props.limitA) ? n.props.limitA : 0.2;
+      let idx = 0;
+      for (let i=0;i<LIMIT_VALS.length;i++) {
+        if (Math.abs(LIMIT_VALS[i]-cur) < Math.abs(LIMIT_VALS[idx]-cur)) idx = i;
+      }
+      state.renderProps.push({ logic:'stxLimit', key:'limit', lbl:pDef.lbl, valStr:pDef.opts[idx], keys:pDef.keys||[], def:pDef, idx });
+      return;
+    }
+
     const pDef = PROP_DEF[pKey];
     let val  = n.props[pKey];
     let vStr = pDef.format ? pDef.format(val) : String(val);
@@ -924,6 +936,7 @@ function renderUI() {
     active = false, sel = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
+    valStyle = '',
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
@@ -934,13 +947,14 @@ function renderUI() {
 
     let frontHtml = '';
     if (front?.type === 'key')   frontHtml = kb(front.text, front.ktype);
-    if (front?.type === 'key2')  frontHtml = (front.texts||[]).map(t => kb(t)).join('');
+    if (front?.type === 'key2')  frontHtml = (front.texts||[]).map(t => kb(t||' ', (!t ? 'empty' : null))).join('');
     if (front?.type === 'thumb') frontHtml = front.html;
     if (front?.type === 'wide')  frontHtml = `<span class="kb kb--wide">${front.text}</span>`;
 
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
-    return `<div class="${cls}" ${rawAttrs}>${frontHtml}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    const vs = valStyle ? ` style="${valStyle}"` : '';
+    return `<div class="${cls}" ${rawAttrs}>${frontHtml}<span class="row-lbl">${label}</span><span class="${valCls}"${vs}>${value}</span>${iconHtml}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -969,7 +983,7 @@ function renderUI() {
   function actionRow({label, key, act, value=''}) {
     return {
       kind:'action', act,
-      front: key ? {type:'key', text:key} : null,
+      front: {type:'key2', texts:[key||'', '']},
       label, value,
       rawAttrs:`data-action="${act}" style="cursor:pointer"`
     };
@@ -985,64 +999,85 @@ function renderUI() {
     };
   }
 
-  // Level 0 (root)
-  if (ecs.ui.level === 0) {
-    pushGroup([{
-      kind:'action', act:'hud',
-      front:{type:'key', text:'H'},
-      label:'Howaj',
-      value:'TPXPT',
-      rawAttrs:`data-action="hud" style="cursor:pointer"`
-    }, {
-      kind:'action', act:'grid',
-      front:{type:'key', text:'i'},
-      label:'Inwestygacja',
-      value: state.showGrid ? 'TAK':'nie',
-      rawAttrs:`data-action="grid" style="cursor:pointer"`
-    }]);
-
-    pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj Tempolux`,
-        value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
-        rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj Xulopmet`,
-        value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
-        rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj Septix`,
-        value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
-        rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
-    ]);
-
-    // layers grouped by type
-    for (const t of TYPE_ORDER) {
-      const idxs = [];
-      for (let i=0;i<ecs.nodes.length;i++) if (ecs.nodes[i].type===t) idxs.push(i);
-      if (!idxs.length) continue;
-      pushGroup(idxs.map(nodeRow));
-    }
-
-    // globals (previous left column menu)
-    const g = [];
-    g.push(actionRow({label:'Radom', key:"'", act:'random'}));
-    g.push(actionRow({label:'Akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
-    g.push(actionRow({label:'Wyczyść', key:'0', act:'clear'}));
-    g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
-    g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
-    g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    // PNG export: single row cycling 1x/2x/4x
-    const pngScales = [1,2,4];
-    const nextPng = pngScales[(pngScales.indexOf(state.exportScale)+1) % pngScales.length];
-    g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` });
-    // Point budget preset (MAX_PTS)
-    g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
-    g.push({kind:'stat', label:'GPU', value: `${Math.round(MAX_PTS*8*16/1024/1024)}MB`, front:null, rawAttrs:''});
-    g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:null,
-      rawAttrs:'', _cls:'stat-currently'});
-    g.push({kind:'stat', label:'maksymalnie', value: formatPts(maxBits()), front:null, rawAttrs:''});
-    pushGroup(g);
+  function typeCount(type){ let c=0; for (const n of ecs.nodes) if (n.type===type) c++; return c; }
+  function typeTopRow(type, key) {
+    const col = (type==='tpx') ? '#ef3333' : (type==='xpt') ? '#2aa7ff' : '#ffd43b';
+    return {
+      kind:'add', addType:type,
+      front:{type:'key', text:key, ktype:type},
+      label:TYPE_LABEL[type],
+      value:String(typeCount(type)),
+      hl:true,
+      rawAttrs:`data-addtype="${type}" style="cursor:pointer"`,
+      _valStyle:`color:${col}`
+    };
   }
 
+  // Level 0 (root)
+if (ecs.ui.level === 0) {
+  // Row #0: HUD toggle (H) + title
+  pushGroup([{
+    kind:'action', act:'hud',
+    front:{type:'key2', texts:['H','']},
+    label:'Howaj',
+    value:'TPXPT',
+    hl:true,
+    rawAttrs:`data-action="hud" style="cursor:pointer"`
+  }]);
+
+  // Row #1: Investigation toggle (I) — controls grid+unity+overlay
+  pushGroup([{
+    kind:'action', act:'inspect',
+    front:{type:'key2', texts:['i','']},
+    label:'Inwestygacja',
+    value: state.inspectMode ? 'TAK' : 'nie',
+    rawAttrs:`data-action="inspect" style="cursor:pointer"`
+  }]);
+
+  // Add type rows (also show counts)
+  pushGroup([
+    typeTopRow('tpx','1'),
+    typeTopRow('xpt','2'),
+    typeTopRow('stx','3'),
+  ]);
+
+  // layers grouped by type
+  for (const t of TYPE_ORDER) {
+    const idxs = [];
+    for (let i=0;i<ecs.nodes.length;i++) if (ecs.nodes[i].type===t) idxs.push(i);
+    if (!idxs.length) continue;
+    pushGroup(idxs.map(nodeRow));
+  }
+
+  // globals (single list)
+  const g = [];
+  g.push(actionRow({label:'Tło',     key:'b', act:'bg',     value: lists.bg[state.bgMode]}));
+  g.push(actionRow({label:'Lustra',  key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
+  g.push(actionRow({label:'Radom',   key:"`", act:'random', value:''}));
+  g.push(actionRow({label:'Obrót',   key:'o', act:'rot',    value: `${Math.round(state.sceneRot)}°`}));
+
+  // PNG export: one row, arrows/wheel change scale, enter exports
+  g.push({
+    kind:'pngList',
+    front:{type:'key2', texts:['','']},
+    label:'Png',
+    value: `${state.exportScale}x`,
+    rawAttrs:`data-pnglist="1" style="cursor:pointer"`
+  });
+
+  g.push(actionRow({label:'Akumuluj', key:';', act:'acc',   value: state.accumulate ? 'TAK':'nie'}));
+  g.push(actionRow({label:'Wyczyść',  key:'0', act:'clear', value:''}));
+
+  // Point budget preset list
+  g.push({ kind:'ptsList', front:{type:'key2', texts:['L','']}, label:'Limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
+  g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:{type:'key2', texts:['','']}, rawAttrs:''});
+  g.push({kind:'stat', label:'maksymalnie', value: formatPts(state.ptsLimit), front:{type:'key2', texts:['','']}, rawAttrs:''});
+  pushGroup(g);
+}
+
+// Level 1 (node detail)
   // Level 1 (node detail)
+
   if (ecs.ui.level === 1) {
     buildRenderProps(); // fills state.renderProps (rename, random, props, toggles, groupbreaks)
 
@@ -1055,25 +1090,6 @@ function renderUI() {
 
       if (p.logic === 'groupbreak') { flush(); continue; }
 
-      // Special: back row (Esc Wróć)
-      if (p.logic === 'action_back') {
-        cur.push({ kind:'back', pidx:idx, front:{type:'key', text:'Esc'}, label:'Wróć', value:'', rawAttrs:`data-pidx="${idx}" style="cursor:pointer"` });
-        continue;
-      }
-      // Special: node identity row (ordinal + icon + visibility)
-      if (p.logic === 'node_identity') {
-        const n2 = ecs.nodes[ecs.listCursor];
-        if (n2) {
-          const dId = getDisplayId(n2);
-          const front2 = (n2.type==='tpx' && n2.colors)
-            ? { type:'thumb', html: tpxBadge(n2) }
-            : { type:'key', text: dId, ktype: n2.type };
-          cur.push({ kind:'identity', front: front2, label:'', value:'', icon:'◁',
-            iconAttrs:`data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`, rawAttrs:'' });
-        }
-        continue;
-      }
-
       // Build front: badge > keys > empty
       let front = null;
       if (p.badge) {
@@ -1083,7 +1099,7 @@ function renderUI() {
           front = { type:'key', text: p.badge.text, ktype: p.badge.type };
         }
       } else if (p.keys?.length) {
-        front = (p.keys.length <= 1) ? { type:'key', text: p.keys[0] } : { type:'key2', texts:p.keys };
+        front = { type:'key2', texts: [p.keys[0] || '', p.keys[1] || ''] };
       }
 
       // Value
@@ -1128,27 +1144,15 @@ function renderUI() {
     let ghtml = '';
     for (const r of gr) {
       const active = (fi === ecs.ui.cursor);
-      if (r.kind==='back') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='identity') {
-        // Always rendered, not keyboard-navigable (fi not incremented below)
-        ghtml += `<div class="row" style="opacity:0.6">${
-          r.front?.type==='thumb' ? r.front.html :
-          `<span class="row-keys" style="padding-left:var(--pad)"><span class="kb kb--${r.front?.ktype||''}">${r.front?.text||''}</span></span>`
-        }<span class="row-lbl"></span><span class="row-val"></span><span class="row-icon" ${r.iconAttrs||''}>${r.icon||''}</span></div>`;
-        fi++; // identity still takes a slot but is not interactive
-        continue;
-      } else if (r.kind==='node') {
+      if (r.kind==='node') {
         const isSel = r.nodeIdx === ecs.listCursor;
         ghtml += row({ active, sel:isSel && !active, muted: !ecs.nodes[r.nodeIdx].active && !active,
           front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='add') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:!!r.hl, valStyle:r._valStyle||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
         const sel = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
         ghtml += row({ active, sel: sel && !active, front:r.front, label:r.label, value:r.value||'', hl:sel, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='pngCycle') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:active, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='png') {
@@ -1159,10 +1163,9 @@ function renderUI() {
       } else if (r.kind==='prop') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
-        const statCls = r._cls || '';
-        const statHtml = row({ active:false, stat:true, front:r.front, label:r.label, value:r.value||'' });
-        // inject extra class if needed
-        ghtml += statCls ? statHtml.replace('row row--stat', `row row--stat ${statCls}`) : statHtml;
+        ghtml += row({ active:false, stat:true, front:r.front, label:r.label, value:r.value||'' });
+      } else if (r.kind==='faux') {
+        ghtml += row({ active, front:r.front, label:'', value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       }
       fi++;
     }
@@ -1237,7 +1240,7 @@ function execLeftItem(item, dir = 0, force = false) {
     return;
   }
   if (item.kind === 'add') {
-    if (force) addNode(item.type);
+    if (force) addNode(item.addType);
     return;
   }
   if (item.kind === 'png') {
@@ -1252,6 +1255,22 @@ function execLeftItem(item, dir = 0, force = false) {
       exportPNG(item.scale);
     }
     return;
+
+if (item.kind === 'pngList') {
+  const order = [1,2,4];
+  const curIdx = Math.max(0, order.indexOf(state.exportScale));
+  if (dir !== 0) {
+    const next = order[(curIdx + dir + order.length) % order.length];
+    state.exportScale = next;
+    renderUI();
+    return;
+  }
+  if (force) {
+    exportPNG(state.exportScale);
+    renderUI();
+  }
+  return;
+}
   }
   if (item.kind === 'pts') {
     if (force) reinitGPU(item.v);
@@ -1295,6 +1314,11 @@ function execLeftItem(item, dir = 0, force = false) {
       syncECS(false); renderUI();
       return;
     }
+    if (act === 'hud' && (force || dir !== 0)) {
+      state.hudMode = (state.hudMode + 1) % 2;
+      renderUI();
+      return;
+    }
   }
 }
 
@@ -1310,6 +1334,7 @@ window.addEventListener("keydown", e => {
 
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  if (k === 'I' || k === 'i') { state.inspectMode = !state.inspectMode; renderUI(); return; }
 
   // ── Navigation ──────────────────────────────────────────────────────
   if (k === 'Escape') {
@@ -1352,28 +1377,32 @@ window.addEventListener("keydown", e => {
       if (cur.kind === 'add') { addNode(cur.addType); return; }
       if (cur.kind === 'action') {
         const act = cur.act;
-        if (act === 'random') { randomizeAll(); return; }
+
         if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+        if (act === 'inspect') { state.inspectMode = !state.inspectMode; renderUI(); return; }
+        if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+    if (act === 'inspect') { state.inspectMode = !state.inspectMode; renderUI(); return; }
+    if (act === 'random') { randomizeAll(); return; }
         if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
         if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
         if (act === 'mirror') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
         if (act === 'bg')     { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode===4) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
         if (act === 'rot')    { state.sceneRot = 0; syncECS(false); renderUI(); return; }
         if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
+        if (act === 'mul1')   { state.mulMode = 1; syncECS(false); renderUI(); return; }
+        if (act === 'mul2')   { state.mulMode = 2; syncECS(false); renderUI(); return; }
+        if (act === 'mul4')   { state.mulMode = 4; syncECS(false); renderUI(); return; }
         if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, 1, true); return; }
         return;
       }
       return;
     }
 
+      if (cur.kind === 'pngList') { execLeftItem(cur, 0, true); return; }
+      if (cur.kind === 'ptsList') { execLeftItem(cur, 0, true); return; }
+
     // level 1
     if (ecs.ui.level === 1) {
-      if (cur.kind === 'back') {
-        ecs.ui.level = 0;
-        ecs.ui.cursor = ecs.ui.returnCursor || 0;
-        renderUI();
-        return;
-      }
       if (cur.kind === 'rename') {
         // mimic old rename action
         const n = ecs.nodes[ecs.listCursor];
@@ -1401,7 +1430,13 @@ window.addEventListener("keydown", e => {
   // ── Left/Right changes ONLY for props (never for action rows) ────────
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
     const dir = (k === 'ArrowRight') ? 1 : -1;
-    if (ecs.ui.level !== 1) return; // root: do nothing (actions only via Enter/click)
+    if (ecs.ui.level === 0) {
+      if (!cur) return;
+      // arrows only for list-like rows
+      if (cur.kind === 'pngList' || cur.kind === 'ptsList') { execLeftItem(cur, dir, false); return; }
+      if (cur.kind === 'action' && (cur.act === 'bg' || cur.act === 'mirror')) { execLeftItem(cur, dir, false); return; }
+      return;
+    }
     if (!cur || cur.kind !== 'prop') return;
 
     const item = state.renderProps[cur.pidx];
@@ -1432,6 +1467,35 @@ window.addEventListener("keydown", e => {
       return;
     }
   }
+// ── Root hotkeys (level 0): focus + fire ───────────────────────────
+if (ecs.ui.level === 0 && kRaw.length === 1) {
+  const key = kRaw;
+  const fi = (state.uiFlat||[]).findIndex(r => {
+    if (!r?.front) return false;
+    if (r.front.type === 'key') return r.front.text === key;
+    if (r.front.type === 'key2') return (r.front.texts||[]).includes(key);
+    return false;
+  });
+  if (fi >= 0) {
+    ecs.ui.cursor = fi;
+    const r = (state.uiFlat||[])[fi];
+    // fire action like Enter
+    if (r.kind === 'add') { addNode(r.addType); renderUI(); return; }
+    if (r.kind === 'node') {
+      ecs.listCursor = r.nodeIdx;
+      ecs.ui.returnCursor = ecs.ui.cursor;
+      ecs.ui.returnNodeIdx = r.nodeIdx;
+      ecs.ui.level = 1;
+      ecs.ui.cursor = 0;
+      renderUI();
+      return;
+    }
+    execLeftItem(r, 0, true);
+    return;
+  }
+}
+
+
 });
 
 
@@ -1449,24 +1513,27 @@ hud.addEventListener('pointerdown', e => {
     syncECS(true); renderUI(); return;
   }
 
-  // PNG export rows (pngCycle = cycle scale; old 3-row format also supported)
+  // PNG export rows
   const pngRow = e.target.closest('[data-png]');
   if (pngRow) {
     const scale = +pngRow.dataset.png || 1;
-    // pngCycle row: clicking cycles to next scale; shift+click exports
-    const pngScales = [1,2,4];
-    if (e.shiftKey) {
-      state.exportScale = scale;
-      exportPNG(scale);
-    } else {
-      const next = pngScales[(pngScales.indexOf(scale)+1) % pngScales.length];
-      state.exportScale = next;
-    }
+    state.exportScale = scale;
+    exportPNG(scale);
     renderUI();
     return;
   }
 
-  // Point budget preset list
+  
+  // PNG export list (single row)
+  const pngList = e.target.closest('[data-pnglist]');
+  if (pngList) {
+    // click behaves like Enter: export with current scale
+    exportPNG(state.exportScale);
+    renderUI();
+    return;
+  }
+
+// Point budget preset list
   const ptsl = e.target.closest('[data-ptsl]');
   if (ptsl) { execLeftItem({kind:'ptsList'}, 1, true); return; }
 
@@ -1502,8 +1569,9 @@ hud.addEventListener('pointerdown', e => {
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn) {
     const act = actionBtn.dataset.action;
-    if (act === 'random') { randomizeAll(); return; }
     if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+    if (act === 'inspect') { state.inspectMode = !state.inspectMode; renderUI(); return; }
+    if (act === 'random') { randomizeAll(); return; }
     if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
     if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
     if (act === 'mirror') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
@@ -1525,19 +1593,42 @@ hud.addEventListener('pointerdown', e => {
     const lnav = propRow.dataset.lnav ? +propRow.dataset.lnav : 0;
     ecs.ui.cursor = lnav;
 
-    // Back row
-    if (item.logic === 'action_back') {
-      ecs.ui.level = 0;
-      ecs.ui.cursor = ecs.ui.returnCursor || 0;
-      renderUI(); return;
-    }
-
     const t = item.def?.type;
     if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true);
     else if (t === 'list') handleLogicAction(item, 1, false);
     renderUI();
   }
 });
+
+hud.addEventListener('wheel', e => {
+  if (state.hudMode === 0) return;
+  const rows = state.uiFlat || [];
+  const cur = rows[ecs.ui.cursor];
+  if (!cur) return;
+
+  const dir = (e.deltaY > 0) ? 1 : -1;
+  // prevent page scroll when interacting with HUD
+  e.preventDefault();
+
+  if (ecs.ui.level === 0) {
+    if (cur.kind === 'pngList' || cur.kind === 'ptsList') { execLeftItem(cur, dir, false); return; }
+    if (cur.kind === 'action' && (cur.act === 'bg' || cur.act === 'mirror')) { execLeftItem(cur, dir, false); return; }
+    return;
+  }
+
+  // level 1: wheel acts like left/right value change (never triggers actions)
+  if (cur.kind !== 'prop') return;
+  const item = state.renderProps[cur.pidx];
+  if (!item) return;
+  const t = item.def?.type;
+  if (t === 'action') return;
+  // bool: allow wheel to toggle
+  if (t === 'bool' || item.logic?.startsWith('toggle_')) { handleLogicAction(item, 1, true); renderUI(); return; }
+  handleLogicAction(item, dir, false);
+  renderUI();
+}, { passive:false });
+
+
 
 hud.addEventListener('wheel', e => {
   const rotRow = e.target.closest('.row[data-action="rot"]');
