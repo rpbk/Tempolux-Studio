@@ -40,6 +40,9 @@
 .node-list::-webkit-scrollbar { width:2px; }
 .node-list::-webkit-scrollbar-thumb { background:var(--border-dim); }
 .row { display:flex; align-items:center; height:var(--row-h); cursor:default; }
+.row--sep{background:transparent;}
+.row--sep:hover{background:transparent;}
+
 .row[data-idx], .row[data-addtype], .row[data-action], .row[data-png], .row[data-pts], .row[data-pidx],
 .row [data-vis-idx], .ph-vis, .col-footer__action { cursor:pointer; }
 .row[data-idx]:hover, .row[data-addtype]:hover, .row[data-action]:hover, .row[data-png]:hover, .row[data-pts]:hover, .row[data-pidx]:hover {
@@ -756,103 +759,134 @@ function renderUI() {
     const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
     return `<span class="kb kb--thumb" style="${bg};border-color:${borderCol};color:${glyphCol};display:inline-flex;align-items:center;justify-content:center;font-size:10px;">${glyph}</span>`;
   }
-  function sep(lbl) { return `<div class="row-sep">${lbl}</div>`; }
+  function sep(_) { return `<div class="row row--sep" data-sep="1"></div>`; }
 
   const isListFocus = ecs.focus === 'list';
 
-  // ── LEFT: layer list ─────────────────────────────────────────────
-  let listHtml = sep('warstwy');
+  
+// ── LEFT: unified list (nodes + actions) ─────────────────────────
+state.navItems = [];
+if (ecs.navCursor == null) ecs.navCursor = 0;
 
-  ecs.nodes.forEach((n, i) => {
-    const isSel   = i === ecs.listCursor;
-    const dId     = getDisplayId(n);
-    const keyHtml = n.type==='tpx' && n.colors
-      ? tpxBadge(n)
-      : kb(dId, n.type);
-    const active = isSel && isListFocus;
-    const sel    = isSel && !isListFocus;
-    let cls = 'row';
-    if (active) cls += ' row--active';
-    else if (sel) cls += ' row--sel';
-    if (!n.active && !active) cls += ' row--muted';
-    const vis = n.active ? '●' : '○';
-    listHtml += `<div class="${cls}" style="cursor:pointer" data-idx="${i}">
-      <span class="row-keys">${keyHtml}</span>
-      <span class="row-lbl">${n.name}</span>
-      <span class="row-val" data-vis-idx="${i}" style="cursor:pointer">${vis}</span>
-    </div>`;
-  });
+const isListFocus = ecs.focus === 'list';
 
-  listHtml += sep('nowe');
-  [['1','tpx'],['2','xpt'],['3','stx']].forEach(([num, type]) => {
-    listHtml += `<div class="row" style="cursor:pointer" data-addtype="${type}">
-      <span class="row-keys">${kb(num)}</span>
-      <span class="row-lbl">${TYPE_PL[type]}</span>
-      <span class="row-val">${TYPE_NAME[type]}</span>
-    </div>`;
-  });
+function navRow(cls, nav, inner) {
+  return `<div class="${cls}" data-nav="${nav}">${inner}</div>`;
+}
+function navActive(nav){ return isListFocus && ecs.navCursor === nav; }
 
-  // PNG export
-  listHtml += sep('widok');
-  listHtml += `<div class="row${state.accumulate?' row--active':''}" style="cursor:pointer" data-action="acc">
+let listHtml = '';
+function addSep(){ listHtml += `<div class="row row--sep" data-sep="1"></div>`; }
+
+// Nodes
+ecs.nodes.forEach((n, i) => {
+  const nav = state.navItems.length;
+  state.navItems.push({ kind:'node', nodeIndex:i });
+
+  const dId     = getDisplayId(n);
+  const keyHtml = (n.type==='tpx' && n.colors) ? tpxBadge(n) : kb(dId, n.type);
+
+  let cls = 'row';
+  if (navActive(nav)) cls += ' row--active';
+  else if (!isListFocus && i === ecs.listCursor) cls += ' row--sel';
+  if (!n.active && !navActive(nav)) cls += ' row--muted';
+
+  const vis = n.active ? '●' : '○';
+  listHtml += navRow(cls, nav, `
+    <span class="row-keys">${keyHtml}</span>
+    <span class="row-lbl">${n.name}</span>
+    <span class="row-val" data-vis-idx="${i}" style="cursor:pointer">${vis}</span>
+  `);
+});
+
+addSep();
+
+// Add new
+[['1','tpx'],['2','xpt'],['3','stx']].forEach(([num, type]) => {
+  const nav = state.navItems.length;
+  state.navItems.push({ kind:'add', addType:type });
+
+  let cls = 'row';
+  if (navActive(nav)) cls += ' row--active';
+  listHtml += navRow(cls, nav, `
+    <span class="row-keys">${kb(num)}</span>
+    <span class="row-lbl">${TYPE_PL[type]}</span>
+    <span class="row-val">${TYPE_NAME[type]}</span>
+  `);
+});
+
+addSep();
+
+// View actions
+const viewItems = [
+  { key:'',   lbl:'akumulacja', kind:'toggle', id:'acc',    val: () => state.accumulate?'TAK':'nie', hl: () => state.accumulate },
+  { key:'',   lbl:'clear',      kind:'action', id:'clear',  val: () => '' },
+  { key:'',   lbl:'lustro',     kind:'cycle',  id:'mirror', val: () => lists.mirror[state.mirror], hl: () => true },
+  { key:'',   lbl:'tło',        kind:'cycle',  id:'bg',     val: () => lists.bg[state.bgMode],      hl: () => true },
+  { key:'',   lbl:'obrót',      kind:'rot',    id:'rot',    val: () => state.sceneRot.toFixed(1)+'°', hl: () => true },
+];
+for (const it of viewItems) {
+  const nav = state.navItems.length;
+  state.navItems.push({ kind:it.kind, id:it.id });
+
+  let cls = 'row';
+  if (navActive(nav)) cls += ' row--active';
+  listHtml += navRow(cls, nav, `
     <span class="row-keys"></span>
-    <span class="row-lbl">akumulacja</span>
-    <span class="row-val${state.accumulate?' row-val--hl':''}">${state.accumulate?'TAK':'nie'}</span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="clear">
+    <span class="row-lbl">${it.lbl}</span>
+    <span class="row-val${it.hl() ? ' row-val--hl':''}">${it.val()}</span>
+  `);
+}
+
+addSep();
+
+// PNG export
+['1','2','4'].forEach(scale => {
+  const nav = state.navItems.length;
+  state.navItems.push({ kind:'png', scale:parseInt(scale,10) });
+
+  let cls = 'row';
+  if (navActive(nav)) cls += ' row--active';
+  listHtml += navRow(cls, nav, `
     <span class="row-keys"></span>
-    <span class="row-lbl">clear</span>
+    <span class="row-lbl">${scale}x</span>
     <span class="row-val"></span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="mirror">
+  `);
+});
+
+addSep();
+
+// Limit preset (single row cycling)
+const ptsIdx = PTS_PRESETS.indexOf(MAX_PTS);
+const vMB = Math.round((8*MAX_PTS*16 + 8*Math.ceil(MAX_PTS/32)*4) / (1024*1024));
+{
+  const nav = state.navItems.length;
+  state.navItems.push({ kind:'pts' });
+
+  let cls = 'row';
+  if (navActive(nav)) cls += ' row--active';
+  listHtml += navRow(cls, nav, `
     <span class="row-keys"></span>
-    <span class="row-lbl">lustro</span>
-    <span class="row-val row-val--hl">${lists.mirror[state.mirror]}</span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="bg">
-    <span class="row-keys"></span>
-    <span class="row-lbl">tło</span>
-    <span class="row-val row-val--hl">${lists.bg[state.bgMode]}</span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="rot">
-    <span class="row-keys"></span>
-    <span class="row-lbl">obrót</span>
-    <span class="row-val row-val--hl">${state.sceneRot.toFixed(1)}°</span>
-  </div>`;
+    <span class="row-lbl">limit</span>
+    <span class="row-val row-val--hl">${PTS_LABELS[Math.max(0,ptsIdx)]} ~${vMB}MB</span>
+  `);
+}
 
-  listHtml += sep('png');
-  ['1','2','4'].forEach(scale => {
-    listHtml += `<div class="row" style="cursor:pointer" data-png="${scale}">
-      <span class="row-keys"></span>
-      <span class="row-lbl">${scale}x</span>
-      <span class="row-val"></span>
-    </div>`;
-  });
+// Status bar (non-focusable)
+const tpxActive  = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
+const tb = totalBits();
+const warn = maxBits() > 0 && (tb / maxBits()) > 0.8;
+const activePtsK = Math.round(tb / 1000);
+listHtml += `<div class="bits-bar${warn?' warn':''}">
+  <span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span>
+  ${tpxActive}/8 │ ${activePtsK}k pts${warn?' ⚠':''} │ max ${Math.floor(MAX_PTS/1000)}k/em
+</div>`;
+if (state.flashMsg) listHtml += `<div class="bits-bar warn">${state.flashMsg}</div>`;
 
-  // Memory estimate
-  // posBuf = 8 * MAX_PTS * 16 bytes, cpuBits = 8 * ceil(MAX_PTS/32) * 4 bytes
-  const tpxActive  = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
-  const tb = totalBits();
-  const warn = maxBits() > 0 && (tb / maxBits()) > 0.8;
-  const activePtsK = Math.round(tb / 1000);
+// keep nav cursor in bounds
+ecs.navCursor = Math.max(0, Math.min(state.navItems.length-1, ecs.navCursor));
 
-  listHtml += sep('pts/kanał');
-  PTS_PRESETS.forEach((v, i) => {
-    const sel = v === MAX_PTS;
-    const vMB = Math.round((8*v*16 + 8*Math.ceil(v/32)*4) / (1024*1024));
-    listHtml += `<div class="row${sel?' row--active':''}" style="cursor:pointer" data-pts="${v}">
-      <span class="row-keys"></span>
-      <span class="row-lbl">${PTS_LABELS[i]}</span>
-      <span class="row-val${sel?'':' row-val--hl'}">~${vMB}MB</span>
-    </div>`;
-  });
-  listHtml += `<div class="bits-bar${warn?' warn':''}">
-    <span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span>
-    ${tpxActive}/8 │ ${activePtsK}k pts${warn?' ⚠':''} │ max ${Math.floor(MAX_PTS/1000)}k/em
-  </div>`;
-  if (state.flashMsg) listHtml += `<div class="bits-bar warn">${state.flashMsg}</div>`;
-
-  // ── RIGHT: props panel ───────────────────────────────────────────
+// ── RIGHT: props panel ─────────────────────────────────────────── ───────────────────────────────────────────
   let propsHtml = '';
   const selNode = ecs.nodes[ecs.listCursor];
 
@@ -1013,6 +1047,55 @@ function drawInspect() {
 // ══════════════════════════════════════════════════════════════════════
 // INPUT
 // ══════════════════════════════════════════════════════════════════════
+
+function activateNav(it, dir) {
+  if (!it) return;
+  if (it.kind === 'add') { addNode(it.addType); return; }
+  if (it.kind === 'png') { exportPNG(it.scale); return; }
+
+  if (it.kind === 'pts') {
+    const i = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
+    const ni = (i + (dir||1) + PTS_PRESETS.length) % PTS_PRESETS.length;
+    reinitGPU(PTS_PRESETS[ni]);
+    return;
+  }
+
+  if (it.kind === 'toggle' && it.id === 'acc') {
+    state.accumulate = !state.accumulate;
+    if (!state.accumulate) state.accClear = true;
+    syncECS(false);
+    return;
+  }
+
+  if (it.kind === 'action' && it.id === 'clear') {
+    state.accClear = true;
+    syncECS(false);
+    return;
+  }
+
+  if (it.kind === 'cycle' && it.id === 'mirror') {
+    const n = lists.mirror.length;
+    state.mirror = (state.mirror + (dir||1) + n) % n;
+    syncECS(false);
+    return;
+  }
+
+  if (it.kind === 'cycle' && it.id === 'bg') {
+    const n = lists.bg.length;
+    state.bgMode = (state.bgMode + (dir||1) + n) % n;
+    if (state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
+    syncECS(false);
+    return;
+  }
+
+  if (it.kind === 'rot' && it.id === 'rot') {
+    if (dir === 0) state.sceneRot = 0;
+    else state.sceneRot = ((state.sceneRot + dir * 5 * (state.mulMode||1)) % 360 + 360) % 360;
+    syncECS(false);
+    return;
+  }
+}
+
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
 
@@ -1026,7 +1109,15 @@ window.addEventListener("keydown", e => {
   if (k===';') { state.accClear=true; syncECS(false); renderUI(); return; }
 
   if (e.key==='Escape') { if (ecs.focus==='props') { ecs.focus='list'; renderUI(); } return; }
-  if (e.key==='Enter' && ecs.focus==='list' && ecs.nodes.length>0) { ecs.focus='props'; ecs.propCursor=0; buildRenderProps(); renderUI(); return; }
+  if (e.key==='Enter' && ecs.focus==='list') {
+    const it = state.navItems?.[ecs.navCursor];
+    if (!it) return;
+    if (it.kind==='node') { ecs.listCursor = it.nodeIndex; ecs.focus='props'; ecs.propCursor=0; buildRenderProps(); renderUI(); return; }
+    // non-node: activate
+    activateNav(it, 0);
+    renderUI();
+    return;
+  }
 
   // Shift+↑↓ reorder same type
   if (e.shiftKey && (e.key==='ArrowUp'||e.key==='ArrowDown') && ecs.focus==='list') {
@@ -1041,23 +1132,40 @@ window.addEventListener("keydown", e => {
   }
 
   if (e.key==='ArrowUp') {
-    if (ecs.focus==='list') { ecs.listCursor=Math.max(0,ecs.listCursor-1); buildRenderProps(); }
-    else {
+    if (ecs.focus==='list') {
+      ecs.navCursor = Math.max(0, (ecs.navCursor||0) - 1);
+      const it = state.navItems?.[ecs.navCursor];
+      if (it?.kind==='node') { ecs.listCursor = it.nodeIndex; buildRenderProps(); }
+    } else {
       ecs.propCursor=Math.max(0,ecs.propCursor-1);
       while (state.renderProps[ecs.propCursor]?.logic==='header' && ecs.propCursor>0) ecs.propCursor--;
     }
     renderUI(); return;
   }
   if (e.key==='ArrowDown') {
-    if (ecs.focus==='list') { ecs.listCursor=Math.min(ecs.nodes.length-1,ecs.listCursor+1); buildRenderProps(); }
-    else {
+    if (ecs.focus==='list') {
+      ecs.navCursor = Math.min((state.navItems?.length||1)-1, (ecs.navCursor||0) + 1);
+      const it = state.navItems?.[ecs.navCursor];
+      if (it?.kind==='node') { ecs.listCursor = it.nodeIndex; buildRenderProps(); }
+    } else {
       ecs.propCursor=Math.min(state.renderProps.length-1,ecs.propCursor+1);
       while (state.renderProps[ecs.propCursor]?.logic==='header' && ecs.propCursor<state.renderProps.length-1) ecs.propCursor++;
     }
     renderUI(); return;
   }
 
-  if (ecs.focus==='list') {
+  
+// Left/Right in unified list
+if (ecs.focus==='list' && (e.key==='ArrowLeft' || e.key==='ArrowRight')) {
+  const dir = e.key==='ArrowRight' ? 1 : -1;
+  const it = state.navItems?.[ecs.navCursor];
+  if (!it) return;
+  activateNav(it, dir);
+  renderUI();
+  return;
+}
+
+if (ecs.focus==='list') {
     const addMap={'1':'tpx','2':'xpt','3':'stx'};
     if (addMap[k]) { addNode(addMap[k]); return; }
     if (k==='delete'||k==='backspace') { deleteNode(ecs.listCursor); return; }
@@ -1105,29 +1213,27 @@ hud.addEventListener('pointerdown', e => {
   const ph = e.target.closest('.ph');
   if (ph) { ecs.focus = ecs.focus==='list'?'props':'list'; renderUI(); return; }
 
-  const layerRow = e.target.closest('.row[data-idx]');
-  if (layerRow) {
-    const idx = +layerRow.dataset.idx;
+
+const navEl = e.target.closest('[data-nav]');
+if (navEl) {
+  const nav = +navEl.dataset.nav;
+  ecs.navCursor = nav;
+  const it = state.navItems?.[nav];
+  if (!it) { renderUI(); return; }
+
+  if (it.kind === 'node') {
+    const idx = it.nodeIndex;
     if (ecs.listCursor===idx && ecs.focus==='list') { ecs.focus='props'; ecs.propCursor=0; }
     else { ecs.listCursor=idx; ecs.focus='list'; buildRenderProps(); }
-    renderUI(); return;
-  }
-  const addRow = e.target.closest('[data-addtype]');
-  if (addRow) { addNode(addRow.dataset.addtype); return; }
-
-  const ptsBtn = e.target.closest('[data-pts]');
-  if (ptsBtn) { reinitGPU(parseInt(ptsBtn.dataset.pts)); return; }
-
-  const actionBtn = e.target.closest('[data-action]');
-  if (actionBtn) {
-    const act = actionBtn.dataset.action;
-    if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); }
-    if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); }
-    if (act === 'mirror') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); }
-    if (act === 'bg')     { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode===4) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); }
-    if (act === 'rot')    { state.sceneRot = 0; syncECS(false); renderUI(); }
+    renderUI();
     return;
   }
+
+  ecs.focus = 'list';
+  activateNav(it, 0);
+  renderUI();
+  return;
+}
 
   const pngBtn = e.target.closest('[data-png]');
   if (pngBtn) { exportPNG(parseFloat(pngBtn.dataset.png)); return; }
@@ -1268,11 +1374,19 @@ async function exportPNG(scale) {
   const ctx2 = out.getContext('2d');
   const img = ctx2.createImageData(W, H);
 
-  for (let y = 0; y < H; y++) {
-    const s = y * bytesPerRow;
-    const d = y * W * 4;
-    img.data.set(raw.subarray(s, s + W * 4), d);
+  
+for (let y = 0; y < H; y++) {
+  const s = y * bytesPerRow;
+  const d = y * W * 4;
+  const row = raw.subarray(s, s + W * 4);
+  // WebGPU readback is commonly BGRA8; canvas expects RGBA → swap R/B
+  for (let i = 0; i < row.length; i += 4) {
+    img.data[d + i + 0] = row[i + 2];
+    img.data[d + i + 1] = row[i + 1];
+    img.data[d + i + 2] = row[i + 0];
+    img.data[d + i + 3] = row[i + 3];
   }
+}
   ctx2.putImageData(img, 0, 0);
 
   readBuf.unmap();
