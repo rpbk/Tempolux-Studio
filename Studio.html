@@ -1001,13 +1001,13 @@ function renderUI() {
   // Level 0 (root)
   if (ecs.ui.level === 0) {
     pushGroup([{
-      kind:'action', act:'hud',
+      kind:'action', act:'hud', _key:'H',
       front:{type:'key', text:'H'},
       label:'Howaj',
       value:'TPXPT',
       rawAttrs:`data-action="hud" style="cursor:pointer"`
     }, {
-      kind:'action', act:'grid',
+      kind:'action', act:'grid', _key:'i',
       front:{type:'key', text:'i'},
       label:'Inwestygacja',
       value: state.showGrid ? 'TAK':'nie',
@@ -1136,8 +1136,8 @@ function renderUI() {
       } else if (r.kind==='add') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
-        const sel = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
-        ghtml += row({ active, sel: sel && !active, front:r.front, label:r.label, value:r.value||'', hl:sel, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='pngCycle') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
@@ -1178,44 +1178,44 @@ function drawInspect() {
   }
   function w2sr(r) { return r * state.zoom / (canvas.width/canvas.height) * ov.width / 2; }
 
-  // Draw grid — two levels matching background shader (bgMode=3)
-  // minor: 0.1 world units, major: 1.0 world units
+  // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
   {
     const asp = canvas.width / canvas.height;
     const MINOR = 0.1;
     const MAJOR = 1.0;
-
-    // Visible world range
     const xMin = -state.panX - asp / state.zoom;
     const xMax = -state.panX + asp / state.zoom;
     const yMin = -state.panY - 1 / state.zoom;
     const yMax = -state.panY + 1 / state.zoom;
 
     ovCtx.save();
-    ovCtx.lineWidth = 0.5;
+    ovCtx.font = '9px Menlo,monospace';
 
-    // Minor grid (0.1)
-    ovCtx.strokeStyle = 'rgba(255,255,255,0.12)';
-    const x0m = Math.floor(xMin / MINOR) * MINOR;
-    for (let xw = x0m; xw <= xMax + MINOR; xw += MINOR) {
-      // skip major lines (drawn separately)
-      if (Math.abs(Math.round(xw / MAJOR) * MAJOR - xw) < MINOR * 0.01) continue;
-      const [sx] = w2s(xw, 0);
-      ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
-    }
-    const y0m = Math.floor(yMin / MINOR) * MINOR;
-    for (let yw = y0m; yw <= yMax + MINOR; yw += MINOR) {
-      if (Math.abs(Math.round(yw / MAJOR) * MAJOR - yw) < MINOR * 0.01) continue;
-      const [, sy] = w2s(0, yw);
-      ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
+    // Only draw minor grid when zoomed in enough (avoid clutter)
+    const pxPerMinor = MINOR * state.zoom / asp * ov.width / 2;
+    if (pxPerMinor >= 6) {
+      ovCtx.strokeStyle = 'rgba(128,128,128,0.25)';
+      ovCtx.lineWidth = 0.5;
+      const x0m = Math.floor(xMin / MINOR) * MINOR;
+      for (let xw = x0m; xw <= xMax + MINOR; xw += MINOR) {
+        if (Math.abs(Math.round(xw / MAJOR) * MAJOR - xw) < MINOR * 0.01) continue;
+        const [sx] = w2s(xw, 0);
+        ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
+      }
+      const y0m = Math.floor(yMin / MINOR) * MINOR;
+      for (let yw = y0m; yw <= yMax + MINOR; yw += MINOR) {
+        if (Math.abs(Math.round(yw / MAJOR) * MAJOR - yw) < MINOR * 0.01) continue;
+        const [, sy] = w2s(0, yw);
+        ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
+      }
     }
 
-    // Major grid (1.0)
-    ovCtx.strokeStyle = 'rgba(255,255,255,0.25)';
+    // Major grid (1.0) — mid-gray
+    ovCtx.strokeStyle = 'rgba(128,128,128,0.45)';
     ovCtx.lineWidth = 0.75;
     const x0M = Math.floor(xMin / MAJOR) * MAJOR;
     for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
-      if (Math.abs(xw) < MAJOR * 0.01) continue; // skip origin axis (drawn below)
+      if (Math.abs(xw) < MAJOR * 0.01) continue;
       const [sx] = w2s(xw, 0);
       ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
     }
@@ -1226,19 +1226,41 @@ function drawInspect() {
       ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
     }
 
-    // Axes (X=0, Y=0) — Unity style
+    // Axes
     const [ox, oy] = w2s(0, 0);
     ovCtx.lineWidth = 1;
-    // X axis (horizontal) — green-ish like Unity
-    ovCtx.strokeStyle = 'rgba(120,220,120,0.45)';
+    // X axis (horizontal) — blue
+    ovCtx.strokeStyle = 'rgba(80,140,255,0.55)';
     ovCtx.beginPath(); ovCtx.moveTo(0, oy); ovCtx.lineTo(ov.width, oy); ovCtx.stroke();
-    // Y axis (vertical) — red-ish like Unity
-    ovCtx.strokeStyle = 'rgba(220,80,80,0.45)';
+    // Y axis (vertical) — red
+    ovCtx.strokeStyle = 'rgba(255,80,80,0.55)';
     ovCtx.beginPath(); ovCtx.moveTo(ox, 0); ovCtx.lineTo(ox, ov.height); ovCtx.stroke();
 
-    // Origin dot
-    ovCtx.fillStyle = 'rgba(255,255,255,0.6)';
+    // Origin dot — white
+    ovCtx.fillStyle = 'rgba(255,255,255,0.75)';
     ovCtx.beginPath(); ovCtx.arc(ox, oy, 2.5, 0, Math.PI*2); ovCtx.fill();
+
+    // Unit labels on major grid lines (1Dł units)
+    const pxPerMajor = MAJOR * state.zoom / asp * ov.width / 2;
+    if (pxPerMajor >= 40) {
+      ovCtx.fillStyle = 'rgba(128,128,128,0.55)';
+      ovCtx.textAlign = 'center';
+      // X axis labels
+      for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
+        if (Math.abs(xw) < MAJOR * 0.01) continue;
+        const [sx] = w2s(xw, 0);
+        const label = Number(xw.toFixed(4)) % 1 === 0 ? xw.toFixed(0) : xw.toFixed(1);
+        ovCtx.fillText(label, sx, Math.min(ov.height - 3, Math.max(11, oy - 3)));
+      }
+      // Y axis labels
+      ovCtx.textAlign = 'left';
+      for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) {
+        if (Math.abs(yw) < MAJOR * 0.01) continue;
+        const [, sy] = w2s(0, yw);
+        const label = Number(yw.toFixed(4)) % 1 === 0 ? yw.toFixed(0) : yw.toFixed(1);
+        ovCtx.fillText(label, Math.min(ov.width - 20, Math.max(2, ox + 3)), sy + 9);
+      }
+    }
 
     ovCtx.restore();
   }
@@ -1454,17 +1476,36 @@ window.addEventListener("keydown", e => {
     return;
   }
 
-  // ── Left/Right changes ONLY for props (never for action rows) ────────
+  // ── Left/Right ────────────────────────────────────────────────────────
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
     const dir = (k === 'ArrowRight') ? 1 : -1;
-    if (ecs.ui.level !== 1) return; // root: do nothing (actions only via Enter/click)
+    e.preventDefault();
+
+    // Level 0: cycle action values (mirror, bg, rot, etc.)
+    if (ecs.ui.level === 0 && cur?.kind === 'action') {
+      const act = cur.act;
+      if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
+      if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if(state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
+      if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir * 5 + 360) % 360; syncECS(false); renderUI(); return; }
+      if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
+      if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
+      if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, false); return; }
+      return;
+    }
+    // Level 0: node rows — left/right toggle visibility
+    if (ecs.ui.level === 0 && cur?.kind === 'node') {
+      snapshot(); ecs.nodes[cur.nodeIdx].active = !ecs.nodes[cur.nodeIdx].active;
+      syncECS(true); renderUI(); return;
+    }
+
+    if (ecs.ui.level !== 1) return;
     if (!cur || cur.kind !== 'prop') return;
 
     const item = state.renderProps[cur.pidx];
     if (!item) return;
 
     const t = item.def?.type;
-    if (t === 'action') return; // action: arrows do nothing
+    if (t === 'action') return;
     if (item.logic?.startsWith('toggle_') || t === 'bool') { handleLogicAction(item, 1, true); return; }
     handleLogicAction(item, dir, false);
     return;
