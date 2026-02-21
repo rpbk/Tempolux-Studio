@@ -548,6 +548,15 @@ function historyRestore(idx) {
   historyLock = false;
 }
 
+function historyStep(dir) { historyRestore(historyIdx + dir); }
+
+function cyclePng(dir) {
+  const scales = [1, 2, 4];
+  const idx = scales.indexOf(state.exportScale);
+  state.exportScale = scales[(idx + dir + scales.length) % scales.length];
+  renderUI();
+}
+
 function exportTpx() {
   const payload = {
     version: 1,
@@ -803,7 +812,7 @@ function buildRenderProps() {
   // Header row 1: Pokaż (visibility toggle, no keybind)
   state.renderProps.push({ logic:'toggle_visible', lbl:'Pokaż', valStr:(ecs.nodes[ecs.listCursor]?.active ? 'TAK' : 'nie'),
     keys:[], hl: !!ecs.nodes[ecs.listCursor]?.active,
-    rawAttrs:`data-vis-idx="${ecs.listCursor}" data-pidx="1" style="cursor:pointer"`
+    rawAttrs:`data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`
   });
   // Row: Nazwa (rename)
   state.renderProps.push({ logic:'action_rename', lbl:'Nazwa', valStr:n.name, keys:['\\'],
@@ -1122,7 +1131,8 @@ function renderUI() {
       }
       // Special: historia row in level 1
       if (p.logic === 'historia_l1') {
-        cur.push({ kind:'history', pidx:idx, front:{type:'wide', text:'z x'}, label:p.lbl, value:p.valStr, rawAttrs:`data-pidx="${idx}" data-hist="1" style="cursor:pointer"` });
+        cur.push({ kind:'history', pidx:idx, front:{type:'wide', text:'z x'}, label:p.lbl, value:p.valStr,
+          rawAttrs:`data-lnav="${flat.length}" data-hist="1" style="cursor:pointer"` });
         continue;
       }
 
@@ -1450,6 +1460,8 @@ window.addEventListener("keydown", e => {
       }
       if (cur.kind === 'add') { addNode(cur.addType); return; }
       if (cur.kind === 'action') { dispatchAction(cur.act, 1); return; }
+      if (cur.kind === 'pngCycle') { exportPNG(state.exportScale); return; }
+      if (cur.kind === 'history') return; // Enter on historia does nothing
       return;
     }
 
@@ -1490,10 +1502,11 @@ window.addEventListener("keydown", e => {
     const dir = (k === 'ArrowRight') ? 1 : -1;
     e.preventDefault();
 
-    // Historia row: left/right = step through history
-    if (ecs.ui.level === 0 && cur?.kind === 'history') {
-      historyStep(dir); return;
-    }
+    // Historia row: left/right = step through history (any level)
+    if (cur?.kind === 'history') { historyStep(dir); return; }
+
+    // Level 0: pngCycle arrows cycle scale
+    if (ecs.ui.level === 0 && cur?.kind === 'pngCycle') { cyclePng(dir); return; }
 
     // Level 0: cycle action values
     if (ecs.ui.level === 0 && cur?.kind === 'action') {
@@ -1507,6 +1520,12 @@ window.addEventListener("keydown", e => {
     }
 
     if (ecs.ui.level !== 1) return;
+
+    // Historia row in level 1
+    if (cur?.kind === 'history') { historyStep(dir); return; }
+    // PNG cycle in level 1 (shouldn't be there but guard)
+    if (cur?.kind === 'pngCycle') { cyclePng(dir); return; }
+
     if (!cur || cur.kind !== 'prop') return;
 
     const item = state.renderProps[cur.pidx];
@@ -1577,20 +1596,11 @@ hud.addEventListener('pointerdown', e => {
     syncECS(true); renderUI(); return;
   }
 
-  // PNG export rows (pngCycle = cycle scale; old 3-row format also supported)
+  // PNG cycle row: click = cycle scale, shift+click = export
   const pngRow = e.target.closest('[data-png]');
   if (pngRow) {
-    const scale = +pngRow.dataset.png || 1;
-    // pngCycle row: clicking cycles to next scale; shift+click exports
-    const pngScales = [1,2,4];
-    if (e.shiftKey) {
-      state.exportScale = scale;
-      exportPNG(scale);
-    } else {
-      const next = pngScales[(pngScales.indexOf(scale)+1) % pngScales.length];
-      state.exportScale = next;
-    }
-    renderUI();
+    if (e.shiftKey) { exportPNG(state.exportScale); }
+    else            { cyclePng(1); }
     return;
   }
 
