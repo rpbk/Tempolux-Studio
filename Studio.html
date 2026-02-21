@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>tempolux (Zoptymalizowany v4 - Smart Compute)</title>
+<title>tempolux (Zoptymalizowany v5 - Pro UI)</title>
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden; font-family: "Menlo", "Consolas", "Monaco", monospace;}
   canvas{width:100vw;height:100vh;display:block;cursor:crosshair;}
@@ -26,6 +26,7 @@
     
     overflow-y: auto;
     overflow-x: hidden;
+    z-index: 10;
   }
   .hud.hidden { opacity: 0; pointer-events: none; }
   .hud * { box-sizing: border-box; }
@@ -35,6 +36,18 @@
   .hud::-webkit-scrollbar-track { background: transparent; }
   .hud::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
   .hud::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.3); }
+
+  /* NOWY KOMPONENT STATYSTYK */
+  .stats-panel {
+    position: fixed; top: 10px; right: 10px;
+    background: rgba(15, 15, 15, 0.75); border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px; padding: 12px; color: #ccc;
+    font-family: "Menlo", "Consolas", "Monaco", monospace; font-size: 10px;
+    pointer-events: none; z-index: 100; transition: opacity 0.15s;
+    width: 180px; box-sizing: border-box;
+  }
+  .stats-panel.hidden { opacity: 0; }
+  .stats-panel div { margin-bottom: 4px; }
 
   #fallback {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -49,6 +62,15 @@
 <canvas id="c"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
+
+<div id="stats_panel" class="stats-panel hidden">
+  <div id="stat_fps">FPS: 0</div>
+  <div id="stat_pts">PTS: 0M / 0M</div>
+  <div id="stat_ram">RAM (JS): N/A</div>
+  <div id="stat_vram">VRAM (Est): ~0 MB</div>
+  <canvas id="stat_graph" width="154" height="12" style="margin-top:6px; display:block; width: 100%; height: 12px;"></canvas>
+</div>
+
 <div id="fallback"></div>
 
 <script type="module">
@@ -56,6 +78,8 @@ const canvas = document.getElementById("c");
 const hud = document.getElementById("hud");
 const ov = document.getElementById("ov");
 const fallback = document.getElementById("fallback");
+const statsPanel = document.getElementById("stats_panel");
+const statGraph = document.getElementById("stat_graph");
 const ovCtx = ov.getContext("2d");
 
 let isStateReady = false; 
@@ -64,6 +88,7 @@ function showFatalError(msg) {
   canvas.style.display = 'none';
   ov.style.display = 'none';
   hud.style.display = 'none';
+  statsPanel.style.display = 'none';
   fallback.style.display = 'block';
   fallback.innerHTML = `<b>BŁĄD INICJALIZACJI WEBGPU</b>${msg}`;
   throw new Error(msg);
@@ -92,6 +117,7 @@ function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
   if (!isStateReady || state.hudMode !== 2) return;
 
+  // Rysowanie samych wektorów na overlayu
   state.tracks.forEach((t, i) => {
     if (t.chanState === 'off' && t.gravState === 'off') return;
     
@@ -150,44 +176,6 @@ function drawInspect() {
       ovCtx.fillText(`X${i+1}`, gx + r + 4, gy - 4);
     }
   });
-
-  const boxW = 180, boxH = 95;
-  const bx = ov.width - boxW - 20, by = 20;
-
-  ovCtx.fillStyle = 'rgba(15, 15, 15, 0.75)';
-  ovCtx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-  ovCtx.lineWidth = 1;
-  ovCtx.beginPath();
-  ovCtx.roundRect(bx, by, boxW, boxH, 8);
-  ovCtx.fill(); ovCtx.stroke();
-
-  ovCtx.fillStyle = '#ccc';
-  ovCtx.font = '10px Menlo, monospace';
-  ovCtx.fillText(`FPS: ${state.stats.fps}`, bx + 12, by + 20);
-  ovCtx.fillText(`PTS: ${(state.stats.pts / 1000000).toFixed(2)}M / ${(MAX_PTS*8 / 1000000).toFixed(1)}M`, bx + 12, by + 36);
-
-  let memStr = 'N/A';
-  if (performance.memory) memStr = (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB';
-  ovCtx.fillText(`RAM (JS): ${memStr}`, bx + 12, by + 52);
-
-  let gpuEst = 258 + (canvas.width * canvas.height * 8) / 1048576;
-  ovCtx.fillText(`VRAM (Est): ~${gpuEst.toFixed(0)} MB`, bx + 12, by + 68);
-
-  if (state.stats.fpsHist.length > 0) {
-    ovCtx.beginPath();
-    ovCtx.strokeStyle = '#00f3ff';
-    const gw = boxW - 24;
-    const gh = 12;
-    const gx = bx + 12;
-    const gy = by + boxH - 8;
-    for (let i = 0; i < state.stats.fpsHist.length; i++) {
-        const x = gx + (i / 60) * gw;
-        const y = gy - (Math.min(state.stats.fpsHist[i], 60) / 60) * gh;
-        if (i === 0) ovCtx.moveTo(x, y);
-        else ovCtx.lineTo(x, y);
-    }
-    ovCtx.stroke();
-  }
 }
 
 function resize() {
@@ -208,18 +196,22 @@ if (!navigator.gpu) {
 const adapter = await navigator.gpu.requestAdapter();
 
 if (!adapter) {
-  showFatalError("Nie udało się uzyskać dostępu do Twojej karty graficznej (Adapter = null).");
+  showFatalError("Nie udało się uzyskać dostępu do Twojej karty graficznej (Adapter = null).<br><br>Możliwe przyczyny:<br>1. Masz <b>wyłączoną akcelerację sprzętową</b>. Wejdź w Ustawienia Chrome -> System -> \"Użyj akceleracji sprzętowej, gdy jest dostępna\" i włącz ją.<br>2. Twoje sterowniki graficzne są zbyt stare i przeglądarka blokuje im dostęp. Zaktualizuj je.<br>3. Karta graficzna fizycznie nie wspiera nowoczesnych bibliotek obliczeniowych.");
 }
 
 const requiredLimits = {};
-if (adapter.limits.maxStorageBufferBindingSize) requiredLimits.maxStorageBufferBindingSize = adapter.limits.maxStorageBufferBindingSize;
-if (adapter.limits.maxBufferSize) requiredLimits.maxBufferSize = adapter.limits.maxBufferSize;
+if (adapter.limits.maxStorageBufferBindingSize) {
+  requiredLimits.maxStorageBufferBindingSize = adapter.limits.maxStorageBufferBindingSize;
+}
+if (adapter.limits.maxBufferSize) {
+  requiredLimits.maxBufferSize = adapter.limits.maxBufferSize;
+}
 
 let device;
 try {
   device = await adapter.requestDevice({ requiredLimits });
 } catch (err) {
-  showFatalError("Karta graficzna została wykryta, ale odmówiła alokacji pamięci dla urządzenia logicznego WebGPU.");
+  showFatalError("Karta graficzna została wykryta, ale odmówiła alokacji pamięci dla urządzenia logicznego WebGPU. Spróbuj zrestartować przeglądarkę.");
 }
 
 const context = canvas.getContext("webgpu");
@@ -302,7 +294,7 @@ function hslToRgb(h, s, l) {
 }
 
 const NUM_TRACKS = 8;
-const MAX_PTS = 2097152; // TUTAJ MOŻESZ ZWIĘKSZYĆ LIMIT (np. 4194304 dla 32 milionów total)
+const MAX_PTS = 2097152; 
 
 function createTrack(id) {
   const rnd = mulberry32(1337 + id * 999);
@@ -348,7 +340,10 @@ const state = {
      const defaultTrack = createTrack(i);
      let pt = INIT_STATE.tracks[i];
      if (!pt) {
-         defaultTrack.chanState = 'off'; defaultTrack.emState = 'off'; defaultTrack.gravState = 'off'; pt = defaultTrack;
+         defaultTrack.chanState = 'off';
+         defaultTrack.emState = 'off';
+         defaultTrack.gravState = 'off';
+         pt = defaultTrack;
      }
      if (pt.h0 && pt.h0[0] === 0 && pt.h0[1] === 0 && pt.h0[2] === 0) {
          pt.palSeed = (Date.now()>>>0)^(i*0x3333);
@@ -359,34 +354,51 @@ const state = {
      }
      return { ...defaultTrack, ...pt };
   }),
-  sel: 0, cursor: 0, panX: INIT_STATE.panX, panY: INIT_STATE.panY, zoom: INIT_STATE.zoom,
-  bgMode: INIT_STATE.bgMode, bgCol: INIT_STATE.bgCol, accumulate: INIT_STATE.accumulate, accClear: true,
+  sel: 0, cursor: 0,
+  panX: INIT_STATE.panX, panY: INIT_STATE.panY, zoom: INIT_STATE.zoom,
+  bgMode: INIT_STATE.bgMode, bgCol: INIT_STATE.bgCol, 
+  accumulate: INIT_STATE.accumulate, accClear: true,
   mouseX: 0, mouseY: 0, zDown: false,
   hudMode: 1, selSub: 'em', flash: {}, mirror: INIT_STATE.mirror, 
+  
   computing: true,
+  computeProgress: 0,
   redrawAll: false,
-  needsPresent: true, 
+  tpxMachines: [],
   mulMode: 1, 
-  pressedKeys: new Set(), flashTimeout: null,
+  
+  pressedKeys: new Set(),
+  flashTimeout: null,
+  
   stats: { lastTime: Date.now(), frames: 0, fps: 0, fpsHist: [], pts: 0 }
 };
 
 isStateReady = true;
 
 window.exportState = function() {
-  const toSave = { tracks: state.tracks, panX: state.panX, panY: state.panY, zoom: state.zoom, bgMode: state.bgMode, bgCol: state.bgCol, accumulate: state.accumulate, mirror: state.mirror };
+  const toSave = {
+    tracks: state.tracks,
+    panX: state.panX, panY: state.panY, zoom: state.zoom,
+    bgMode: state.bgMode, bgCol: state.bgCol, accumulate: state.accumulate,
+    mirror: state.mirror
+  };
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(toSave));
   const dlAnchorElem = document.createElement('a');
-  dlAnchorElem.setAttribute("href", "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(toSave)));
-  dlAnchorElem.setAttribute("download", "tempolux_state.tpx"); dlAnchorElem.click();
+  dlAnchorElem.setAttribute("href", dataStr);
+  dlAnchorElem.setAttribute("download", "tempolux_state.tpx");
+  dlAnchorElem.click();
 };
 
 window.importState = function() {
-  const input = document.createElement('input'); input.type = 'file'; input.accept = '.tpx, application/json';
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.tpx, application/json';
   input.onchange = e => {
+    const file = e.target.files[0];
     const reader = new FileReader();
-    reader.onload = ev => {
+    reader.onload = readerEvent => {
       try {
-        const parsed = JSON.parse(ev.target.result);
+        const parsed = JSON.parse(readerEvent.target.result);
         if (parsed.tracks) {
           state.tracks = parsed.tracks.map((pt, i) => {
              const defaultTrack = createTrack(i);
@@ -410,7 +422,7 @@ window.importState = function() {
         dirty(true, true); renderUI();
       } catch (err) { console.error("Invalid state file", err); }
     };
-    reader.readAsText(e.target.files[0]);
+    reader.readAsText(file);
   };
   input.click();
 };
@@ -428,7 +440,8 @@ window.exportPNG = async function(scale) {
   
   if (tw > scaleMaxDim || th > scaleMaxDim) {
       const ratio = Math.min(scaleMaxDim / tw, scaleMaxDim / th);
-      tw = Math.floor(tw * ratio); th = Math.floor(th * ratio);
+      tw = Math.floor(tw * ratio);
+      th = Math.floor(th * ratio);
   }
 
   const maxBufSize = device.limits.maxBufferSize || 268435456;
@@ -436,12 +449,14 @@ window.exportPNG = async function(scale) {
   
   if (bytesPerRow * th > maxBufSize) {
       const safeRatio = Math.sqrt(maxBufSize / (bytesPerRow * th));
-      tw = Math.floor(tw * safeRatio * 0.95); th = Math.floor(th * safeRatio * 0.95);
+      tw = Math.floor(tw * safeRatio * 0.95);
+      th = Math.floor(th * safeRatio * 0.95);
       bytesPerRow = Math.ceil((tw * 4) / 256) * 256;
   }
 
   const enc = device.createCommandEncoder();
-  let srcAccTexView; let hrAccTex = null; 
+  let srcAccTexView;
+  let hrAccTex = null; 
 
   if (scale === 1) {
     srcAccTexView = accView;
@@ -460,50 +475,53 @@ window.exportPNG = async function(scale) {
       const t = state.tracks[i];
       if (t.chanState === 'off' || t.emState === 'off' || t.chanState === 'muted' || t.emState === 'muted') continue;
       
-      const isLines = (t.drawMode === 0); const isAdd = (t.blend === 1);
+      const isLines = (t.drawMode === 0);
+      const isAdd = (t.blend === 1);
       hrPass.setPipeline(isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha));
       hrPass.setBindGroup(0, isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha));
       
       const stride = Math.max(1, t.lod);
-      let count = isLines ? Math.ceil(Math.min(MAX_PTS, t.words * Math.max(0, t.steps-1)) / stride) * 2 : Math.ceil(Math.min(MAX_PTS, t.words * t.steps) / stride);
+      let limitWords = Math.min(state.computeProgress, t.words);
+      let count = isLines ? Math.ceil(Math.min(MAX_PTS, limitWords * Math.max(0, t.steps-1)) / stride) * 2 : Math.ceil(Math.min(MAX_PTS, limitWords * t.steps) / stride);
       hrPass.draw(count, 1, 0, i);
     }
     hrPass.end();
   }
 
-  const targetFormat = format; 
+  const targetFormat = 'rgba8unorm';
   const targetTex = device.createTexture({
     size: [tw, th], format: targetFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
   });
 
   const pPipeExport = device.createRenderPipeline({
-    layout:'auto', vertex:{module:pMod, entryPoint:'vs'}, fragment:{module:pMod, entryPoint:'fs', targets:[{format: targetFormat}]}, primitive:{topology:'triangle-list'}
+    layout:'auto', vertex:{module:pMod, entryPoint:'vs'},
+    fragment:{module:pMod, entryPoint:'fs', targets:[{format: targetFormat}]},
+    primitive:{topology:'triangle-list'}
   });
 
   const hrSamp = device.createSampler({magFilter:'linear', minFilter:'linear'});
-  const hrPBG = device.createBindGroup({ layout: pPipeExport.getBindGroupLayout(0), entries: [ {binding:0, resource: hrSamp}, {binding:1, resource: srcAccTexView}, {binding:2, resource: {buffer: presUniBuf}} ]});
+  const hrPBG = device.createBindGroup({
+    layout: pPipeExport.getBindGroupLayout(0),
+    entries: [ {binding:0, resource: hrSamp}, {binding:1, resource: srcAccTexView}, {binding:2, resource: {buffer: presUniBuf}} ]
+  });
 
-  const pPass = enc.beginRenderPass({ colorAttachments:[{ view: targetTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: {r:0,g:0,b:0,a:1} }] });
+  const pPass = enc.beginRenderPass({
+    colorAttachments:[{ view: targetTex.createView(), loadOp: 'clear', storeOp: 'store', clearValue: {r:0,g:0,b:0,a:1} }]
+  });
   pPass.setPipeline(pPipeExport); pPass.setBindGroup(0, hrPBG); pPass.draw(3); pPass.end();
 
-  const readBuf = device.createBuffer({ size: bytesPerRow * th, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  const readBuf = device.createBuffer({
+    size: bytesPerRow * th, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+  });
+
   enc.copyTextureToBuffer({texture: targetTex}, {buffer: readBuf, bytesPerRow, rowsPerImage: th}, [tw, th]);
   device.queue.submit([enc.finish()]);
 
   await readBuf.mapAsync(GPUMapMode.READ);
   const copyArray = new Uint8Array(readBuf.getMappedRange());
   const data = new Uint8ClampedArray(tw * th * 4);
-  const isBgra = targetFormat === 'bgra8unorm';
-
   for (let y = 0; y < th; y++) {
-      let rowStart = y * bytesPerRow;
-      let outStart = y * tw * 4;
-      for (let x = 0; x < tw * 4; x += 4) {
-          data[outStart + x] = isBgra ? copyArray[rowStart + x + 2] : copyArray[rowStart + x];
-          data[outStart + x + 1] = copyArray[rowStart + x + 1];
-          data[outStart + x + 2] = isBgra ? copyArray[rowStart + x] : copyArray[rowStart + x + 2];
-          data[outStart + x + 3] = copyArray[rowStart + x + 3];
-      }
+    data.set(copyArray.subarray(y * bytesPerRow, y * bytesPerRow + tw * 4), y * tw * 4);
   }
   readBuf.unmap();
 
@@ -513,13 +531,27 @@ window.exportPNG = async function(scale) {
 
   const tempCnv = document.createElement('canvas');
   tempCnv.width = tw; tempCnv.height = th;
-  tempCnv.getContext('2d').putImageData(new ImageData(data, tw, th), 0, 0);
+  const tempCtx = tempCnv.getContext('2d');
+  tempCtx.putImageData(new ImageData(data, tw, th), 0, 0);
 
-  const a = document.createElement('a'); a.href = tempCnv.toDataURL("image/png"); a.download = `tempolux_x${scale}_${Date.now()}.png`; a.click();
+  const a = document.createElement('a');
+  a.href = tempCnv.toDataURL("image/png");
+  a.download = `tempolux_x${scale}_${Date.now()}.png`;
+  a.click();
+
   if (btn) btn.innerText = oldText;
 };
 
-const lists = { shape: ['Wolna', 'Kwadrat', 'Koło'], type: ['Wolny', 'Odbicie', 'Refrakcja'], bits: ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra'], col: ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'], bg: ['Czarne', 'Białe', 'Trans', 'Siatka', 'Losowe'], mirror: ['nie', 'X', 'XY', 'Kald'], draw: ['Linie', 'Punkty'] };
+const lists = {
+  shape: ['Wolna', 'Kwadrat', 'Koło'],
+  type: ['Wolny', 'Odbicie', 'Refrakcja'],
+  bits: ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra'],
+  col: ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
+  bg: ['Czarne', 'Białe', 'Trans', 'Siatka', 'Losowe'],
+  mirror: ['nie', 'X', 'XY', 'Kald'],
+  draw: ['Linie', 'Punkty']
+};
+
 const MENU = [
   { id: 'bits',     keys: [',', ''],  lbl: 'anioł',   format: v => lists.bits[v], type: 'list', opts: lists.bits },
   { id: 'words',    keys: ['z', 'x'], lbl: 'foton',   format: v => v, step: 10 },
@@ -559,67 +591,65 @@ const MENU = [
   { id: 'hud',      keys: ['i', ''],  lbl: 'interfejs',format: () => 'ACT', type: 'action', trk: false }
 ];
 
-window.setFocus = function(layer, index) { state.sel = index; state.selSub = layer; dirty(false, false); renderUI(); };
-
-let __uiBuilt = false;
-
-function buildUI() {
-  let html = `<div style="font-size:14px; font-weight:bold; color:#fff; margin-bottom:4px;">tempolux</div>` +
-    `<div style="margin-bottom:2px;"><span class="clickable" style="color:#ef4444;" onclick="importState()">>import</span>      <span class="clickable" style="color:#3b82f6;" onclick="exportState()">eksport></span></div>` +
-    `<div style="margin-bottom:12px; color:#aaa;">png <span class="clickable" onclick="exportPNG(1)">1x</span> <span class="clickable" onclick="exportPNG(2)">2x</span> <span class="clickable" onclick="exportPNG(4)">4x</span> <span class="clickable" onclick="exportPNG(16)">16x</span></div>`;
-  
-  let chRowHtml = `<div style="display:flex; margin-bottom:2px;">`;
-  let emRowHtml = `<div style="display:flex; margin-bottom:2px;">`;
-  let grRowHtml = `<div style="display:flex; margin-bottom:12px;">`;
-
-  for (let i=0; i<8; i++) {
-    chRowHtml += `<span id="ch_${i}" class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px;">${i+1}</span>`;
-    emRowHtml += `<span id="em_${i}" class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px;">T</span>`;
-    grRowHtml += `<span id="grav_${i}" class="clickable" onclick="setFocus('grav',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px;">X</span>`;
+window.setFocus = function(layer, index) {
+  if (layer === 'ch') {
+    if (state.sel === index) {
+        state.selSub = state.selSub === 'em' ? 'grav' : 'em';
+    } else {
+        state.sel = index;
+        state.selSub = 'em';
+    }
+  } else {
+    state.sel = index;
+    state.selSub = layer;
   }
-  chRowHtml += `</div>`; emRowHtml += `</div>`; grRowHtml += `</div>`;
-  
-  let menuHtml = '';
-  MENU.forEach((m, i) => {
-    menuHtml += `<div id="menu_row_${i}" style="display:flex; align-items:center; margin-bottom:2px;">
-        <span id="menu_cur_${i}" style="width:12px; display:inline-block;"></span>
-        <div id="menu_keys_${i}" style="display:flex; width:56px;"></div>
-        <span id="menu_lbl_${i}" style="width:65px; display:inline-block;">${m.lbl}</span>
-        <span id="menu_val_${i}" style="border-radius:2px;"></span>
-      </div>`;
-  });
-  
-  hud.innerHTML = html + chRowHtml + emRowHtml + grRowHtml + menuHtml;
-  __uiBuilt = true;
-}
-
-function getFlashStyle(target) {
-  if (!state.flash || state.flash.target !== target) return '';
-  return `color:#ff0; border:1px solid rgba(255,255,0,0.8);`;
-}
-
-function getCellStyling(type, cellState, isFocus, isRowActive) {
-  let bg = 'transparent', fg = '#555', brd = '1px solid transparent', weight = 'normal';
-  if (cellState === 'on') {
-    if (type === 'ch') { fg = isFocus ? '#000' : (isRowActive ? '#fff' : '#aaa'); bg = isFocus ? '#fff' : 'transparent'; brd = isFocus ? '1px solid #fff' : (isRowActive ? '1px solid #666' : '1px solid transparent'); }
-    else if (type === 'em') { fg = isFocus ? '#fff' : (isRowActive ? '#3b82f6' : '#1e3a8a'); bg = isFocus ? '#3b82f6' : 'transparent'; brd = isFocus ? '1px solid #3b82f6' : (isRowActive ? '1px solid #1e3a8a' : '1px solid transparent'); }
-    else if (type === 'gr') { fg = isFocus ? '#000' : (isRowActive ? '#ef4444' : '#7f1d1d'); bg = isFocus ? '#ef4444' : 'transparent'; brd = isFocus ? '1px solid #ef4444' : (isRowActive ? '1px solid #7f1d1d' : '1px solid transparent'); weight = isFocus ? 'bold' : 'normal'; }
-  } else if (cellState === 'muted') {
-    if (type === 'ch') { fg = isFocus ? '#fff' : '#666'; brd = isFocus ? '1px dashed #fff' : '1px dashed #555'; }
-    if (type === 'em') { fg = isFocus ? '#fff' : '#1e3a8a'; brd = isFocus ? '1px dashed #3b82f6' : '1px dashed #1e3a8a'; }
-    if (type === 'gr') { fg = isFocus ? '#ef4444' : '#7f1d1d'; brd = isFocus ? '1px dashed #ef4444' : '1px dashed #7f1d1d'; }
-  } else { fg = isFocus ? '#777' : '#333'; brd = isFocus ? '1px solid #555' : '1px solid transparent'; }
-  return `background:${bg}; color:${fg}; border:${brd}; font-weight:${weight};`;
-}
+  dirty(false, false); renderUI();
+};
 
 function renderUI() {
-  if (state.hudMode === 0) { hud.classList.add('hidden'); return; }
+  const mode = state.hudMode;
+  if (mode === 0) { hud.classList.add('hidden'); return; }
   hud.classList.remove('hidden');
-
-  if (!__uiBuilt) buildUI();
 
   const t = state.tracks[state.sel];
   const pk = state.pressedKeys;
+
+  function getFlashStyle(target) {
+    if (!state.flash || state.flash.target !== target) return '';
+    return `color:#ff0; border:1px solid rgba(255,255,0,0.8);`;
+  }
+
+  function getCellStyling(type, cellState, isFocus, isRowActive) {
+    let bg = 'transparent', fg = '#555', brd = '1px solid transparent', weight = 'normal';
+    if (cellState === 'on') {
+      if (type === 'ch') {
+        fg = isFocus ? '#000' : (isRowActive ? '#fff' : '#aaa');
+        bg = isFocus ? '#fff' : 'transparent';
+        brd = isFocus ? '1px solid #fff' : (isRowActive ? '1px solid #666' : '1px solid transparent');
+      } else if (type === 'em') {
+        fg = isFocus ? '#fff' : (isRowActive ? '#3b82f6' : '#1e3a8a');
+        bg = isFocus ? '#3b82f6' : 'transparent';
+        brd = isFocus ? '1px solid #3b82f6' : (isRowActive ? '1px solid #1e3a8a' : '1px solid transparent');
+      } else if (type === 'gr') {
+        fg = isFocus ? '#000' : (isRowActive ? '#ef4444' : '#7f1d1d');
+        bg = isFocus ? '#ef4444' : 'transparent';
+        brd = isFocus ? '1px solid #ef4444' : (isRowActive ? '1px solid #7f1d1d' : '1px solid transparent');
+        weight = isFocus ? 'bold' : 'normal';
+      }
+    } else if (cellState === 'muted') {
+      if (type === 'ch') { fg = isFocus ? '#fff' : '#666'; brd = isFocus ? '1px dashed #fff' : '1px dashed #555'; }
+      if (type === 'em') { fg = isFocus ? '#fff' : '#1e3a8a'; brd = isFocus ? '1px dashed #3b82f6' : '1px dashed #1e3a8a'; }
+      if (type === 'gr') { fg = isFocus ? '#ef4444' : '#7f1d1d'; brd = isFocus ? '1px dashed #ef4444' : '1px dashed #7f1d1d'; }
+    } else {
+      fg = isFocus ? '#777' : '#333';
+      brd = isFocus ? '1px solid #555' : '1px solid transparent';
+    }
+    return `background:${bg}; color:${fg}; border:${brd}; font-weight:${weight};`;
+  }
+
+  let chRowHtml = `<div style="display:flex; margin-bottom:2px;">`;
+  let emRowHtml = `<div style="display:flex; margin-bottom:2px;">`;
+  let grRowHtml = `<div style="display:flex; margin-bottom:12px;">`;
 
   for (let i=0; i<8; i++) {
     let t_curr = state.tracks[i];
@@ -629,98 +659,150 @@ function renderUI() {
     let styleEM = getFlashStyle(`em_${i}`) || getCellStyling('em', t_curr.emState, isRow && state.selSub === 'em', isRow);
     let styleGR = getFlashStyle(`grav_${i}`) || getCellStyling('gr', t_curr.gravState, isRow && state.selSub === 'grav', isRow);
 
-    document.getElementById(`ch_${i}`).style.cssText = `display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleCH}`;
-    document.getElementById(`em_${i}`).style.cssText = `display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleEM}`;
-    document.getElementById(`grav_${i}`).style.cssText = `display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleGR}`;
+    chRowHtml += `<span class="clickable" onclick="setFocus('ch',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleCH}">${i+1}</span>`;
+    emRowHtml += `<span class="clickable" onclick="setFocus('em',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleEM}">T</span>`;
+    grRowHtml += `<span class="clickable" onclick="setFocus('grav',${i})" style="display:inline-block; width:18px; height:18px; line-height:16px; text-align:center; margin-right:4px; ${styleGR}">X</span>`;
   }
+  chRowHtml += `</div>`; emRowHtml += `</div>`; grRowHtml += `</div>`;
 
+  let menuHtml = '';
   MENU.forEach((m, i) => {
     let val = m.trk !== false ? t[m.id] : state[m.id];
     let vStr = m.format ? m.format(val) : val;
+
     let active = (i === state.cursor);
-
-    let curEl = document.getElementById(`menu_cur_${i}`);
-    curEl.textContent = active ? '>' : ' ';
-    curEl.style.color = active ? '#00f3ff' : 'inherit';
-
+    let cur = active ? '<span style="color:#00f3ff; width:12px; display:inline-block;">></span>' : '<span style="width:12px; display:inline-block;"> </span>';
+    
     let keyHtml = m.keys.map(k => {
       if (!k) return `<span style="display:inline-block; width:22px; margin-right:4px;"></span>`;
-      let displayKey = k; let pressed = false;
+      
+      let displayKey = k;
+      let pressed = false;
+      
       if (k === 'spa') { displayKey = 'spa'; pressed = pk.has(' '); }
       else if (k === '\\') { displayKey = '\\\\'; pressed = pk.has('\\'); }
       else if (k === 'del') { displayKey = 'del'; pressed = pk.has('del'); }
       else if (k === "'") { displayKey = "'"; pressed = pk.has("'"); }
       else { displayKey = k; pressed = pk.has(k.toLowerCase()) || pk.has(k); }
+
       if (m.id === 'mul10' && state.mulMode === 10) pressed = true;
       if (m.id === 'mul01' && state.mulMode === 0.1) pressed = true;
+
       let kw = displayKey.length > 2 ? 26 : 22; 
+      
       let borderColor = pressed ? '#00f3ff' : (active ? '#fff' : '#555');
       let color = pressed ? '#00f3ff' : (active ? '#fff' : '#888');
+      
       return `<span style="display:inline-block; width:${kw}px; height:18px; line-height:16px; text-align:center; border:1px solid ${borderColor}; color:${color}; font-size:11px; margin-right:4px;">${displayKey}</span>`;
     }).join('');
-    
-    document.getElementById(`menu_keys_${i}`).innerHTML = keyHtml; 
-    document.getElementById(`menu_lbl_${i}`).style.color = active ? '#fff' : '#888';
 
-    let valEl = document.getElementById(`menu_val_${i}`);
-    valEl.textContent = vStr;
-    valEl.style.color = active ? '#00f3ff' : '#aaa';
-    valEl.style.background = active ? 'rgba(0,243,255,0.15)' : 'transparent';
-    valEl.style.padding = active ? '0 4px' : '0';
+    let lblColor = active ? '#fff' : '#888';
+    let valColor = active ? '#00f3ff' : '#aaa';
+    let valBg = active ? 'rgba(0,243,255,0.15)' : 'transparent';
+    let valPad = active ? 'padding: 0 4px;' : 'padding: 0;';
+
+    menuHtml += `<div style="display:flex; align-items:center; margin-bottom:2px;">${cur}<div style="display:flex; width:56px;">${keyHtml}</div><span style="color:${lblColor}; width:65px; display:inline-block;">${m.lbl}</span><span style="color:${valColor}; background:${valBg}; border-radius:2px; ${valPad}">${vStr}</span></div>`;
   });
 
-  const cursorElement = document.getElementById(`menu_row_${state.cursor}`);
+  hud.innerHTML =
+    `<div style="font-size:14px; font-weight:bold; color:#fff; margin-bottom:4px;">tempolux</div>` +
+    `<div style="margin-bottom:2px;"><span class="clickable" style="color:#ef4444;" onclick="importState()">>import</span>      <span class="clickable" style="color:#3b82f6;" onclick="exportState()">eksport></span></div>` +
+    `<div style="margin-bottom:12px; color:#aaa;">png ` +
+    `<span class="clickable" onclick="exportPNG(1)">1x</span>  <span class="clickable" onclick="exportPNG(2)">2x</span>  <span class="clickable" onclick="exportPNG(4)">4x</span>   <span class="clickable" onclick="exportPNG(16)">16x</span></div>` +
+    chRowHtml + emRowHtml + grRowHtml +
+    menuHtml;
+    
+  const hudElement = document.querySelector('.hud');
+  const cursorElement = hudElement.querySelectorAll('.hud > div')[state.cursor + 6]; 
   if (cursorElement) {
       const topPos = cursorElement.offsetTop;
-      if (topPos < hud.scrollTop || topPos > hud.scrollTop + hud.clientHeight - 30) {
-          hud.scrollTo({ top: topPos - hud.clientHeight / 2 + 15, behavior: 'smooth' });
+      if (topPos < hudElement.scrollTop || topPos > hudElement.scrollTop + hudElement.clientHeight - 30) {
+          hudElement.scrollTo({ top: topPos - hudElement.clientHeight / 2 + 15, behavior: 'smooth' });
       }
   }
 }
 
-function reseedPhys(id) { state.tracks[id].seed = Date.now()>>>0; }
+function reseedPhys(id) {
+  state.tracks[id].seed = Date.now()>>>0;
+}
 
 function reseedPal(id) {
   const rnd = mulberry32(state.tracks[id].palSeed);
-  state.tracks[id].palC = [1.0+rnd(), 1.0+rnd(), 1.0+rnd()]; state.tracks[id].palD = [rnd(), rnd(), rnd()];
-  const h0 = rnd(); const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1; const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
-  const s  = 0.65 + 0.25 * rnd(); const l0 = 0.45 + 0.15 * rnd(); const l1 = 0.55 + 0.15 * rnd(); const l2 = 0.50 + 0.20 * rnd();
-  state.tracks[id].h0 = hslToRgb(h0, s, l0); state.tracks[id].h1 = hslToRgb(h1, s, l1); state.tracks[id].h2 = hslToRgb(h2, s, l2);
+  state.tracks[id].palC = [1.0+rnd(), 1.0+rnd(), 1.0+rnd()];
+  state.tracks[id].palD = [rnd(), rnd(), rnd()];
+  
+  const h0 = rnd();
+  const h1 = (h0 + 0.22 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const h2 = (h0 + 0.55 + 0.20 * (rnd() - 0.5) + 1) % 1;
+  const s  = 0.65 + 0.25 * rnd();
+  const l0 = 0.45 + 0.15 * rnd();
+  const l1 = 0.55 + 0.15 * rnd();
+  const l2 = 0.50 + 0.20 * rnd();
+  state.tracks[id].h0 = hslToRgb(h0, s, l0);
+  state.tracks[id].h1 = hslToRgb(h1, s, l1);
+  state.tracks[id].h2 = hslToRgb(h2, s, l2);
 }
 
 function randomizeLayer(id) {
   const t = state.tracks[id];
-  if (t.chanState === 'off') t.chanState = 'on'; if (t.emState === 'off') t.emState = 'on';
-  t.seed = Date.now() >>> 0; t.palSeed = (Date.now() >>> 0) ^ 0x3333; reseedPal(id);
-  const r = () => Math.random(); const rInt = (min, max) => Math.floor(r() * (max - min + 1)) + min;
-  t.words = rInt(50, 400); t.steps = rInt(100, 1500); t.stepLen = 0.005 + r() * 0.045; t.angle = rInt(-360, 360);
-  t.alpha = 0.1 + r() * 0.9; t.gravStr = (r() * 2 - 1) * 0.8;
-  t.twist = r() > 0.5; t.resetH = r() > 0.5; t.drawMode = r() > 0.8 ? 1 : 0; t.colMode = rInt(0, 9); t.bits = rInt(0, lists.bits.length - 1);
-  t.shape = rInt(0, 2); t.type = rInt(0, 2); t.limitA = 0.2 + r() * 1.5; t.limitB = 0.2 + r() * 1.5;
-  t.blend = r() > 0.5 ? 1 : 0; t.lod = rInt(1, 3);
+  if (t.chanState === 'off') t.chanState = 'on';
+  if (t.emState === 'off') t.emState = 'on';
+  
+  t.seed = Date.now() >>> 0;
+  t.palSeed = (Date.now() >>> 0) ^ 0x3333;
+  reseedPal(id);
+  
+  const r = () => Math.random();
+  const rInt = (min, max) => Math.floor(r() * (max - min + 1)) + min;
+  
+  t.words = rInt(50, 400);
+  t.steps = rInt(100, 1500);
+  t.stepLen = 0.005 + r() * 0.045;
+  t.angle = rInt(-360, 360);
+  t.alpha = 0.1 + r() * 0.9;
+  t.gravStr = (r() * 2 - 1) * 0.8;
+  
+  t.twist = r() > 0.5;
+  t.resetH = r() > 0.5;
+  t.drawMode = r() > 0.8 ? 1 : 0; 
+  t.colMode = rInt(0, 9);
+  t.bits = rInt(0, lists.bits.length - 1);
+  
+  t.shape = rInt(0, 2);
+  t.type = rInt(0, 2);
+  t.limitA = 0.2 + r() * 1.5;
+  t.limitB = 0.2 + r() * 1.5;
+  
+  t.blend = r() > 0.5 ? 1 : 0;
+  t.lod = rInt(1, 3);
 }
 
 function handleValChange(m, dir, mul) {
   if (m.type === 'action') {
-    if (m.id === 'accClear') { state.accClear = true; state.redrawAll = true; state.needsPresent = true; }
+    if (m.id === 'accClear') { state.accClear = true; state.dirtyRender = true; }
     else if (m.id === 'mul10') { state.mulMode = state.mulMode === 10 ? 1 : 10; }
     else if (m.id === 'mul01') { state.mulMode = state.mulMode === 0.1 ? 1 : 0.1; }
-    else if (m.id === 'mute') toggleMuteTarget();
-    else if (m.id === 'attach') handleCreateAttachPlace();
-    else if (m.id === 'reseedP') { reseedPhys(state.sel); dirty(true, true); }
-    else if (m.id === 'reseedC') { state.tracks[state.sel].palSeed = Date.now()>>>0; reseedPal(state.sel); dirty(false, false); }
-    else if (m.id === 'randomize') { randomizeLayer(state.sel); dirty(true, true); }
+    else if (m.id === 'mute') { toggleMuteTarget(); }
+    else if (m.id === 'attach') { handleCreateAttachPlace(); }
+    else if (m.id === 'reseedP') { reseedPhys(state.sel); dirty(); }
+    else if (m.id === 'reseedC') { state.tracks[state.sel].palSeed = Date.now()>>>0; reseedPal(state.sel); dirty(false); }
+    else if (m.id === 'randomize') { randomizeLayer(state.sel); dirty(true); }
     else if (m.id === 'hud') { state.hudMode = (state.hudMode + 1) % 3; }
-    else if (m.id === 'delete') deleteTarget();
+    else if (m.id === 'delete') { deleteTarget(); }
   } else if (m.id === 'accumulate') {
-    state.accumulate = !state.accumulate; if (!state.accumulate) { state.accClear = true; state.needsPresent = true; }
+    state.accumulate = !state.accumulate;
+    if (!state.accumulate) state.accClear = true;
   } else {
     let target = m.trk !== false ? state.tracks[state.sel] : state;
-    if (m.type === 'bool') target[m.id] = (m.id === 'blend') ? (target[m.id] === 0 ? 1 : 0) : !target[m.id];
+    if (m.type === 'bool') {
+      target[m.id] = (m.id === 'blend') ? (target[m.id] === 0 ? 1 : 0) : !target[m.id];
+    }
     else if (m.type === 'list') target[m.id] = (target[m.id] + dir + m.opts.length) % m.opts.length;
-    else if (m.id === 'zoom') state.zoom = Math.max(m.min || 0.01, Math.min(m.max || 20000, state.zoom * Math.pow(1.2, dir * mul)));
-    else {
-      let s = (m.step || 1) * mul; if (m.id==='words' || m.id==='steps' || m.id==='lod') s = Math.max(1, Math.round(s));
+    else if (m.id === 'zoom') {
+      state.zoom = Math.max(m.min || 0.01, Math.min(m.max || 20000, state.zoom * Math.pow(1.2, dir * mul)));
+    } else {
+      let s = (m.step || 1) * mul;
+      if (m.id==='words' || m.id==='steps' || m.id==='lod') s = Math.max(1, Math.round(s));
       target[m.id] = Math.max(m.min !== undefined ? m.min : -10000, Math.min(m.max !== undefined ? m.max : 1000000, target[m.id] + s * dir));
     }
     if (m.id === 'bgMode' && state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
@@ -735,16 +817,15 @@ function handleValChange(m, dir, mul) {
 }
 
 function flash(target) {
-  state.flash = { target, t: Date.now() }; renderUI();
+  state.flash = { target, t: Date.now() };
+  renderUI();
   if (state.flashTimeout) clearTimeout(state.flashTimeout);
-  state.flashTimeout = setTimeout(() => { state.flash = null; renderUI(); }, 400);
+  state.flashTimeout = setTimeout(() => {
+      state.flash = null;
+      renderUI();
+  }, 400);
 }
 
-// ==========================================
-// SMART DIRTY FUNCTION
-// compute: true  -> Przepuszcza geometrię przez WebGPU Compute Shader
-// rebuildBits: true -> Zmusza CPU do mielenia JS'em pętli maszyny TPX
-// ==========================================
 function dirty(compute=true, rebuildBits=false) {
   if (rebuildBits) {
     cpuBitsArray.fill(0);
@@ -764,7 +845,12 @@ function dirty(compute=true, rebuildBits=false) {
     device.queue.writeBuffer(cpuBitsBuf, 0, cpuBitsArray);
   }
   
-  if (compute) state.computing = true;
+  if (compute) {
+    state.computing = true;
+    state.computeProgress = 0;
+    state.tpxMachines = [];
+    for (let i=0; i<8; i++) state.tpxMachines.push(new TPXMachine(state.tracks[i].seed));
+  }
   state.redrawAll = true; 
   if (!state.accumulate) state.accClear = true; 
   state.needsPresent = true; 
@@ -773,16 +859,30 @@ function dirty(compute=true, rebuildBits=false) {
 function flashRow(idx) { state.cursor = idx; renderUI(); }
 
 function toggleMuteTarget() {
-  const t = state.tracks[state.sel]; let flashed = false;
-  if (state.selSub === 'em') { t.emState = (t.emState === 'on') ? 'muted' : 'on'; if (t.emState === 'on') t.chanState = 'on'; flashed = `em_${state.sel}`; }
-  else if (state.selSub === 'grav') { t.gravState = (t.gravState === 'on') ? 'muted' : 'on'; if (t.gravState === 'on') t.chanState = 'on'; flashed = `grav_${state.sel}`; }
-  if (flashed) flash(flashed); dirty(false, false); renderUI();
+  const t = state.tracks[state.sel];
+  let flashed = false;
+  if (state.selSub === 'em') {
+    t.emState = (t.emState === 'on') ? 'muted' : 'on';
+    if (t.emState === 'on') t.chanState = 'on';
+    flashed = `em_${state.sel}`;
+  } else if (state.selSub === 'grav') {
+    t.gravState = (t.gravState === 'on') ? 'muted' : 'on';
+    if (t.gravState === 'on') t.chanState = 'on';
+    flashed = `grav_${state.sel}`;
+  }
+  if (flashed) flash(flashed);
+  dirty(false, false); renderUI();
 }
 
 function deleteTarget() {
   const t = state.tracks[state.sel];
-  if (state.selSub === 'em') { t.emState = 'off'; t.emAttached = false; t.emX = 0; t.emY = 0; t.emHead = 0; flash(`em_${state.sel}`); }
-  else if (state.selSub === 'grav') { t.gravState = 'off'; t.gravAttached = false; t.gravX = 0; t.gravY = 0; flash(`grav_${state.sel}`); }
+  if (state.selSub === 'em') {
+    t.emState = 'off'; t.emAttached = false; t.emX = 0; t.emY = 0; t.emHead = 0;
+    flash(`em_${state.sel}`);
+  } else if (state.selSub === 'grav') {
+    t.gravState = 'off'; t.gravAttached = false; t.gravX = 0; t.gravY = 0;
+    flash(`grav_${state.sel}`);
+  }
   if (t.emState === 'off' && t.gravState === 'off') t.chanState = 'off';
   dirty(true, false); renderUI();
 }
@@ -790,12 +890,25 @@ function deleteTarget() {
 function handleCreateAttachPlace() {
   const t = state.tracks[state.sel];
   if (state.selSub === 'em') {
-    if (t.emState === 'off' || t.emState === 'muted') { t.emState = 'on'; t.chanState = 'on'; t.emAttached = true; t.emX = state.mouseX; t.emY = state.mouseY; t._prevEmX = 0; t._prevEmY = 0; }
-    else if (t.emAttached) t.emAttached = false; else { t._prevEmX = t.emX; t._prevEmY = t.emY; t.emAttached = true; }
+    if (t.emState === 'off' || t.emState === 'muted') {
+      t.emState = 'on'; t.chanState = 'on';
+      t.emAttached = true; t.emX = state.mouseX; t.emY = state.mouseY; t._prevEmX = 0; t._prevEmY = 0;
+    } else if (t.emAttached) {
+      t.emAttached = false;
+    } else {
+      t._prevEmX = t.emX; t._prevEmY = t.emY; t.emAttached = true;
+    }
     flash(`em_${state.sel}`);
   } else if (state.selSub === 'grav') {
-    if (t.gravState === 'off' || t.gravState === 'muted') { t.gravState = 'on'; t.chanState = 'on'; t.gravAttached = true; t.gravX = state.mouseX; t.gravY = state.mouseY; t._prevGravX = 0; t._prevGravY = 0; }
-    else if (t.gravAttached) t.gravAttached = false; else { t._prevGravX = t.gravX; t._prevGravY = t.gravY; t.gravAttached = true; }
+    if (t.gravState === 'off' || t.gravState === 'muted') {
+      t.gravState = 'on'; 
+      t.chanState = 'on';
+      t.gravAttached = true; t.gravX = state.mouseX; t.gravY = state.mouseY; t._prevGravX = 0; t._prevGravY = 0;
+    } else if (t.gravAttached) {
+      t.gravAttached = false;
+    } else {
+      t._prevGravX = t.gravX; t._prevGravY = t.gravY; t.gravAttached = true;
+    }
     flash(`grav_${state.sel}`);
   }
   dirty(true, false); renderUI();
@@ -805,64 +918,114 @@ function doRightClickRevert() {
   let modified = false;
   for (let i=0; i<8; i++) {
     const t = state.tracks[i];
-    if (t.emAttached) { t.emX = t._prevEmX; t.emY = t._prevEmY; t.emAttached = false; modified = true; }
-    if (t.gravAttached) { t.gravX = t._prevGravX; t.gravY = t._prevGravY; t.gravAttached = false; modified = true; }
+    if (t.emAttached) {
+      t.emX = t._prevEmX; t.emY = t._prevEmY; t.emAttached = false; modified = true;
+    }
+    if (t.gravAttached) {
+      t.gravX = t._prevGravX; t.gravY = t._prevGravY; t.gravAttached = false; modified = true;
+    }
   }
   if (modified) { dirty(true, false); renderUI(); }
 }
 
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
+  
   if (k === 'delete') { e.preventDefault(); state.pressedKeys.add('del'); }
   else if (e.key === ' ') { e.preventDefault(); state.pressedKeys.add(' '); }
   else if (e.key === '\\') { e.preventDefault(); state.pressedKeys.add('\\'); }
   else if (e.key === "'") { e.preventDefault(); state.pressedKeys.add("'"); }
   else { state.pressedKeys.add(k); }
+  
   renderUI();
 
   if (k === "z") { state.zDown = true; return; }
   const mul = state.mulMode; 
-  const noRepeat = new Set(['1','2','3','4','5','6','7','8','t','x','o','p','delete',' ','h','0','9','`','backspace','\\', ';']);
+
+  const noRepeat = new Set(['1','2','3','4','5','6','7','8','o','p','delete',' ','h','0','9','`','backspace','\\', ';']);
   if (e.repeat && noRepeat.has(k)) return;
 
   if (k >= '1' && k <= '8') { 
     let idx = parseInt(k) - 1; 
-    if (state.sel === idx) state.selSub = state.selSub === 'em' ? 'grav' : 'em'; else { state.sel = idx; state.selSub = 'em'; }
-    flash(state.selSub === 'em' ? `em_${state.sel}` : `grav_${state.sel}`); renderUI(); return; 
+    if (state.sel === idx) {
+        state.selSub = state.selSub === 'em' ? 'grav' : 'em';
+    } else {
+        state.sel = idx; 
+        state.selSub = 'em'; 
+    }
+    flash(state.selSub === 'em' ? `em_${state.sel}` : `grav_${state.sel}`); 
+    renderUI(); 
+    return; 
   }
-  
-  if (k === 't') { state.selSub = 'em'; renderUI(); return; }
-  if (e.key === 'X') { state.selSub = 'grav'; renderUI(); return; } 
 
   if (k === 'o') { toggleMuteTarget(); return; }
   if (k === 'delete') { deleteTarget(); return; }
   if (k === 'p') { handleCreateAttachPlace(); return; }
   if (k === '0') { state.mulMode = state.mulMode === 10 ? 1 : 10; renderUI(); return; }
   if (k === '9') { state.mulMode = state.mulMode === 0.1 ? 1 : 0.1; renderUI(); return; }
-  if (k === 'u') { state.accumulate = !state.accumulate; if (!state.accumulate) { state.accClear = true; state.needsPresent = true; } dirty(false, false); renderUI(); return; }
+  if (k === 'u') { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; dirty(false, false); renderUI(); return; }
   if (k === ';') { state.accClear = true; state.redrawAll = true; state.needsPresent = true; renderUI(); return; }
   if (e.key === ' ') { reseedPhys(state.sel); dirty(true, true); renderUI(); return; }
   if (e.key === '\\') { state.tracks[state.sel].palSeed = Date.now()>>>0; reseedPal(state.sel); dirty(false, false); renderUI(); return; }
   if (e.key === "'") { randomizeLayer(state.sel); dirty(true, true); renderUI(); return; }
   if (k === 'i') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); return; }
 
-  if (e.key === "ArrowUp") { state.cursor = (state.cursor - 1 + MENU.length) % MENU.length; renderUI(); return; }
-  if (e.key === "ArrowDown") { state.cursor = (state.cursor + 1) % MENU.length; renderUI(); return; }
-  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { const m = MENU[state.cursor]; if (m.type !== 'action') { handleValChange(m, e.key === "ArrowRight" ? 1 : -1, mul); } return; }
-  if (e.key === "Enter") { const m = MENU[state.cursor]; if (m.type === 'action' || m.type === 'bool') { handleValChange(m, 1, mul); flashRow(state.cursor); } return; }
+  if (e.key === "ArrowUp") { 
+    state.cursor = (state.cursor - 1 + MENU.length) % MENU.length;
+    renderUI(); return; 
+  }
+  if (e.key === "ArrowDown") { 
+    state.cursor = (state.cursor + 1) % MENU.length;
+    renderUI(); return; 
+  }
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const m = MENU[state.cursor];
+    if (m.type !== 'action') { handleValChange(m, e.key === "ArrowRight" ? 1 : -1, mul); }
+    return;
+  }
+  if (e.key === "Enter") {
+    const m = MENU[state.cursor];
+    if (m.type === 'action' || m.type === 'bool') {
+      handleValChange(m, 1, mul);
+      flashRow(state.cursor);
+    }
+    return;
+  }
 
-  const map = { 'z':['words',-1], 'x':['words',1], 'c':['steps',-1], 'v':['steps',1], 's':['stepLen',-1], 'w':['stepLen',1], 'a':['angle',-1], 'd':['angle',1], '-':['alpha',-1], '=':['alpha',1], 'n':['gravStr',-1], 'm':['gravStr',1], 'g':['limitA',-1], 'h':['limitA',1], 'y':['limitB',-1], 'b':['limitB',1], '[':['zoom',-1], ']':['zoom',1], 'q':['twist',1], 'e':['resetH',1], 'r':['drawMode',1], 'k':['colMode',1], 'l':['bgMode',1], ',':['bits',1], 'f':['shape',1], 'j':['type',1], '%':['blend',1], '/':['mirror',1], '.':['lod',1] };
-  if (map[k]) { const [id, dir] = map[k]; const mIdx = MENU.findIndex(x => x.id === id); if (mIdx >= 0) { handleValChange(MENU[mIdx], dir, mul); flashRow(mIdx); } return; }
+  const map = {
+    'z':['words',-1], 'x':['words',1], 'c':['steps',-1], 'v':['steps',1],
+    's':['stepLen',-1], 'w':['stepLen',1], 'a':['angle',-1], 'd':['angle',1],
+    '-':['alpha',-1], '=':['alpha',1], 'n':['gravStr',-1], 'm':['gravStr',1],
+    'g':['limitA',-1], 'h':['limitA',1], 'y':['limitB',-1], 'b':['limitB',1],
+    '[':['zoom',-1], ']':['zoom',1],
+    'q':['twist',1], 'e':['resetH',1], 'r':['drawMode',1], 'k':['colMode',1],
+    'l':['bgMode',1], ',':['bits',1], 'f':['shape',1], 'j':['type',1],
+    '%':['blend',1], '/':['mirror',1], '.':['lod',1]
+  };
+  
+  if (map[k]) {
+    const [id, dir] = map[k];
+    const mIdx = MENU.findIndex(x => x.id === id);
+    if (mIdx >= 0) { handleValChange(MENU[mIdx], dir, mul); flashRow(mIdx); }
+    return;
+  }
 });
 
 window.addEventListener("keyup", e => {
   const k = e.key.toLowerCase();
-  if (k === 'delete') state.pressedKeys.delete('del'); else if (e.key === ' ') state.pressedKeys.delete(' '); else if (e.key === '\\') state.pressedKeys.delete('\\'); else if (e.key === "'") state.pressedKeys.delete("'"); else state.pressedKeys.delete(k); 
-  renderUI(); if (k === "z") state.zDown = false;
+  if (k === 'delete') state.pressedKeys.delete('del');
+  else if (e.key === ' ') state.pressedKeys.delete(' ');
+  else if (e.key === '\\') state.pressedKeys.delete('\\');
+  else if (e.key === "'") state.pressedKeys.delete("'");
+  else state.pressedKeys.delete(k); 
+  
+  renderUI();
+  if (k === "z") state.zDown = false;
 });
 
 canvas.addEventListener("pointerdown", e => {
-  if (e.target.closest('.hud')) return;
+  if (e.target.closest('.hud') || e.target.closest('.stats-panel')) return;
+
   if (e.button === 2) { e.preventDefault(); doRightClickRevert(); return; }
   if (e.button === 0) {
     let attachedFound = false;
@@ -871,17 +1034,19 @@ canvas.addEventListener("pointerdown", e => {
       if (state.tracks[i].gravAttached) { state.tracks[i].gravAttached = false; attachedFound = true; }
     }
     if (attachedFound) { dirty(true, false); renderUI(); return; }
+    
     state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY;
   }
 });
 canvas.addEventListener("pointerup", e => { state.dragging = false; });
-canvas.addEventListener("contextmenu", e => { if (e.target.closest('.hud')) return; e.preventDefault(); });
+canvas.addEventListener("contextmenu", e => {
+  if (e.target.closest('.hud') || e.target.closest('.stats-panel')) return;
+  e.preventDefault();
+});
 canvas.addEventListener("pointermove", e => {
   const asp = canvas.width / canvas.height;
   const nx = ((e.clientX / canvas.clientWidth) * 2 - 1) * asp / state.zoom - state.panX;
   const ny = ((e.clientY / canvas.clientHeight) * 2 - 1) / state.zoom - state.panY;
-  
-  if (Math.abs(nx - state.mouseX) < 0.0001 && Math.abs(ny - state.mouseY) < 0.0001) return;
   state.mouseX = nx; state.mouseY = ny;
 
   let movedAttached = false;
@@ -893,14 +1058,16 @@ canvas.addEventListener("pointermove", e => {
   if (movedAttached) dirty(true, false);
 
   if (state.dragging) {
-    state.panX += (e.clientX - state.lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
+    const asp2 = canvas.width / canvas.height;
+    state.panX += (e.clientX - state.lastX) * 2 * asp2 / (canvas.clientWidth * state.zoom);
     state.panY += (e.clientY - state.lastY) * 2 / (canvas.clientHeight * state.zoom);
     state.lastX = e.clientX; state.lastY = e.clientY;
     dirty(false, false);
   }
 });
 canvas.addEventListener("wheel", e => {
-  if (e.target.closest('.hud')) return; e.preventDefault();
+  if (e.target.closest('.hud') || e.target.closest('.stats-panel')) return; 
+  e.preventDefault();
   state.zoom = Math.max(0.02, Math.min(20000, state.zoom * Math.exp(-e.deltaY * 0.001)));
   dirty(false, false); renderUI();
 }, {passive: false});
@@ -913,13 +1080,16 @@ function recreateAcc() {
 }
 recreateAcc();
 
-const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC});
+const posBuf = device.createBuffer({size: 8 * MAX_PTS * 16, usage: GPUBufferUsage.STORAGE});
 const uniBuf = device.createBuffer({size: 2048, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 const cpuBitsBuf = device.createBuffer({size: 8 * Math.ceil(MAX_PTS / 32) * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
 const cpuBitsArray = new Uint32Array(8 * Math.ceil(MAX_PTS / 32));
 
 const structsWGSL = `
-struct Trk { g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32>, h0: vec4<f32>, h1: vec4<f32>, h2: vec4<f32> };
+struct Trk { 
+  g: vec4<f32>, f: vec4<f32>, s: vec4<f32>, b: vec4<f32>, pc: vec4<f32>, pd: vec4<f32>,
+  h0: vec4<f32>, h1: vec4<f32>, h2: vec4<f32>
+};
 struct Glob { g1: vec4<f32>, g2: vec4<f32>, g3: vec4<f32>, g4: vec4<f32>, gr: array<vec4<f32>,8>, tr: array<Trk,8> };
 fn uhash(x:u32)->u32 { var y=x; y^=y>>16u; y*=0x7feb352du; y^=y>>15u; y*=0x846ca68bu; y^=y>>16u; return y; }
 fn rnd(w:u32,i:u32,s:u32)->f32 { return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u); }
@@ -932,52 +1102,75 @@ ${structsWGSL}
 @group(0) @binding(2) var<storage,read> cpuBits: array<u32>;
 
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-  let tIdx = id.y; let word = id.x;
+  let tIdx = id.y; let localWord = id.x;
   if(tIdx >= 8u) { return; }
   let T = P.tr[tIdx];
   if(T.pc.w < 0.5) { return; }
   
+  let baseWord = u32(P.g2.w);
+  let word = baseWord + localWord;
   let words_total = max(1.0, T.g.w);
-  if (f32(word) >= words_total) { return; }
   let steps = u32(T.g.z); let seed = u32(T.s.y);
+  
   let start_idx = word * steps;
   if(start_idx + steps > ${MAX_PTS}u) { return; }
 
-  var p = T.b.zw; var head = T.h0.w; 
-  if (u32(T.f.y) == 0u) { head += (f32(word) / words_total) * 6.2831853; }
+  var p = T.b.zw;
+  var head = T.h0.w; 
+  
+  if (u32(T.f.y) == 0u) { 
+      head += (f32(word) / words_total) * 6.2831853; 
+  }
 
   var spin = 0.0; var volt = 0.0;
   var l=uhash(seed^(word*0x9e3779b9u)) | 1u; var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u) | 1u;
-  let base = tIdx * ${MAX_PTS}u + start_idx; pos[base] = vec4<f32>(p, 0.0, volt);
+  
+  let base = tIdx * ${MAX_PTS}u + start_idx;
+  pos[base] = vec4<f32>(p, 0.0, volt);
 
   for(var i=1u; i<steps; i++) {
     var bit = 0.0;
     if(u32(T.s.x)==0u) { bit=rnd(word,i,seed); }
     else if(u32(T.s.x)==1u) { bit=select(0.0,1.0,(i%3u)==0u); }
     else if(u32(T.s.x)==2u) { 
-      let b = l & 1u; l = (l >> 1u) ^ (0xB4BCD35Cu * b); let b2 = g & 1u; g = (g >> 1u) ^ (0x7A5BC2E3u * b2); bit = f32((l ^ g) & 1u);
+      let b = l & 1u; l = (l >> 1u) ^ (0xB4BCD35Cu * b);
+      let b2 = g & 1u; g = (g >> 1u) ^ (0x7A5BC2E3u * b2);
+      bit = f32((l ^ g) & 1u);
     } else if(u32(T.s.x)==3u) {
-      let bitIndex = word * steps + i;
+      let bitIndex = localWord * steps + i;
       let u32Index = tIdx * ${Math.ceil(MAX_PTS / 32)}u + (bitIndex / 32u);
-      bit = f32((cpuBits[u32Index] >> (bitIndex % 32u)) & 1u);
-    } else if(u32(T.s.x)==4u) { bit = 0.0; } else if(u32(T.s.x)==5u) { bit = 1.0; } else if(u32(T.s.x)==6u) { bit = select(0.0, 1.0, (i % 2u) == 0u); }
+      let bitOffset = bitIndex % 32u;
+      bit = f32((cpuBits[u32Index] >> bitOffset) & 1u);
+    } else if(u32(T.s.x)==4u) { bit = 0.0; } 
+      else if(u32(T.s.x)==5u) { bit = 1.0; } 
+      else if(u32(T.s.x)==6u) { bit = select(0.0, 1.0, (i % 2u) == 0u); }
 
-    volt += select(-1.0, 1.0, bit>0.5); let turn = select(-T.g.x, T.g.x, bit>0.5);
+    volt += select(-1.0, 1.0, bit>0.5);
+    let turn = select(-T.g.x, T.g.x, bit>0.5);
     if(u32(T.f.x)!=0u) { spin+=turn; head+=spin; } else { head+=turn; }
 
     for(var j=0u; j<8u; j++) {
       if(P.gr[j].z < 0.5) { continue; }
-      let gStr = P.tr[j].pd.w; let d = P.gr[j].xy - p;
-      if(dot(d,d)>0.0001) { var dif = atan2(d.y,d.x)-head; dif -= 6.283*floor(dif/6.283+0.5); head += dif*gStr; }
+      let gStr = P.tr[j].pd.w;
+      let d = P.gr[j].xy - p;
+      if(dot(d,d)>0.0001) {
+        var dif = atan2(d.y,d.x)-head;
+        dif -= 6.283*floor(dif/6.283+0.5);
+        head += dif*gStr;
+      }
     }
 
-    let old_p = p; p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
+    let old_p = p;
+    p += vec4<f32>(cos(head), sin(head), 0.0, 0.0).xy * T.g.y;
 
     for(var k=0u; k<8u; k++) {
-      let OT = P.tr[k]; if(OT.pc.w < 0.5) { continue; } 
-      let shp = u32(OT.f.z); let typ = u32(OT.f.w); if(shp == 0u || typ == 0u) { continue; }
+      let OT = P.tr[k];
+      if(OT.pc.w < 0.5) { continue; } 
+      let shp = u32(OT.f.z); let typ = u32(OT.f.w);
+      if(shp == 0u || typ == 0u) { continue; }
       
       let rel_old = old_p - OT.b.zw; var new_rel = p - OT.b.zw; var hit = false;
+
       if(shp == 2u) {
         let d_old = length(rel_old); let d_new = length(new_rel); let R = OT.b.x;
         if ( (d_old - R) * (d_new - R) < 0.0 ) { hit = true; if(typ == 1u) { new_rel = (new_rel / max(0.0001, d_new)) * (2.0 * R - d_new); } }
@@ -1001,61 +1194,125 @@ ${structsWGSL}
 
 const rendShader = `
 ${structsWGSL}
-@group(0) @binding(0) var<uniform> P: Glob; @group(0) @binding(1) var<storage,read> pos: array<vec4<f32>>; 
-struct VOut { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }; struct Inst { @builtin(instance_index) id: u32 };
+@group(0) @binding(0) var<uniform> P: Glob;
+@group(0) @binding(1) var<storage,read> pos: array<vec4<f32>>; 
+
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> };
+struct Inst { @builtin(instance_index) id: u32 };
 
 fn hsl2rgb(h: f32, s: f32, l: f32) -> vec3<f32> {
-  let c = (1.0 - abs(2.0*l - 1.0)) * s; let hp = h / 60.0; let x = c * (1.0 - abs(fract(hp*0.5)*2.0 - 1.0)); var r=0.0; var g=0.0; var b=0.0;
+  let c = (1.0 - abs(2.0*l - 1.0)) * s; let hp = h / 60.0; let x = c * (1.0 - abs(fract(hp*0.5)*2.0 - 1.0));
+  var r=0.0; var g=0.0; var b=0.0;
   if (hp < 1.0) { r=c; g=x; } else if (hp < 2.0) { r=x; g=c; } else if (hp < 3.0) { g=c; b=x; } else if (hp < 4.0) { g=x; b=c; } else if (hp < 5.0) { r=x; b=c; } else { r=c; b=x; }
   let m = l - c*0.5; return vec3<f32>(r+m, g+m, b+m);
 }
 
 fn opmap_color(T: Trk, colMode: u32, bit: f32, volt: f32, steps_f: f32, word: u32) -> vec3<f32> {
   let steps = max(1.0, steps_f); let v = clamp(volt / steps, -1.0, 1.0); let a = abs(v);
-  let ones_f = clamp((volt + steps) * 0.5, 0.0, steps); let ones_u = u32(ones_f); let tW = f32(word) / max(1.0, T.g.w - 1.0);
+  let ones_f = clamp((volt + steps) * 0.5, 0.0, steps); let ones_u = u32(ones_f);
+  let tW = f32(word) / max(1.0, T.g.w - 1.0);
+
   switch colMode {
     case 0u: { if (a < 0.0005) { return vec3<f32>(1.0); } let low = 0.31 - a*0.31; return select(vec3<f32>(low, low, 1.0), vec3<f32>(1.0, low, low), v > 0.0); }
     case 1u: { var rgb = vec3<f32>(0.5) + vec3<f32>(0.5) * cos(6.283185 * (T.pc.xyz * (tW + bit*0.15) + T.pd.xyz)); return clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * (0.85 + 0.25*bit); }
-    case 2u: { return vec3<f32>(1.0 - a * 0.78); } case 3u: { return vec3<f32>(ones_f / steps); } case 4u: { return vec3<f32>(f32(ones_u & 1u)); }
-    case 5u: { return hsl2rgb(tW * 360.0, 1.0, 0.5); } case 6u: { let ph = tW * 6.2831853; return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902)); }
-    case 7u: { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); } case 8u: { return vec3<f32>(select(1.0, 0.0, bit > 0.5)); }
-    default: { let u = tW; let mid = smoothstep(0.0, 1.0, u); let a0 = smoothstep(0.0, 0.5, mid); let a1 = smoothstep(0.5, 1.0, mid); return mix(mix(T.h0.xyz, T.h1.xyz, a0), T.h2.xyz, a1) * (0.85 + 0.25 * bit); }
+    case 2u: { return vec3<f32>(1.0 - a * 0.78); }
+    case 3u: { return vec3<f32>(ones_f / steps); }
+    case 4u: { return vec3<f32>(f32(ones_u & 1u)); }
+    case 5u: { return hsl2rgb(tW * 360.0, 1.0, 0.5); }
+    case 6u: { let ph = tW * 6.2831853; return vec3<f32>(0.5+0.5*sin(ph), 0.5+0.5*sin(ph+2.0943951), 0.5+0.5*sin(ph+4.1887902)); }
+    case 7u: { return vec3<f32>(select(0.0, 1.0, bit > 0.5)); }
+    case 8u: { return vec3<f32>(select(1.0, 0.0, bit > 0.5)); }
+    default: {
+      let u = tW; let mid = smoothstep(0.0, 1.0, u); let a0 = smoothstep(0.0, 0.5, mid); let a1 = smoothstep(0.5, 1.0, mid);
+      let c01 = mix(T.h0.xyz, T.h1.xyz, a0); var rgb = mix(c01, T.h2.xyz, a1);
+      return rgb * (0.85 + 0.25 * bit);
+    }
   }
 }
 
-fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> { return vec4<f32>(opmap_color(T, u32(T.s.z), p.z, p.w, T.g.z, word), T.s.w); }
+fn get_col(T: Trk, word: u32, p: vec4<f32>) -> vec4<f32> {
+  let rgb = opmap_color(T, u32(T.s.z), p.z, p.w, T.g.z, word);
+  return vec4<f32>(rgb, T.s.w);
+}
 
 @vertex fn vs_ln(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
-  let T = P.tr[i.id]; let lod = u32(T.h1.w); let stride = max(1u, lod); let sP = max(0u, u32(T.g.z)-1u); let drawnSeg = vid / 2u; let end = vid % 2u;
-  var safeSeg = drawnSeg * stride; if (lod >= 10u) { let w = min(drawnSeg, max(0u, u32(T.g.w) - 1u)); safeSeg = w * sP + max(0u, sP - 1u); }
-  let w = safeSeg / max(1u, sP); let s = safeSeg % max(1u, sP); let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + end; let p = pos[idx];
-  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
+  let T = P.tr[i.id]; 
+  let lod = u32(T.h1.w);
+  let stride = max(1u, lod);
+  let sP = max(0u, u32(T.g.z)-1u); 
+  let drawnSeg = vid / 2u;
+  let end = vid % 2u;
+  var safeSeg = drawnSeg * stride;
+  if (lod >= 10u) {
+      let w = min(drawnSeg, max(0u, u32(T.g.w) - 1u));
+      safeSeg = w * sP + max(0u, sP - 1u);
+  }
+  let w = safeSeg / max(1u, sP); 
+  let s = safeSeg % max(1u, sP);
+  let idx = i.id * ${MAX_PTS}u + w*u32(T.g.z) + s + end; 
+  let p = pos[idx];
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; 
+  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
 @vertex fn vs_pt(@builtin(vertex_index) vid: u32, i: Inst) -> VOut {
-  let T = P.tr[i.id]; let lod = u32(T.h1.w); let stride = max(1u, lod); var localIdx = vid * stride;
-  if (lod >= 10u) { let w = min(vid, max(0u, u32(T.g.w) - 1u)); localIdx = w * u32(T.g.z) + max(0u, u32(T.g.z) - 1u); }
-  let idx = i.id * ${MAX_PTS}u + localIdx; let p = pos[idx]; var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; 
-  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, localIdx / max(1u, u32(T.g.z)), p));
+  let T = P.tr[i.id]; 
+  let lod = u32(T.h1.w);
+  let stride = max(1u, lod);
+  var localIdx = vid * stride;
+  if (lod >= 10u) {
+      let w = min(vid, max(0u, u32(T.g.w) - 1u));
+      localIdx = w * u32(T.g.z) + max(0u, u32(T.g.z) - 1u);
+  }
+  let idx = i.id * ${MAX_PTS}u + localIdx; 
+  let p = pos[idx];
+  var xy = (p.xy + P.g1.xy) * P.g1.z; xy.x /= P.g1.w; 
+  let w = localIdx / max(1u, u32(T.g.z)); 
+  return VOut(vec4<f32>(xy, 0.0, 1.0), get_col(T, w, p));
 }
 
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> { return in.c; }
 `;
 
 const presShader = `
-@group(0) @binding(0) var s: sampler; @group(0) @binding(1) var t: texture_2d<f32>; struct Uni { mode: vec4<f32>, col: vec4<f32>, asp: vec4<f32> }; @group(0) @binding(2) var<uniform> U: Uni;
+@group(0) @binding(0) var s: sampler; @group(0) @binding(1) var t: texture_2d<f32>;
+struct Uni { mode: vec4<f32>, col: vec4<f32>, asp: vec4<f32> }; 
+@group(0) @binding(2) var<uniform> U: Uni;
+
 struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec4<f32> };
-@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut { var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0)); return VOut(vec4<f32>(p[i],0.0,1.0), vec4<f32>(p[i]*0.5+0.5,0.0,0.0)); }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
+  var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
+  return VOut(vec4<f32>(p[i],0.0,1.0), vec4<f32>(p[i]*0.5+0.5,0.0,0.0));
+}
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
   var uv = in.uv.xy; let mirr = u32(U.asp.y); 
-  if (mirr == 1u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); } else if (mirr == 2u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5); } else if (mirr == 3u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5); if (uv.x > uv.y) { let tmp = uv.x; uv.x = uv.y; uv.y = tmp; } }
+  if (mirr == 1u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); } 
+  else if (mirr == 2u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5); } 
+  else if (mirr == 3u) { uv.x = select(uv.x, 1.0 - uv.x, uv.x > 0.5); uv.y = select(uv.y, 1.0 - uv.y, uv.y > 0.5); if (uv.x > uv.y) { let tmp = uv.x; uv.x = uv.y; uv.y = tmp; } }
+
   let fg = textureSample(t,s,uv); var bg = vec3<f32>(0.0); let m = u32(U.mode.x);
-  if(m==1u){ bg=vec3<f32>(1.0); } else if(m==3u){ 
-    let wp = vec2<f32>((uv.x * 2.0 - 1.0) * U.asp.x / U.mode.w - U.mode.y, -(uv.y * 2.0 - 1.0) / U.mode.w - U.mode.z);
-    let fw = fwidth(wp); let grid1 = abs(fract(wp - 0.5) - 0.5) / fw; let wp10 = wp * 10.0; let fw10 = fwidth(wp10); let grid10 = abs(fract(wp10 - 0.5) - 0.5) / fw10;
-    bg = vec3<f32>(max(clamp(1.0 - min(grid1.x, grid1.y), 0.0, 1.0) * 0.35, clamp(1.0 - min(grid10.x, grid10.y), 0.0, 1.0) * 0.15));
-  } else if(m==4u){ bg=U.col.xyz; }
-  if(m==2u){ return fg; } return vec4<f32>(fg.rgb + bg * (1.0 - clamp(fg.a, 0.0, 1.0)), 1.0);
+  if(m==1u){ 
+    bg=vec3<f32>(1.0); 
+  } else if(m==3u){ 
+    let clipX = uv.x * 2.0 - 1.0;
+    let clipY = -(uv.y * 2.0 - 1.0);
+    let wp = vec2<f32>(clipX * U.asp.x / U.mode.w - U.mode.y, clipY / U.mode.w - U.mode.z);
+    let fw = fwidth(wp);
+    let grid1 = abs(fract(wp - 0.5) - 0.5) / fw;
+    let line1 = clamp(1.0 - min(grid1.x, grid1.y), 0.0, 1.0);
+    let wp10 = wp * 10.0;
+    let fw10 = fwidth(wp10);
+    let grid10 = abs(fract(wp10 - 0.5) - 0.5) / fw10;
+    let line10 = clamp(1.0 - min(grid10.x, grid10.y), 0.0, 1.0);
+    let c = max(line1 * 0.35, line10 * 0.15);
+    bg = vec3<f32>(c);
+  } else if(m==4u){ 
+    bg=U.col.xyz; 
+  }
+  
+  if(m==2u){ return fg; } 
+  let a = clamp(fg.a, 0.0, 1.0);
+  return vec4<f32>(fg.rgb + bg * (1.0 - a), 1.0);
 }
 `;
 
@@ -1064,8 +1321,26 @@ const rMod = device.createShaderModule({code:rendShader});
 const pMod = device.createShaderModule({code:presShader});
 
 const cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod, entryPoint:'main'}});
-function createRenderPipe(isLines, isAdd) { return device.createRenderPipeline({ layout:'auto', vertex:{module:rMod, entryPoint: isLines ? 'vs_ln' : 'vs_pt'}, fragment:{ module:rMod, entryPoint:'fs', targets:[{ format, blend:{ color: isAdd ? {srcFactor:'src-alpha',dstFactor:'one',operation:'add'} : {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'}, alpha: isAdd ? {srcFactor:'one',dstFactor:'one',operation:'add'} : {srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'} } }] }, primitive:{topology: isLines ? 'line-list' : 'point-list'} }); }
-const rPipeL_Alpha = createRenderPipe(true, false); const rPipeL_Add = createRenderPipe(true, true); const rPipeP_Alpha = createRenderPipe(false, false); const rPipeP_Add = createRenderPipe(false, true);
+
+function createRenderPipe(isLines, isAdd) {
+  return device.createRenderPipeline({
+    layout:'auto', vertex:{module:rMod, entryPoint: isLines ? 'vs_ln' : 'vs_pt'},
+    fragment:{
+      module:rMod, entryPoint:'fs',
+      targets:[{
+        format,
+        blend:{
+          color: isAdd ? {srcFactor:'src-alpha',dstFactor:'one',operation:'add'} : {srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
+          alpha: isAdd ? {srcFactor:'one',dstFactor:'one',operation:'add'} : {srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
+        }
+      }]
+    },
+    primitive:{topology: isLines ? 'line-list' : 'point-list'}
+  });
+}
+
+const rPipeL_Alpha = createRenderPipe(true, false); const rPipeL_Add = createRenderPipe(true, true);
+const rPipeP_Alpha = createRenderPipe(false, false); const rPipeP_Add = createRenderPipe(false, true);
 const pPipe = device.createRenderPipeline({layout:'auto', vertex:{module:pMod, entryPoint:'vs'}, fragment:{module:pMod, entryPoint:'fs', targets:[{format}]}, primitive:{topology:'triangle-list'}});
 
 const cBG = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0, resource:{buffer:uniBuf}},{binding:1, resource:{buffer:posBuf}},{binding:2, resource:{buffer:cpuBitsBuf}}]});
@@ -1077,36 +1352,111 @@ const rBGP_Add = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0)
 const presUniBuf = device.createBuffer({size: 48, usage: GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 let pBG; function updatePres() { pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0), entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]}); }
 
-const uArr = new Float32Array(2048/4); const pArr = new Float32Array(12);
+const uArr = new Float32Array(2048/4);
+const pArr = new Float32Array(12);
 
 function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
-  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord; uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
+  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
+  uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
+
   for (let i = 0; i < 8; i++) {
     const t = state.tracks[i];
+    
     uArr[16+i*4] = t.gravX; uArr[17+i*4] = t.gravY; uArr[18+i*4] = t.gravState === 'on' ? 1.0 : 0.0; uArr[19+i*4] = 0;
-    const o = 48 + i*36; const emitActive = t.emState !== 'off'; const isChanActive = t.chanState !== 'off' && emitActive; const pcw = isChanActive ? ((t.chanState === 'muted' || t.emState === 'muted') ? 1 : 2) : 0;
-    uArr[o+0]=t.angle*(Math.PI/180); uArr[o+1]=t.stepLen; uArr[o+2]=t.steps; uArr[o+3]=t.words; uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
-    uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha; uArr[o+12]=t.limitA; uArr[o+13]=t.limitB; uArr[o+14]=t.emX; uArr[o+15]=t.emY;
-    uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw; uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
-    uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; uArr[o+27]=t.emHead * (Math.PI/180); uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=t.lod;
+
+    const o = 48 + i*36;
+    const emitActive = t.emState !== 'off';
+    const isChanActive = t.chanState !== 'off' && emitActive;
+    const pcw = isChanActive ? ((t.chanState === 'muted' || t.emState === 'muted') ? 1 : 2) : 0;
+
+    uArr[o+0]=t.angle*(Math.PI/180); uArr[o+1]=t.stepLen; uArr[o+2]=t.steps; uArr[o+3]=t.words;
+    uArr[o+4]=t.twist?1:0; uArr[o+5]=t.resetH?1:0; uArr[o+6]=t.shape; uArr[o+7]=t.type;
+    uArr[o+8]=t.bits; uArr[o+9]=t.seed; uArr[o+10]=t.colMode; uArr[o+11]=t.alpha;
+    uArr[o+12]=t.limitA; uArr[o+13]=t.limitB;
+    uArr[o+14]=t.emX; uArr[o+15]=t.emY;
+    uArr[o+16]=t.palC[0]; uArr[o+17]=t.palC[1]; uArr[o+18]=t.palC[2]; uArr[o+19]=pcw;
+    uArr[o+20]=t.palD[0]; uArr[o+21]=t.palD[1]; uArr[o+22]=t.palD[2]; uArr[o+23]=t.gravStr;
+    uArr[o+24]=t.h0[0]; uArr[o+25]=t.h0[1]; uArr[o+26]=t.h0[2]; uArr[o+27]=t.emHead * (Math.PI/180);
+    uArr[o+28]=t.h1[0]; uArr[o+29]=t.h1[1]; uArr[o+30]=t.h1[2]; uArr[o+31]=t.lod;
     uArr[o+32]=t.h2[0]; uArr[o+33]=t.h2[1]; uArr[o+34]=t.h2[2]; uArr[o+35]=0;
   }
-  pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2]; pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror; 
-  device.queue.writeBuffer(uniBuf, 0, uArr); device.queue.writeBuffer(presUniBuf, 0, pArr);
+  
+  pArr[0]=state.bgMode; 
+  pArr[1]=state.panX; 
+  pArr[2]=state.panY; 
+  pArr[3]=state.zoom;
+  pArr[4]=state.bgCol[0]; 
+  pArr[5]=state.bgCol[1]; 
+  pArr[6]=state.bgCol[2];
+  pArr[8]=canvas.width/canvas.height; 
+  pArr[9]=state.mirror; 
+  device.queue.writeBuffer(uniBuf, 0, uArr);
+  device.queue.writeBuffer(presUniBuf, 0, pArr);
 }
 
-dirty(true, true); // Pierwsze uruchomienie twardy rebuild
+dirty(true, true); 
 
 function loop() {
-  state.stats.frames++; const now = Date.now();
+  state.stats.frames++;
+  const now = Date.now();
   if (now - state.stats.lastTime >= 1000) {
-      state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = now; state.stats.fpsHist.push(state.stats.fps); if (state.stats.fpsHist.length > 60) state.stats.fpsHist.shift();
-      let pts = 0; for (let i = 0; i < 8; i++) { if (state.tracks[i].chanState !== 'off') pts += state.tracks[i].words * state.tracks[i].steps; }
-      state.stats.pts = pts; if (state.hudMode === 2) drawInspect();
+      state.stats.fps = state.stats.frames;
+      state.stats.frames = 0;
+      state.stats.lastTime = now;
+      state.stats.fpsHist.push(state.stats.fps);
+      if (state.stats.fpsHist.length > 60) state.stats.fpsHist.shift();
+
+      let pts = 0;
+      for (let i = 0; i < 8; i++) {
+          if (state.tracks[i].chanState !== 'off') {
+              pts += Math.min(state.computeProgress, state.tracks[i].words) * state.tracks[i].steps;
+          }
+      }
+      state.stats.pts = pts;
+      
+      // === AKTUALIZACJA DOM STAT-BOXA ===
+      if (state.hudMode === 2) {
+          statsPanel.classList.remove('hidden');
+          document.getElementById('stat_fps').textContent = `FPS: ${state.stats.fps}`;
+          document.getElementById('stat_pts').textContent = `PTS: ${(state.stats.pts / 1000000).toFixed(2)}M / ${(MAX_PTS*8 / 1000000).toFixed(1)}M`;
+          
+          let memStr = 'N/A';
+          if (performance.memory) memStr = (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB';
+          document.getElementById('stat_ram').textContent = `RAM (JS): ${memStr}`;
+          
+          let gpuEst = 258 + (canvas.width * canvas.height * 8) / 1048576;
+          document.getElementById('stat_vram').textContent = `VRAM (Est): ~${gpuEst.toFixed(0)} MB`;
+
+          // Wykresik na dedykowanym canvasie
+          const gCtx = statGraph.getContext('2d');
+          gCtx.clearRect(0, 0, statGraph.width, statGraph.height);
+          if (state.stats.fpsHist.length > 0) {
+              gCtx.beginPath();
+              gCtx.strokeStyle = '#00f3ff';
+              const gw = statGraph.width;
+              const gh = statGraph.height;
+              for (let i = 0; i < state.stats.fpsHist.length; i++) {
+                  const x = (i / 60) * gw;
+                  const y = gh - (Math.min(state.stats.fpsHist[i], 60) / 60) * gh;
+                  if (i === 0) gCtx.moveTo(x, y);
+                  else gCtx.lineTo(x, y);
+              }
+              gCtx.stroke();
+          }
+      } else {
+          statsPanel.classList.add('hidden');
+      }
+
+      if (state.hudMode === 2) drawInspect();
   }
 
-  if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll = true; } else if (!pBG) updatePres();
+  if (canvas.width !== accTex.width || canvas.height !== accTex.height) { 
+      recreateAcc(); 
+      updatePres(); 
+      state.redrawAll = true; 
+  }
+  else if (!pBG) updatePres();
 
   if (!state.needsPresent && !state.computing && !state.redrawAll && !state.accClear) {
       requestAnimationFrame(loop);
@@ -1159,7 +1509,7 @@ function loop() {
 
   device.queue.submit([enc.finish()]);
 
-  drawInspect();
+  if (state.hudMode === 2) drawInspect();
   requestAnimationFrame(loop);
 }
 renderUI();
