@@ -55,7 +55,7 @@
 .row-val { min-width:var(--val-zone-w); text-align:right; color:var(--txt-val); padding-right:var(--pad); white-space:nowrap; flex-shrink:0; }
 .row--active .row-val { color:var(--txt-on); }
 .row-val--hl { color:var(--txt-val-hl); }
-.row-sep { padding:var(--pad) var(--pad) var(--gap) calc(var(--key-zone-w) + var(--gap)); color:var(--txt-dim); font-size:var(--font-xs); letter-spacing:.1em; }
+.row-sep { height:var(--row-h); flex-shrink:0; border-top:1px solid var(--border); opacity:0.65; }
 .col-footer { margin-top:auto; padding-top:var(--pad); font-size:var(--font-sm); color:var(--txt-low); display:flex; flex-direction:column; gap:var(--gap); }
 .col-footer__row { display:flex; justify-content:space-between; align-items:center; }
 .col-footer__action { cursor:pointer; color:var(--txt-med); }
@@ -217,6 +217,26 @@ function genPalColors(seed) {
   };
 }
 
+// Stream base colors (LUT) — used for colMode "Hue" so each stream has a stable identity.
+// Values are in 0..1 RGB.
+const STREAM_HUE_LUT = [
+  [0.94, 0.20, 0.20], // red
+  [0.98, 0.55, 0.16], // orange
+  [0.95, 0.88, 0.20], // yellow
+  [0.25, 0.85, 0.35], // green
+  [0.20, 0.85, 0.92], // cyan
+  [0.28, 0.55, 0.98], // blue
+  [0.62, 0.35, 0.98], // purple
+  [0.95, 0.28, 0.78]  // magenta
+];
+function mix3(a, b, t) { return [a[0]*(1-t)+b[0]*t, a[1]*(1-t)+b[1]*t, a[2]*(1-t)+b[2]*t]; }
+function hueGradientFromBase(rgb) {
+  const dark = mix3(rgb, [0,0,0], 0.55);
+  const mid  = mix3(rgb, [1,1,1], 0.10);
+  const hi   = mix3(rgb, [1,1,1], 0.55);
+  return { h0: dark, h1: mid, h2: hi };
+}
+
 // ── TPX Machine (bit generator) ────────────────────────────────────────
 class TPXMachine {
   constructor(seed) {
@@ -308,6 +328,11 @@ function getDisplayId(node) {
   return TYPE_LETTER[node.type] + idx;
 }
 
+function getTpxOrdinal(node) {
+  // 0-based index among TPX in current ecs.nodes order (stable & matches T1/T2/...)
+  return ecs.nodes.filter(n => n.type === 'tpx').indexOf(node);
+}
+
 // Which props trigger full recompute vs just visual redraw
 const RECOMPUTE_PROPS = new Set([
   'bits','seed','words','steps','stepLen','angle','twist','resetH','x','y','head',
@@ -352,7 +377,11 @@ let idCounter = 100;
 function newId() { return 'n' + (idCounter++); }
 
 const ecs = {
-  focus: 'list', listCursor: 0, propCursor: 0,
+  focus: 'list',
+  // listCursor = selected node; listNavCursor = keyboard focus row in the LEFT column (nodes + menu rows)
+  listCursor: 0,
+  listNavCursor: 0,
+  propCursor: 0,
   nodes: [
     { id:newId(), type:'tpx', active:true, name:'Strumień A',
       props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true,
@@ -373,6 +402,7 @@ const state = {
   panX:0, panY:0, zoom:0.8, sceneRot:0, bgMode:3, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false, mulMode:1, hudMode:1, presentDirty:true, flashMsg:null,
+  leftItems: [],
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -455,6 +485,7 @@ function addNode(type) {
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
+  ecs.listNavCursor = ecs.listCursor;
   syncECS(true); buildRenderProps(); renderUI();
 }
 
@@ -470,6 +501,7 @@ function deleteNode(index) {
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
+  ecs.listNavCursor = ecs.listCursor;
   syncECS(true); buildRenderProps(); renderUI();
 }
 
@@ -552,6 +584,12 @@ function syncECS(doCompute = false) {
     e.drawMode=n.props.drawMode; e.colMode=n.props.colMode;
     e.blend=n.props.blend; e.alpha=n.props.alpha; e.lod=n.props.lod;
     if (n.colors) Object.assign(e, n.colors);
+    // Hue mode: use stable stream LUT color (instead of random palette seed)
+    if (n.props.colMode === 9) {
+      const ord = Math.max(0, getTpxOrdinal(n));
+      const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length];
+      Object.assign(e, hueGradientFromBase(base));
+    }
     // mask: bit k = GTZ slot k excluded; bit k+8 = XPT slot k excluded
     e.mask = 0;
     for (const gid of (n.props.gtzExcludes||[])) {
@@ -740,7 +778,9 @@ function renderUI() {
     return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
   }
   function tpxBadge(n) {
-    const bg = thumbStyle(n.colors);
+    const ord = Math.max(0, getTpxOrdinal(n));
+    const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
+    const bg = thumbStyle(n.props.colMode===9 ? hueCols : n.colors);
     // border: additive blend = warm orange, alpha = default dim
     const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
     // glyph: drawMode 0=lines → ─, 1=points → ·
@@ -750,73 +790,86 @@ function renderUI() {
     const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
     return `<span class="kb kb--thumb" style="${bg};border-color:${borderCol};color:${glyphCol};display:inline-flex;align-items:center;justify-content:center;font-size:10px;">${glyph}</span>`;
   }
-  function sep(lbl) { return `<div class="row-sep">${lbl}</div>`; }
+  // Group separator: empty row (keyboard navigation skips it)
+  function sep() { return `<div class="row-sep"></div>`; }
 
   const isListFocus = ecs.focus === 'list';
 
-  // ── LEFT: layer list ─────────────────────────────────────────────
+  // ── LEFT: nodes + menu (single keyboard cursor) ─────────────────
+  const leftItems = []; // interactive rows only; separators are skipped
+  const isLeftActive = (i) => ecs.focus === 'list' && ecs.listNavCursor === i;
+
   let listHtml = sep('warstwy');
 
-  ecs.nodes.forEach((n, i) => {
-    const isSel   = i === ecs.listCursor;
+  // Nodes
+  ecs.nodes.forEach((n, nodeIdx) => {
+    const itemIdx = leftItems.length;
+    leftItems.push({ kind:'node', nodeIdx });
+
+    const isSelNode = nodeIdx === ecs.listCursor;
+    const activeRow = isLeftActive(itemIdx);
+    const selNodeButNotFocused = isSelNode && ecs.focus !== 'list';
+
     const dId     = getDisplayId(n);
-    const keyHtml = n.type==='tpx' && n.colors
-      ? tpxBadge(n)
-      : kb(dId, n.type);
-    const active = isSel && isListFocus;
-    const sel    = isSel && !isListFocus;
+    const keyHtml = n.type==='tpx' && n.colors ? tpxBadge(n) : kb(dId, n.type);
     let cls = 'row';
-    if (active) cls += ' row--active';
-    else if (sel) cls += ' row--sel';
-    if (!n.active && !active) cls += ' row--muted';
+    if (activeRow) cls += ' row--active';
+    else if (selNodeButNotFocused) cls += ' row--sel';
+    if (!n.active && !activeRow) cls += ' row--muted';
     const vis = n.active ? '●' : '○';
-    listHtml += `<div class="${cls}" style="cursor:pointer" data-idx="${i}">
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-idx="${nodeIdx}" data-lnav="${itemIdx}">
       <span class="row-keys">${keyHtml}</span>
       <span class="row-lbl">${n.name}</span>
-      <span class="row-val" data-vis-idx="${i}" style="cursor:pointer">${vis}</span>
+      <span class="row-val" data-vis-idx="${nodeIdx}" style="cursor:pointer">${vis}</span>
     </div>`;
   });
 
+  // Add
   listHtml += sep('nowe');
   [['1','tpx'],['2','xpt'],['3','stx']].forEach(([num, type]) => {
-    listHtml += `<div class="row" style="cursor:pointer" data-addtype="${type}">
+    const itemIdx = leftItems.length;
+    leftItems.push({ kind:'add', type });
+    const cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : '');
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-addtype="${type}" data-lnav="${itemIdx}">
       <span class="row-keys">${kb(num)}</span>
       <span class="row-lbl">${TYPE_PL[type]}</span>
       <span class="row-val">${TYPE_NAME[type]}</span>
     </div>`;
   });
 
-  // PNG export
+  // View
   listHtml += sep('widok');
-  listHtml += `<div class="row${state.accumulate?' row--active':''}" style="cursor:pointer" data-action="acc">
-    <span class="row-keys"></span>
-    <span class="row-lbl">akumulacja</span>
-    <span class="row-val${state.accumulate?' row-val--hl':''}">${state.accumulate?'TAK':'nie'}</span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="clear">
-    <span class="row-keys"></span>
-    <span class="row-lbl">clear</span>
-    <span class="row-val"></span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="mirror">
-    <span class="row-keys"></span>
-    <span class="row-lbl">lustro</span>
-    <span class="row-val row-val--hl">${lists.mirror[state.mirror]}</span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="bg">
-    <span class="row-keys"></span>
-    <span class="row-lbl">tło</span>
-    <span class="row-val row-val--hl">${lists.bg[state.bgMode]}</span>
-  </div>`;
-  listHtml += `<div class="row" style="cursor:pointer" data-action="rot">
-    <span class="row-keys"></span>
-    <span class="row-lbl">obrót</span>
-    <span class="row-val row-val--hl">${state.sceneRot.toFixed(1)}°</span>
-  </div>`;
+  {
+    const itemIdx = leftItems.length; leftItems.push({ kind:'action', act:'acc' });
+    const cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : (state.accumulate ? ' row--sel' : ''));
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-action="acc" data-lnav="${itemIdx}">
+      <span class="row-keys"></span>
+      <span class="row-lbl">akumulacja</span>
+      <span class="row-val${state.accumulate?' row-val--hl':''}">${state.accumulate?'TAK':'nie'}</span>
+    </div>`;
+  }
+  ['clear','mirror','bg','rot'].forEach(act => {
+    const itemIdx = leftItems.length;
+    leftItems.push({ kind:'action', act });
+    const cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : '');
+    const val = act==='mirror' ? lists.mirror[state.mirror]
+      : act==='bg' ? lists.bg[state.bgMode]
+      : act==='rot' ? (state.sceneRot.toFixed(1)+'°')
+      : '';
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-action="${act}" data-lnav="${itemIdx}">
+      <span class="row-keys"></span>
+      <span class="row-lbl">${act==='clear'?'clear':act==='mirror'?'lustro':act==='bg'?'tło':'obrót'}</span>
+      <span class="row-val${val?' row-val--hl':''}">${val}</span>
+    </div>`;
+  });
 
+  // PNG
   listHtml += sep('png');
   ['1','2','4'].forEach(scale => {
-    listHtml += `<div class="row" style="cursor:pointer" data-png="${scale}">
+    const itemIdx = leftItems.length;
+    leftItems.push({ kind:'png', scale: parseFloat(scale) });
+    const cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : '');
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-png="${scale}" data-lnav="${itemIdx}">
       <span class="row-keys"></span>
       <span class="row-lbl">${scale}x</span>
       <span class="row-val"></span>
@@ -832,9 +885,12 @@ function renderUI() {
 
   listHtml += sep('pts/kanał');
   PTS_PRESETS.forEach((v, i) => {
+    const itemIdx = leftItems.length;
+    leftItems.push({ kind:'pts', v });
     const sel = v === MAX_PTS;
     const vMB = Math.round((8*v*16 + 8*Math.ceil(v/32)*4) / (1024*1024));
-    listHtml += `<div class="row${sel?' row--active':''}" style="cursor:pointer" data-pts="${v}">
+    let cls = 'row' + (isLeftActive(itemIdx) ? ' row--active' : (sel ? ' row--sel' : ''));
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-pts="${v}" data-lnav="${itemIdx}">
       <span class="row-keys"></span>
       <span class="row-lbl">${PTS_LABELS[i]}</span>
       <span class="row-val${sel?'':' row-val--hl'}">~${vMB}MB</span>
@@ -882,7 +938,12 @@ function renderUI() {
     propsHtml += sep('brak warstw');
   }
 
-  hud.innerHTML = `<div class="col col--list">${listHtml}</div><div class="col col--props">${propsHtml}</div>`;
+  state.leftItems = leftItems;
+  // keep cursor in range
+  if (!Number.isFinite(ecs.listNavCursor)) ecs.listNavCursor = 0;
+  ecs.listNavCursor = Math.max(0, Math.min(ecs.listNavCursor, Math.max(0, leftItems.length - 1)));
+
+  hud.innerHTML = `<div class="col col--list" data-leftitems="${leftItems.length}">${listHtml}</div><div class="col col--props">${propsHtml}</div>`;
   drawInspect();
 }
 
@@ -936,6 +997,63 @@ function drawInspect() {
 // ══════════════════════════════════════════════════════════════════════
 // INPUT
 // ══════════════════════════════════════════════════════════════════════
+function leftItem() {
+  return state.leftItems?.[ecs.listNavCursor] || null;
+}
+function execLeftItem(item, dir = 0, force = false) {
+  if (!item) return;
+  if (item.kind === 'node') {
+    ecs.listCursor = item.nodeIdx;
+    buildRenderProps();
+    if (force) { ecs.focus = 'props'; ecs.propCursor = 0; buildRenderProps(); }
+    renderUI();
+    return;
+  }
+  if (item.kind === 'add') {
+    if (force) addNode(item.type);
+    return;
+  }
+  if (item.kind === 'png') {
+    if (force) exportPNG(item.scale);
+    return;
+  }
+  if (item.kind === 'pts') {
+    if (force) reinitGPU(item.v);
+    return;
+  }
+  if (item.kind === 'action') {
+    const act = item.act;
+    if (act === 'acc' && (force || dir !== 0)) {
+      state.accumulate = !state.accumulate;
+      if (!state.accumulate) state.accClear = true;
+      syncECS(false); renderUI();
+      return;
+    }
+    if (act === 'clear' && (force || dir !== 0)) {
+      state.accClear = true;
+      syncECS(false); renderUI();
+      return;
+    }
+    if (act === 'mirror' && (force || dir !== 0)) {
+      state.mirror = (state.mirror + (dir||1) + lists.mirror.length) % lists.mirror.length;
+      syncECS(false); renderUI();
+      return;
+    }
+    if (act === 'bg' && (force || dir !== 0)) {
+      state.bgMode = (state.bgMode + (dir||1) + lists.bg.length) % lists.bg.length;
+      if (state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
+      syncECS(false); renderUI();
+      return;
+    }
+    if (act === 'rot' && (force || dir !== 0)) {
+      const step = 1 * (dir||1);
+      state.sceneRot = (state.sceneRot + step + 360) % 360;
+      syncECS(false); renderUI();
+      return;
+    }
+  }
+}
+
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
 
@@ -949,7 +1067,11 @@ window.addEventListener("keydown", e => {
   if (k===';') { state.accClear=true; syncECS(false); renderUI(); return; }
 
   if (e.key==='Escape') { if (ecs.focus==='props') { ecs.focus='list'; renderUI(); } return; }
-  if (e.key==='Enter' && ecs.focus==='list' && ecs.nodes.length>0) { ecs.focus='props'; ecs.propCursor=0; buildRenderProps(); renderUI(); return; }
+  if (e.key==='Enter' && ecs.focus==='list') {
+    e.preventDefault();
+    execLeftItem(leftItem(), 0, true);
+    return;
+  }
 
   // Shift+↑↓ reorder same type
   if (e.shiftKey && (e.key==='ArrowUp'||e.key==='ArrowDown') && ecs.focus==='list') {
@@ -958,13 +1080,19 @@ window.addEventListener("keydown", e => {
     if (ti>=0 && ti<ecs.nodes.length && ecs.nodes[ecs.listCursor].type===ecs.nodes[ti].type) {
       [ecs.nodes[ecs.listCursor], ecs.nodes[ti]] = [ecs.nodes[ti], ecs.nodes[ecs.listCursor]];
       ecs.listCursor = ti;
+      ecs.listNavCursor = ecs.listCursor;
       syncECS(true); buildRenderProps(); renderUI();
     }
     return;
   }
 
   if (e.key==='ArrowUp') {
-    if (ecs.focus==='list') { ecs.listCursor=Math.max(0,ecs.listCursor-1); buildRenderProps(); }
+    if (ecs.focus==='list') {
+      ecs.listNavCursor = Math.max(0, ecs.listNavCursor - 1);
+      const it = leftItem();
+      if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
+      buildRenderProps();
+    }
     else {
       ecs.propCursor=Math.max(0,ecs.propCursor-1);
       while (state.renderProps[ecs.propCursor]?.logic==='header' && ecs.propCursor>0) ecs.propCursor--;
@@ -972,12 +1100,24 @@ window.addEventListener("keydown", e => {
     renderUI(); return;
   }
   if (e.key==='ArrowDown') {
-    if (ecs.focus==='list') { ecs.listCursor=Math.min(ecs.nodes.length-1,ecs.listCursor+1); buildRenderProps(); }
+    if (ecs.focus==='list') {
+      ecs.listNavCursor = Math.min(Math.max(0, (state.leftItems?.length||1) - 1), ecs.listNavCursor + 1);
+      const it = leftItem();
+      if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
+      buildRenderProps();
+    }
     else {
       ecs.propCursor=Math.min(state.renderProps.length-1,ecs.propCursor+1);
       while (state.renderProps[ecs.propCursor]?.logic==='header' && ecs.propCursor<state.renderProps.length-1) ecs.propCursor++;
     }
     renderUI(); return;
+  }
+
+  // Left column: same behavior for keyboard and mouse (←/→ change values, Enter activates)
+  if (ecs.focus==='list' && (e.key==='ArrowLeft' || e.key==='ArrowRight')) {
+    const dir = e.key==='ArrowRight' ? 1 : -1;
+    execLeftItem(leftItem(), dir, true);
+    return;
   }
 
   if (ecs.focus==='list') {
@@ -1016,7 +1156,9 @@ hud.addEventListener('pointerdown', e => {
   const visEl = e.target.closest('[data-vis-idx]');
   if (visEl) {
     snapshot();
-    ecs.nodes[+visEl.dataset.visIdx].active = !ecs.nodes[+visEl.dataset.visIdx].active;
+    const ni = +visEl.dataset.visIdx;
+    ecs.listNavCursor = ni; // nodes occupy the first leftItems slots
+    ecs.nodes[ni].active = !ecs.nodes[ni].active;
     syncECS(true); buildRenderProps(); renderUI(); return;
   }
   const visH = e.target.closest('.ph-vis,.target-vis');
@@ -1031,18 +1173,20 @@ hud.addEventListener('pointerdown', e => {
   const layerRow = e.target.closest('.row[data-idx]');
   if (layerRow) {
     const idx = +layerRow.dataset.idx;
+    if (layerRow.dataset.lnav) ecs.listNavCursor = +layerRow.dataset.lnav;
     if (ecs.listCursor===idx && ecs.focus==='list') { ecs.focus='props'; ecs.propCursor=0; }
     else { ecs.listCursor=idx; ecs.focus='list'; buildRenderProps(); }
     renderUI(); return;
   }
   const addRow = e.target.closest('[data-addtype]');
-  if (addRow) { addNode(addRow.dataset.addtype); return; }
+  if (addRow) { if (addRow.dataset.lnav) ecs.listNavCursor = +addRow.dataset.lnav; addNode(addRow.dataset.addtype); return; }
 
   const ptsBtn = e.target.closest('[data-pts]');
-  if (ptsBtn) { reinitGPU(parseInt(ptsBtn.dataset.pts)); return; }
+  if (ptsBtn) { if (ptsBtn.dataset.lnav) ecs.listNavCursor = +ptsBtn.dataset.lnav; reinitGPU(parseInt(ptsBtn.dataset.pts)); return; }
 
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn) {
+    if (actionBtn.dataset.lnav) ecs.listNavCursor = +actionBtn.dataset.lnav;
     const act = actionBtn.dataset.action;
     if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); }
     if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); }
@@ -1053,7 +1197,7 @@ hud.addEventListener('pointerdown', e => {
   }
 
   const pngBtn = e.target.closest('[data-png]');
-  if (pngBtn) { exportPNG(parseFloat(pngBtn.dataset.png)); return; }
+  if (pngBtn) { if (pngBtn.dataset.lnav) ecs.listNavCursor = +pngBtn.dataset.lnav; exportPNG(parseFloat(pngBtn.dataset.png)); return; }
 
   const propRow = e.target.closest('.row[data-pidx]');
   if (propRow) {
