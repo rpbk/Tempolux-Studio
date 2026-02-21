@@ -731,30 +731,26 @@ function renderUI() {
 
   // Memory estimate
   // posBuf = 8 * MAX_PTS * 16 bytes, cpuBits = 8 * ceil(MAX_PTS/32) * 4 bytes
-  const posBufMB   = (8 * MAX_PTS * 16) / (1024*1024);
-  const cpuBitsMB  = (8 * Math.ceil(MAX_PTS/32) * 4) / (1024*1024);
-  const totalMB    = Math.round(posBufMB + cpuBitsMB);
   const tpxActive  = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
-  const tb = totalBits(), mb_ = maxBits();
-  const pct = mb_ > 0 ? (tb / mb_) : 0;
-  const warn = pct > 0.8;
+  const tb = totalBits();
+  const warn = maxBits() > 0 && (tb / maxBits()) > 0.8;
   const activePtsK = Math.round(tb / 1000);
 
-  // preset buttons
-  const presetBtns = PTS_PRESETS.map((v, i) => {
+  listHtml += sep('pts/kanał');
+  PTS_PRESETS.forEach((v, i) => {
     const sel = v === MAX_PTS;
-    return `<span class="col-footer__action${sel?' row--active':''}" style="${sel?'color:#ef3333':''}" data-pts="${v}">${PTS_LABELS[i]}</span>`;
-  }).join('<span style="color:#333"> </span>');
-
-  listHtml += `<div class="row-sep">pts/kanał → VRAM</div>`;
-  listHtml += `<div style="display:flex;gap:4px;padding:2px 8px;">${presetBtns}</div>`;
+    const vMB = Math.round((8*v*16 + 8*Math.ceil(v/32)*4) / (1024*1024));
+    listHtml += `<div class="row${sel?' row--active':''}" style="cursor:pointer" data-pts="${v}">
+      <span class="row-keys"></span>
+      <span class="row-lbl">${PTS_LABELS[i]}</span>
+      <span class="row-val${sel?'':' row-val--hl'}">~${vMB}MB</span>
+    </div>`;
+  });
   listHtml += `<div class="bits-bar${warn?' warn':''}">
     <span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span>
-    ${tpxActive}/8 TPX │ ${activePtsK}k pts${warn?' ⚠':''} │ ~${totalMB}MB
+    ${tpxActive}/8 │ ${activePtsK}k pts${warn?' ⚠':''} │ max ${Math.floor(MAX_PTS/1000)}k/em
   </div>`;
-  if (state.flashMsg) {
-    listHtml += `<div class="bits-bar warn">${state.flashMsg}</div>`;
-  }
+  if (state.flashMsg) listHtml += `<div class="bits-bar warn">${state.flashMsg}</div>`;
 
   // ── RIGHT: props panel ───────────────────────────────────────────
   let propsHtml = '';
@@ -1305,7 +1301,17 @@ function loop() {
     let pts = 0;
     for (let i=0;i<8;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
     state.stats.pts = pts;
-    if (state.hudMode !== 0) renderUI();
+    // Only patch bits-bar text, no full re-render
+    if (state.hudMode !== 0) {
+      const bar = hud.querySelector('.bits-bar');
+      if (bar) {
+        const tpxActive = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
+        const activePtsK = Math.round(pts / 1000);
+        const warn = pts > maxBits() * 0.8;
+        bar.className = 'bits-bar' + (warn ? ' warn' : '');
+        bar.innerHTML = `<span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span> ${tpxActive}/8 │ ${activePtsK}k pts${warn?' ⚠':''} │ max ${Math.floor(MAX_PTS/1000)}k/em`;
+      }
+    }
   }
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
