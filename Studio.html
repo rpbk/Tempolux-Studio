@@ -7,13 +7,13 @@
 <style>
   html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
-  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:12px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:14px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
   .hud.hidden { opacity:0; pointer-events:none; }
 
 :root {
   --u: 4px; --font: "Menlo","Consolas","Monaco",monospace;
   --font-size: 12px; --font-xs: 10px; --font-sm: 11px;
-  --bg: #050505; --bg-panel: rgba(0,0,0,0.82);
+  --bg: #050505; --bg-panel: rgba(0,0,0,0.86);
   --bg-ph: #141414;
   --bg-active: #ef3333; --border: #181818; --border-dim: #222; --border-kb: #2a2a2a;
   --txt-ghost: #222; --txt-dim: #444; --txt-mute: #555; --txt-low: #666;
@@ -25,6 +25,9 @@
   --kb-size: 12px; --row-h: 16px;
   --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
 }
+
+.ttl{ color:#25e38a; letter-spacing:0.5px; }
+.ttl2{ color:#25e38a; }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
 .col { display:flex; flex-direction:column; background:var(--bg-panel); padding:var(--pad); gap:0; }
@@ -57,7 +60,7 @@
 .row--active .row-val  { color:var(--txt-on); }
 .row--active .row-icon { color:var(--txt-on); }
 
-.row--sel  { outline:1px solid var(--bg-active); outline-offset:-1px; }
+.row--sel  { outline:1px solid rgba(255,255,255,0.72); outline-offset:-1px; }
 .row--muted { opacity:0.28; }
 
 /* ── Row slots ───────────────────────────────────────────────────────── */
@@ -91,9 +94,11 @@
 /* ── Key badges ──────────────────────────────────────────────────────── */
 .kb {
   display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb); color:var(--txt-low);
+  border:1px solid rgba(255,255,255,0.82);
+  color:rgba(255,255,255,0.92);
   font-size:var(--font-xs); height:var(--kb-size); min-width:var(--kb-size);
   padding:0 2px; box-sizing:border-box; flex-shrink:0; line-height:1;
+  background:rgba(0,0,0,0.10);
 }
 .row--active .kb                      { border-color:rgba(255,255,255,.55); color:var(--txt-on); }
 .kb--tpx,.kb--xpt,.kb--stx           { border-color:var(--border-dim); color:var(--txt-base); }
@@ -929,6 +934,7 @@ function renderUI() {
     active = false, sel = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
+    valStyle = '',
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
@@ -945,7 +951,8 @@ function renderUI() {
 
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
-    return `<div class="${cls}" ${rawAttrs}>${frontHtml}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    const vs = valStyle ? ` style="${valStyle}"` : '';
+    return `<div class="${cls}" ${rawAttrs}>${frontHtml}<span class="row-lbl">${label}</span><span class="${valCls}"${vs}>${value}</span>${iconHtml}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -990,20 +997,36 @@ function renderUI() {
     };
   }
 
+  function typeCount(type){ let c=0; for (const n of ecs.nodes) if (n.type===type) c++; return c; }
+  function typeTopRow(type, key) {
+    const col = (type==='tpx') ? '#ef3333' : (type==='xpt') ? '#2aa7ff' : '#ffd43b';
+    return {
+      kind:'add', addType:type,
+      front:{type:'key', text:key, ktype:type},
+      label:TYPE_LABEL[type],
+      value:String(typeCount(type)),
+      hl:true,
+      rawAttrs:`data-addtype="${type}" style="cursor:pointer"`,
+      _valStyle:`color:${col}`
+    };
+  }
+
   // Level 0 (root)
   if (ecs.ui.level === 0) {
+    // Row #0: HUD toggle (H) + title
     pushGroup([{
-      kind:'faux',
-      front:{type:'wide', text:'TPXPT'},
-      label:'',
-      value:'',
-      rawAttrs:`data-faux="1"`
+      kind:'action', act:'hud',
+      front:{type:'key', text:'H'},
+      label:'<span class="ttl">TPXPTS</span>',
+      value:'<span class="ttl2">WWW</span>',
+      rawAttrs:`data-action="hud" style="cursor:pointer"`
     }]);
 
+    // Add type rows (also show counts)
     pushGroup([
-      addRow('tpx','1'),
-      addRow('xpt','2'),
-      addRow('stx','3'),
+      typeTopRow('tpx','1'),
+      typeTopRow('xpt','2'),
+      typeTopRow('stx','3'),
     ]);
 
     // layers grouped by type
@@ -1106,7 +1129,7 @@ function renderUI() {
         ghtml += row({ active, sel:isSel && !active, muted: !ecs.nodes[r.nodeIdx].active && !active,
           front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='add') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:!!r.hl, valStyle:r._valStyle||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
         const sel = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
         ghtml += row({ active, sel: sel && !active, front:r.front, label:r.label, value:r.value||'', hl:sel, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
@@ -1197,7 +1220,7 @@ function execLeftItem(item, dir = 0, force = false) {
     return;
   }
   if (item.kind === 'add') {
-    if (force) addNode(item.type);
+    if (force) addNode(item.addType);
     return;
   }
   if (item.kind === 'png') {
@@ -1253,6 +1276,11 @@ function execLeftItem(item, dir = 0, force = false) {
       const step = 1 * (dir||1);
       state.sceneRot = (state.sceneRot + step + 360) % 360;
       syncECS(false); renderUI();
+      return;
+    }
+    if (act === 'hud' && (force || dir !== 0)) {
+      state.hudMode = (state.hudMode + 1) % 2;
+      renderUI();
       return;
     }
   }
