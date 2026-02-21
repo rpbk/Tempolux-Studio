@@ -27,9 +27,12 @@
 /* ── Layout ──────────────────────────────────────────────────────────── */
 .col { display:flex; flex-direction:column; background:var(--bg-panel); padding:var(--pad); gap:0; }
 .col--list { width:var(--col-list-w); border-right:1px solid var(--border); padding-bottom:var(--pad); overflow:hidden; }
-.col--props { width:var(--col-props-w); padding:0; padding-bottom:var(--pad); overflow-y:auto; overflow-x:hidden; }
+.col--props { width:var(--col-props-w); padding:var(--pad); overflow-y:auto; overflow-x:hidden; }
 .col--props::-webkit-scrollbar { width:2px; }
 .col--props::-webkit-scrollbar-thumb { background:var(--border-dim); }
+
+/* ── Groups (row blocks) ──────────────────────────────────────────── */
+.group{display:flex;flex-direction:column;padding-bottom:var(--row-h);}
 
 /* ── Universal Row ───────────────────────────────────────────────────── */
 /* Every interactive element uses .row — fixed height, flex, no layout shift on hover */
@@ -901,7 +904,7 @@ function renderUI() {
     return `<span class="kb kb--thumb" style="${bg};border-color:${borderCol};color:${glyphCol};display:inline-flex;align-items:center;justify-content:center;font-size:10px;">${glyph}</span>`;
   }
   // Visual-only separator between groups (one row height, border-top)
-  function sep() { return `<div class="row-sep"></div>`; }
+  function sep() { return `</div><div class="group">`; }
 
   // ── Universal row builder ───────────────────────────────────────────
   // front: null | {type:'key',text,ktype} | {type:'key2',texts[]}
@@ -940,36 +943,44 @@ function renderUI() {
   const leftItems = [];
   const isLeftActive = i => ecs.ui.pane === 'left' && ecs.ui.cursor === i;
   // ── Left column header ──────────────────────────────────────────────
-  let listHtml = row({ front:{type:'key',text:'?'}, label:'TPXPTS', value:'' });
+  let listHtml = `<div class="group">` + row({ front:{type:'key',text:'?'}, label:'TPXPTS', value:'' });
   listHtml += sep();
 
   // ── Layers (grouped by type) ───────────────────────────────────────
-  let _lastType = null;
-  ecs.nodes.forEach((n, nodeIdx) => {
-    if (_lastType !== null && n.type !== _lastType) listHtml += sep();
-    _lastType = n.type;
-    const itemIdx = leftItems.length;
-    leftItems.push({ kind:'node', nodeIdx });
+  const _typeOrder = ['tpx','xpt','stx'];
+  let _firstType = true;
+  for (const t of _typeOrder) {
+    const idxs = [];
+    for (let i=0;i<ecs.nodes.length;i++) if (ecs.nodes[i].type === t) idxs.push(i);
+    if (!idxs.length) continue;
+    if (!_firstType) listHtml += sep();
+    _firstType = false;
 
-    const isSelNode  = nodeIdx === ecs.listCursor;
-    const activeRow  = isLeftActive(itemIdx);
-    const selButIdle = isSelNode && !activeRow;
-    const dId = getDisplayId(n);
-    const front = n.type==='tpx' && n.colors
-      ? { type:'thumb', html:tpxBadge(n) }
-      : { type:'key', text:dId, ktype:n.type };
+    for (const nodeIdx of idxs) {
+      const n = ecs.nodes[nodeIdx];
+      const itemIdx = leftItems.length;
+      leftItems.push({ kind:'node', nodeIdx });
 
-    listHtml += row({
-      active: activeRow,
-      sel:    selButIdle,
-      muted:  !n.active && !activeRow,
-      front,
-      label:  n.name,
-      icon:   n.active ? '●' : '○',
-      iconAttrs: `data-vis-idx="${nodeIdx}" style="cursor:pointer"`,
-      rawAttrs: `data-idx="${nodeIdx}" data-lnav="${itemIdx}" style="cursor:pointer"`,
-    });
-  });
+      const isSelNode  = nodeIdx === ecs.listCursor;
+      const activeRow  = isLeftActive(itemIdx);
+      const selButIdle = isSelNode && !activeRow;
+      const dId = getDisplayId(n);
+      const front = n.type==='tpx' && n.colors
+        ? { type:'thumb', html:tpxBadge(n) }
+        : { type:'key', text:dId, ktype:n.type };
+
+      listHtml += row({
+        active: activeRow,
+        sel:    selButIdle,
+        muted:  !n.active && !activeRow,
+        front,
+        label:  n.name,
+        icon:   n.active ? '●' : '○',
+        iconAttrs: `data-vis-idx="${nodeIdx}" style="cursor:pointer"`,
+        rawAttrs: `data-idx="${nodeIdx}" data-lnav="${itemIdx}" style="cursor:pointer"`,
+      });
+    }
+  }
 
   // ── Add new ─────────────────────────────────────────────────────────
   listHtml += sep();
@@ -1067,7 +1078,7 @@ function renderUI() {
   }
 
   // ── RIGHT COLUMN: props panel ───────────────────────────────────────
-  let propsHtml = '';
+  let propsHtml = '<div class="group">';
   const selNode = ecs.nodes[ecs.listCursor];
 
   if (selNode) {
@@ -1123,6 +1134,9 @@ function renderUI() {
   } else {
     ecs.ui.cursor = Math.max(0, Math.min(ecs.ui.cursor, Math.max(0, state.renderProps.length - 1)));
   }
+
+  listHtml += `</div>`;
+  propsHtml += `</div>`;
 
   hud.innerHTML = `<div class="col col--list">${listHtml}</div><div class="col col--props">${propsHtml}</div>`;
   drawInspect();
@@ -1320,38 +1334,28 @@ window.addEventListener("keydown", e => {
     }
   }
 
-  // Arrow navigation:
-  // - in LEFT pane: up/down moves cursor (select node/add/action)
-  // - in PROPS pane:
-  //     * if focused row is a list-like control -> up/down changes option
-  //     * otherwise up/down moves cursor
-  if (kRaw==='ArrowUp' || kRaw==='ArrowDown') {
-    e.preventDefault();
-    const dir = (kRaw==='ArrowUp') ? -1 : 1;
+  
+// Arrow navigation:
+// - Up/Down ALWAYS moves cursor in the active pane (list position / props position)
+if (kRaw==='ArrowUp' || kRaw==='ArrowDown') {
+  e.preventDefault();
+  const dir = (kRaw==='ArrowUp') ? -1 : 1;
 
-    if (ecs.ui.pane === 'props') {
-      const item = state.renderProps[ecs.ui.cursor];
-      if (item && (item.logic === 'stxLimit' || (item.logic==='prop' && item.def?.type==='list'))) {
-        handleLogicAction(item, dir, false);
-        return;
-      }
-    }
-
-    if (ecs.ui.pane === 'left') {
-      const max = Math.max(0, (state.leftItems?.length||1) - 1);
-      ecs.ui.cursor = Math.max(0, Math.min(max, ecs.ui.cursor + dir));
-      const it = leftItem();
-      if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
-      buildRenderProps();
-      renderUI();
-      return;
-    } else {
-      const max = Math.max(0, state.renderProps.length - 1);
-      ecs.ui.cursor = Math.max(0, Math.min(max, ecs.ui.cursor + dir));
-      renderUI();
-      return;
-    }
+  if (ecs.ui.pane === 'left') {
+    const max = Math.max(0, (state.leftItems?.length||1) - 1);
+    ecs.ui.cursor = Math.max(0, Math.min(max, ecs.ui.cursor + dir));
+    const it = leftItem();
+    if (it?.kind === 'node') ecs.listCursor = it.nodeIdx;
+    buildRenderProps();
+    renderUI();
+    return;
+  } else {
+    const max = Math.max(0, state.renderProps.length - 1);
+    ecs.ui.cursor = Math.max(0, Math.min(max, ecs.ui.cursor + dir));
+    renderUI();
+    return;
   }
+}
 
 
   // Left/Right/Enter act on the focused row in active pane
