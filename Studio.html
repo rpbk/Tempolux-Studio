@@ -225,7 +225,13 @@ class TPXMachine {
 // ECS DATA
 // ══════════════════════════════════════════════════════════════════════
 
-const MAX_PTS = 2097152;
+// ── User-configurable memory budget ───────────────────────────────────
+// Presets: 256k / 512k / 1M / 2M pts per channel
+// Changing this reinitializes the full GPU pipeline (shaders are recompiled).
+const PTS_PRESETS = [262144, 524288, 1048576, 2097152];
+const PTS_LABELS  = ['256k', '512k', '1M', '2M'];
+let MAX_PTS = 1048576; // default 1M — safe for most machines
+let GPU_INITIALIZED = false;
 
 const lists = {
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra'],
@@ -312,7 +318,7 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const state = {
   panX:0, panY:0, zoom:0.8, bgMode:3, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
-  redrawAll:false, mulMode:1, hudMode:1, presentDirty:true,
+  redrawAll:false, mulMode:1, hudMode:1, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -366,6 +372,14 @@ function maxBits() {
 // ECS OPERATIONS
 // ══════════════════════════════════════════════════════════════════════
 function addNode(type) {
+  // Enforce hardware limit: max 8 of each type
+  const count = ecs.nodes.filter(n => n.type === type).length;
+  if (count >= 8) {
+    // flash the status bar instead of alert
+    state.flashMsg = `max 8 ${TYPE_NAME[type]} (limit GPU)`;
+    setTimeout(() => { state.flashMsg = null; renderUI(); }, 2000);
+    renderUI(); return;
+  }
   snapshot();
   const id = newId();
   let name  = 'Nowa warstwa';
@@ -446,23 +460,29 @@ function syncECS(doCompute = false) {
   const gtzSlotMap = {};
   const xptSlotMap = {};
 
-  // Map GTZ → limit slots
-  ecs.nodes.filter(n => n.type==='gtz' && n.active && limIdx<8).forEach(n => {
+  // Map GTZ → limit slots  (guard with explicit break — filter+forEach is buggy when counter is closure)
+  for (const n of ecs.nodes) {
+    if (limIdx >= 8) break;
+    if (n.type !== 'gtz' || !n.active) continue;
     const l = engine.limits[limIdx];
     l.active=true; l.shape=n.props.shape; l.type=n.props.ltype;
     l.limitA=n.props.limitA; l.limitB=n.props.limitB; l.x=n.props.x; l.y=n.props.y;
     gtzSlotMap[n.id] = limIdx++;
-  });
+  }
 
   // Map XPT → grav slots
-  ecs.nodes.filter(n => n.type==='xpt' && n.active && gravIdx<8).forEach(n => {
+  for (const n of ecs.nodes) {
+    if (gravIdx >= 8) break;
+    if (n.type !== 'xpt' || !n.active) continue;
     const g = engine.gravs[gravIdx];
     g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr;
     xptSlotMap[n.id] = gravIdx++;
-  });
+  }
 
   // Map TPX → emitter slots
-  ecs.nodes.filter(n => n.type==='tpx' && n.active && emIdx<8).forEach(n => {
+  for (const n of ecs.nodes) {
+    if (emIdx >= 8) break;
+    if (n.type !== 'tpx' || !n.active) continue;
     clampWords(n);
     const e = engine.emitters[emIdx];
     e.active=true; e.tpxId=n.id;
@@ -479,14 +499,14 @@ function syncECS(doCompute = false) {
     if (n.colors) Object.assign(e, n.colors);
     // mask: bit k = GTZ slot k excluded; bit k+8 = XPT slot k excluded
     e.mask = 0;
-    (n.props.gtzExcludes||[]).forEach(gid => {
+    for (const gid of (n.props.gtzExcludes||[])) {
       if (gtzSlotMap[gid] !== undefined) e.mask |= (1 << gtzSlotMap[gid]);
-    });
-    (n.props.xptExcludes||[]).forEach(xid => {
+    }
+    for (const xid of (n.props.xptExcludes||[])) {
       if (xptSlotMap[xid] !== undefined) e.mask |= (1 << (xptSlotMap[xid] + 8));
-    });
+    }
     emIdx++;
-  });
+  }
 
   if (doCompute) {
     state.computing=true; state.computeProgress=0; state.accClear=true;
@@ -709,15 +729,32 @@ function renderUI() {
     </div>`;
   });
 
-  // Bits counter
-  const tb = totalBits(), mb = maxBits();
-  const pct = mb > 0 ? (tb / mb) : 0;
+  // Memory estimate
+  // posBuf = 8 * MAX_PTS * 16 bytes, cpuBits = 8 * ceil(MAX_PTS/32) * 4 bytes
+  const posBufMB   = (8 * MAX_PTS * 16) / (1024*1024);
+  const cpuBitsMB  = (8 * Math.ceil(MAX_PTS/32) * 4) / (1024*1024);
+  const totalMB    = Math.round(posBufMB + cpuBitsMB);
+  const tpxActive  = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
+  const tb = totalBits(), mb_ = maxBits();
+  const pct = mb_ > 0 ? (tb / mb_) : 0;
   const warn = pct > 0.8;
-  const tpxActive = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
+  const activePtsK = Math.round(tb / 1000);
+
+  // preset buttons
+  const presetBtns = PTS_PRESETS.map((v, i) => {
+    const sel = v === MAX_PTS;
+    return `<span class="col-footer__action${sel?' row--active':''}" style="${sel?'color:#ef3333':''}" data-pts="${v}">${PTS_LABELS[i]}</span>`;
+  }).join('<span style="color:#333"> </span>');
+
+  listHtml += `<div class="row-sep">pts/kanał → VRAM</div>`;
+  listHtml += `<div style="display:flex;gap:4px;padding:2px 8px;">${presetBtns}</div>`;
   listHtml += `<div class="bits-bar${warn?' warn':''}">
-    <span style="color:${tpxActive>=8?'#f00':'#555'}">●</span> ${tpxActive}/8 TPX
-    │ ${(tb/1000).toFixed(0)}k pts${warn?' ⚠':''}
+    <span style="color:${tpxActive>=8?'#ef3333':'#555'}">●</span>
+    ${tpxActive}/8 TPX │ ${activePtsK}k pts${warn?' ⚠':''} │ ~${totalMB}MB
   </div>`;
+  if (state.flashMsg) {
+    listHtml += `<div class="bits-bar warn">${state.flashMsg}</div>`;
+  }
 
   // ── RIGHT: props panel ───────────────────────────────────────────
   let propsHtml = '';
@@ -911,6 +948,9 @@ hud.addEventListener('pointerdown', e => {
   const addRow = e.target.closest('[data-addtype]');
   if (addRow) { addNode(addRow.dataset.addtype); return; }
 
+  const ptsBtn = e.target.closest('[data-pts]');
+  if (ptsBtn) { reinitGPU(parseInt(ptsBtn.dataset.pts)); return; }
+
   const pngBtn = e.target.closest('[data-png]');
   if (pngBtn) { exportPNG(parseFloat(pngBtn.dataset.png)); return; }
 
@@ -1014,59 +1054,90 @@ async function exportPNG(scale) {
 }
 
 // ══════════════════════════════════════════════════════════════════════
-// WEBGPU CORE — SHADERS (identical algorithm to v3)
+// GPU RESOURCE MANAGEMENT
+// reinitGPU(newMaxPts) — recompiles shaders, reallocates buffers
+// Called on startup and when user changes pts/channel preset
 // ══════════════════════════════════════════════════════════════════════
-const structsWGSL = `
-struct Trk { g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32> };
-struct Limit { d0:vec4<f32>,d1:vec4<f32> };
-struct Glob { g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,8>,tr:array<Trk,8> };
-fn uhash(x:u32)->u32 { var y=x; y^=y>>16u; y*=0x7feb352du; y^=y>>15u; y*=0x846ca68bu; y^=y>>16u; return y; }
-fn rnd(w:u32,i:u32,s:u32)->f32 { return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u); }
-`;
+let posBuf, cpuBitsBuf, cpuBitsArr;
+let cMod, rMod, pMod, cPipe;
+let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
+let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
+let accTex, accView;
+const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
+const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+const presUniBuf = device.createBuffer({size:48,   usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+let pBG;
+const uArr = new Float32Array(2048/4);
+const pArr = new Float32Array(12);
 
-const compShader = structsWGSL + `
-@group(0) @binding(0) var<uniform> P:Glob; @group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>; @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>) {
-  let tIdx=id.y; let localWord=id.x; if(tIdx>=8u){return;}
-  let T=P.tr[tIdx]; if(T.g.w<0.5){return;}
+function recreateAcc() {
+  if (accTex) accTex.destroy();
+  accTex = device.createTexture({size:[Math.max(1,canvas.width),Math.max(1,canvas.height)], format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
+  accView = accTex.createView();
+  state.accClear = true;
+}
+
+function updatePres() {
+  pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0),
+    entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]});
+}
+
+function buildShaderPipelines() {
+  const MP  = MAX_PTS;
+  const MPU = Math.ceil(MAX_PTS / 32);
+
+  const structs = `
+struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>};
+struct Limit{d0:vec4<f32>,d1:vec4<f32>};
+struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,8>,tr:array<Trk,8>};
+fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
+fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}`;
+
+  const comp = structs + `
+@group(0) @binding(0) var<uniform> P:Glob;
+@group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>;
+@group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
+  let tIdx=id.y;let localWord=id.x;if(tIdx>=8u){return;}
+  let T=P.tr[tIdx];if(T.g.w<0.5){return;}
   let mask=u32(T.h2.w);
-  let baseWord=u32(P.g2.w); let word=baseWord+localWord;
-  let words_total=T.g.w; let steps=u32(T.g.z); let seed=u32(T.s.y);
-  let start_idx=word*steps; if(start_idx+steps>${MAX_PTS}u){return;}
-  var p=T.b.zw; var head=T.h0.w;
-  if(u32(T.f.y)==0u){head+=(f32(word)/words_total)*6.2831853;}
-  var l=uhash(seed^(word*0x9e3779b9u))|1u; var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u)|1u;
-  let base=tIdx*${MAX_PTS}u+start_idx; pos[base]=vec4<f32>(p,0.0,0.0);
+  let baseWord=u32(P.g2.w);let word=baseWord+localWord;
+  let steps=u32(T.g.z);let seed=u32(T.s.y);
+  let start_idx=word*steps;if(start_idx+steps>${MP}u){return;}
+  var p=T.b.zw;var head=T.h0.w;
+  if(u32(T.f.y)==0u){head+=(f32(word)/T.g.w)*6.2831853;}
+  var l=uhash(seed^(word*0x9e3779b9u))|1u;var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u)|1u;
+  let base=tIdx*${MP}u+start_idx;pos[base]=vec4<f32>(p,0.0,0.0);
+  var volt=0.0;
   for(var i=1u;i<steps;i++){
     var bit=0.0;
     if(u32(T.s.x)==0u){bit=rnd(word,i,seed);}
     else if(u32(T.s.x)==1u){bit=select(0.0,1.0,(i%3u)==0u);}
     else if(u32(T.s.x)==2u){let b=l&1u;l=(l>>1u)^(0xB4BCD35Cu*b);let b2=g&1u;g=(g>>1u)^(0x7A5BC2E3u*b2);bit=f32((l^g)&1u);}
-    else if(u32(T.s.x)==3u){let bitIndex=localWord*steps+i;let u32Index=tIdx*${Math.ceil(MAX_PTS/32)}u+(bitIndex/32u);bit=f32((cpuBits[u32Index]>>(bitIndex%32u))&1u);}
-    else if(u32(T.s.x)==4u){bit=0.0;} else if(u32(T.s.x)==5u){bit=1.0;} else if(u32(T.s.x)==6u){bit=select(0.0,1.0,(i%2u)==0u);}
-    var volt=pos[base+i-1u].w+select(-1.0,1.0,bit>0.5);
+    else if(u32(T.s.x)==3u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);}
+    else if(u32(T.s.x)==5u){bit=1.0;}else if(u32(T.s.x)==6u){bit=select(0.0,1.0,(i%2u)==0u);}
+    volt+=select(-1.0,1.0,bit>0.5);
     let turn=select(-T.g.x,T.g.x,bit>0.5);
-    if(u32(T.f.x)!=0u){var spin=0.0;spin+=turn;head+=spin;}else{head+=turn;}
+    if(u32(T.f.x)!=0u){var sp=turn;head+=sp;}else{head+=turn;}
     for(var j=0u;j<8u;j++){
-      if((mask&(1u<<(j+8u)))!=0u){continue;} if(P.gr[j].z<0.5){continue;}
-      let gStr=P.gr[j].w; let d=P.gr[j].xy-p;
-      if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*gStr;}
+      if((mask&(1u<<(j+8u)))!=0u){continue;}if(P.gr[j].z<0.5){continue;}
+      let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w;}
     }
-    let old_p=p; p+=vec2<f32>(cos(head),sin(head))*T.g.y;
+    let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
     for(var k=0u;k<8u;k++){
       if((mask&(1u<<k))!=0u){continue;}
-      let L0=P.lm[k].d0; let L1=P.lm[k].d1;
-      let shp=u32(L0.x); let typ=u32(L0.y); if(shp==0u||typ==0u){continue;}
-      let center=L1.xy; let rel_old=old_p-center; var new_rel=p-center; var hit=false;
+      let L0=P.lm[k].d0;let L1=P.lm[k].d1;
+      let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
+      let center=L1.xy;let rel_old=old_p-center;var new_rel=p-center;var hit=false;
       if(shp==2u){let d_old=length(rel_old);let d_new=length(new_rel);let R=L0.z;if((d_old-R)*(d_new-R)<0.0){hit=true;if(typ==1u){new_rel=(new_rel/max(0.0001,d_new))*(2.0*R-d_new);}}}
-      else{
-        let W=L0.z;let H=L0.w;
-        var dx=new_rel.x-rel_old.x; if(abs(dx)<0.000001){dx=select(-0.000001,0.000001,dx>=0.0);}
-        var dy=new_rel.y-rel_old.y; if(abs(dy)<0.000001){dy=select(-0.000001,0.000001,dy>=0.0);}
-        if((rel_old.x-W)*(new_rel.x-W)<0.0){let t=(W-rel_old.x)/dx;let y_int=rel_old.y+t*dy;if(abs(y_int)<=H){new_rel.x=2.0*W-new_rel.x;hit=true;}}
-        else if((rel_old.x+W)*(new_rel.x+W)<0.0){let t=(-W-rel_old.x)/dx;let y_int=rel_old.y+t*dy;if(abs(y_int)<=H){new_rel.x=-2.0*W-new_rel.x;hit=true;}}
-        if((rel_old.y-H)*(new_rel.y-H)<0.0){let t=(H-rel_old.y)/dy;let x_int=rel_old.x+t*dx;if(abs(x_int)<=W){new_rel.y=2.0*H-new_rel.y;hit=true;}}
-        else if((rel_old.y+H)*(new_rel.y+H)<0.0){let t=(-H-rel_old.y)/dy;let x_int=rel_old.x+t*dx;if(abs(x_int)<=W){new_rel.y=-2.0*H-new_rel.y;hit=true;}}
+      else{let W=L0.z;let H=L0.w;
+        var dx=new_rel.x-rel_old.x;if(abs(dx)<0.000001){dx=select(-0.000001,0.000001,dx>=0.0);}
+        var dy=new_rel.y-rel_old.y;if(abs(dy)<0.000001){dy=select(-0.000001,0.000001,dy>=0.0);}
+        if((rel_old.x-W)*(new_rel.x-W)<0.0){let t=(W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=2.0*W-new_rel.x;hit=true;}}
+        else if((rel_old.x+W)*(new_rel.x+W)<0.0){let t=(-W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=-2.0*W-new_rel.x;hit=true;}}
+        if((rel_old.y-H)*(new_rel.y-H)<0.0){let t=(H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=2.0*H-new_rel.y;hit=true;}}
+        else if((rel_old.y+H)*(new_rel.y+H)<0.0){let t=(-H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=-2.0*H-new_rel.y;hit=true;}}
       }
       if(hit){if(typ==2u){p=center;}else{p=center+new_rel;}}
     }
@@ -1074,105 +1145,124 @@ const compShader = structsWGSL + `
   }
 }`;
 
-const rendShader = structsWGSL + `
-@group(0) @binding(0) var<uniform> P:Glob; @group(0) @binding(1) var<storage,read> pos:array<vec4<f32>>;
-struct VOut{@builtin(position) p:vec4<f32>,@location(0) c:vec4<f32>}; struct Inst{@builtin(instance_index) id:u32};
+  const rend = structs + `
+@group(0) @binding(0) var<uniform> P:Glob;
+@group(0) @binding(1) var<storage,read> pos:array<vec4<f32>>;
+struct VOut{@builtin(position) p:vec4<f32>,@location(0) c:vec4<f32>};
+struct Inst{@builtin(instance_index) id:u32};
 fn hsl2rgb(h:f32,s:f32,l:f32)->vec3<f32>{let c=(1.0-abs(2.0*l-1.0))*s;let hp=h/60.0;let x=c*(1.0-abs(fract(hp*0.5)*2.0-1.0));var r=0.0;var g=0.0;var b=0.0;if(hp<1.0){r=c;g=x;}else if(hp<2.0){r=x;g=c;}else if(hp<3.0){g=c;b=x;}else if(hp<4.0){g=x;b=c;}else if(hp<5.0){r=x;b=c;}else{r=c;b=x;}let m=l-c*0.5;return vec3<f32>(r+m,g+m,b+m);}
-fn opmap_color(T:Trk,colMode:u32,bit:f32,volt:f32,steps_f:f32,word:u32)->vec3<f32>{
-  let steps=max(1.0,steps_f);let v=clamp(volt/steps,-1.0,1.0);let a=abs(v);let tW=f32(word)/max(1.0,T.g.w-1.0);
-  if(colMode==0u){if(a<0.0005){return vec3<f32>(1.0);}let low=0.31-a*0.31;return select(vec3<f32>(low,low,1.0),vec3<f32>(1.0,low,low),v>0.0);}
-  if(colMode==1u){var rgb=vec3<f32>(0.5)+vec3<f32>(0.5)*cos(6.283185*(T.pc.xyz*(tW+bit*0.15)+T.pd.xyz));return clamp(rgb,vec3<f32>(0.0),vec3<f32>(1.0))*(0.85+0.25*bit);}
-  if(colMode==2u){return vec3<f32>(1.0-a*0.78);} if(colMode==3u){let ones_f=clamp((volt+steps)*0.5,0.0,steps);return vec3<f32>(ones_f/steps);}
-  if(colMode==4u){let ones_f=clamp((volt+steps)*0.5,0.0,steps);let ones_u=u32(ones_f);return vec3<f32>(f32(ones_u&1u));}
-  if(colMode==5u){return hsl2rgb(tW*360.0,1.0,0.5);}
-  if(colMode==6u){let ph=tW*6.2831853;return vec3<f32>(0.5+0.5*sin(ph),0.5+0.5*sin(ph+2.0943951),0.5+0.5*sin(ph+4.1887902));}
-  if(colMode==7u){return vec3<f32>(select(0.0,1.0,bit>0.5));} if(colMode==8u){return vec3<f32>(select(1.0,0.0,bit>0.5));}
-  let u=tW;let mid=smoothstep(0.0,1.0,u);let a0=smoothstep(0.0,0.5,mid);let a1=smoothstep(0.5,1.0,mid);
-  let c01=mix(T.h0.xyz,T.h1.xyz,a0);return mix(c01,T.h2.xyz,a1)*(0.85+0.25*bit);
+fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{
+  let st=max(1.0,sf);let v=clamp(volt/st,-1.0,1.0);let a=abs(v);let tW=f32(word)/max(1.0,T.g.w-1.0);
+  if(cm==0u){if(a<0.0005){return vec3<f32>(1.0);}let lw=0.31-a*0.31;return select(vec3<f32>(lw,lw,1.0),vec3<f32>(1.0,lw,lw),v>0.0);}
+  if(cm==1u){return clamp(vec3<f32>(0.5)+vec3<f32>(0.5)*cos(6.283185*(T.pc.xyz*(tW+bit*0.15)+T.pd.xyz)),vec3<f32>(0.0),vec3<f32>(1.0))*(0.85+0.25*bit);}
+  if(cm==2u){return vec3<f32>(1.0-a*0.78);}
+  if(cm==3u){return vec3<f32>(clamp((volt+st)*0.5,0.0,st)/st);}
+  if(cm==4u){return vec3<f32>(f32(u32(clamp((volt+st)*0.5,0.0,st))&1u));}
+  if(cm==5u){return hsl2rgb(tW*360.0,1.0,0.5);}
+  if(cm==6u){let ph=tW*6.2831853;return vec3<f32>(0.5+0.5*sin(ph),0.5+0.5*sin(ph+2.094),0.5+0.5*sin(ph+4.189));}
+  if(cm==7u){return vec3<f32>(select(0.0,1.0,bit>0.5));}if(cm==8u){return vec3<f32>(select(1.0,0.0,bit>0.5));}
+  let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit);
 }
-fn get_col(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opmap_color(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
-@vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);let drawnSeg=vid/2u;let end=vid%2u;var safeSeg=drawnSeg*stride;if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);}let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP);let idx=i.id*${MAX_PTS}u+w*u32(T.g.z)+s+end;let p=pos[idx];var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;return VOut(vec4<f32>(xy,0.0,1.0),get_col(T,w,p));}
-@vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride;if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}let idx=i.id*${MAX_PTS}u+localIdx;let p=pos[idx];var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;let w=localIdx/max(1u,u32(T.g.z));return VOut(vec4<f32>(xy,0.0,1.0),get_col(T,w,p));}
-@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}
-`;
+fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
+@vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
+  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
+  let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);
+  let drawnSeg=vid/2u;let end=vid%2u;var safeSeg=drawnSeg*stride;
+  if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);}
+  let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP);
+  let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;
+  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
+@vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
+  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
+  let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride;
+  if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
+  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;
+  let w=localIdx/max(1u,u32(T.g.z));
+  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
+@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
 
-const presShader = `
-@group(0) @binding(0) var s:sampler; @group(0) @binding(1) var t:texture_2d<f32>;
-struct Uni{mode:vec4<f32>,col:vec4<f32>,asp:vec4<f32>};
-@group(0) @binding(2) var<uniform> U:Uni;
+  const pres = `
+@group(0) @binding(0) var s:sampler;@group(0) @binding(1) var t:texture_2d<f32>;
+struct Uni{mode:vec4<f32>,col:vec4<f32>,asp:vec4<f32>};@group(0) @binding(2) var<uniform> U:Uni;
 struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
 @vertex fn vs(@builtin(vertex_index) i:u32)->VOut{var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));return VOut(vec4<f32>(p[i],0.0,1.0),vec4<f32>(p[i]*0.5+0.5,0.0,0.0));}
 @fragment fn fs(in:VOut)->@location(0) vec4<f32>{
-  var uv=in.uv.xy; let mirr=u32(U.asp.y);
+  var uv=in.uv.xy;let mirr=u32(U.asp.y);
   if(mirr==1u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);}
   else if(mirr==2u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);}
   else if(mirr==3u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);if(uv.x>uv.y){let tmp=uv.x;uv.x=uv.y;uv.y=tmp;}}
-  let fg=textureSample(t,s,uv); var bg=vec3<f32>(0.0); let m=u32(U.mode.x);
+  let fg=textureSample(t,s,uv);var bg=vec3<f32>(0.0);let m=u32(U.mode.x);
   if(m==1u){bg=vec3<f32>(1.0);}
-  else if(m==3u){let wp=vec2<f32>((uv.x*2.0-1.0)*U.asp.x/U.mode.w-U.mode.y,-(uv.y*2.0-1.0)/U.mode.w-U.mode.z);let fw=fwidth(wp);let grid1=abs(fract(wp-0.5)-0.5)/fw;let line1=clamp(1.0-min(grid1.x,grid1.y),0.0,1.0);let fw10=fwidth(wp*10.0);let grid10=abs(fract(wp*10.0-0.5)-0.5)/fw10;let line10=clamp(1.0-min(grid10.x,grid10.y),0.0,1.0);bg=vec3<f32>(max(line1*0.35,line10*0.15));}
+  else if(m==3u){let wp=vec2<f32>((uv.x*2.0-1.0)*U.asp.x/U.mode.w-U.mode.y,-(uv.y*2.0-1.0)/U.mode.w-U.mode.z);
+    let fw=fwidth(wp);let g1=abs(fract(wp-0.5)-0.5)/fw;let l1=clamp(1.0-min(g1.x,g1.y),0.0,1.0);
+    let fw2=fwidth(wp*10.0);let g2=abs(fract(wp*10.0-0.5)-0.5)/fw2;let l2=clamp(1.0-min(g2.x,g2.y),0.0,1.0);
+    bg=vec3<f32>(max(l1*0.35,l2*0.15));}
   else if(m==4u){bg=U.col.xyz;}
-  if(m==2u){return fg;} return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);
-}`;
+  if(m==2u){return fg;}return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);}`;
 
-// Compile shaders
-const cMod = device.createShaderModule({code:compShader});
-const rMod = device.createShaderModule({code:rendShader});
-const pMod = device.createShaderModule({code:presShader});
+  cMod = device.createShaderModule({code:comp});
+  rMod = device.createShaderModule({code:rend});
+  pMod = device.createShaderModule({code:pres});
+  cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod,entryPoint:'main'}});
 
-const cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod,entryPoint:'main'}});
-function createRenderPipe(isLines, isAdd) {
-  return device.createRenderPipeline({
-    layout:'auto',
-    vertex:{module:rMod, entryPoint:isLines?'vs_ln':'vs_pt'},
-    fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{
-      color: isAdd?{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
-      alpha: isAdd?{srcFactor:'one',dstFactor:'one',operation:'add'}:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
-    }}]},
-    primitive:{topology:isLines?'line-list':'point-list'}
-  });
-}
-const rPipeL_Alpha=createRenderPipe(true,false), rPipeL_Add=createRenderPipe(true,true);
-const rPipeP_Alpha=createRenderPipe(false,false), rPipeP_Add=createRenderPipe(false,true);
-const pPipe = device.createRenderPipeline({layout:'auto', vertex:{module:pMod,entryPoint:'vs'}, fragment:{module:pMod,entryPoint:'fs',targets:[{format}]}, primitive:{topology:'triangle-list'}});
-
-// Buffers
-const posBuf     = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
-const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-const cpuBitsBuf = device.createBuffer({size:8*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
-const cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
-
-// Accumulation texture
-let accTex, accView;
-const accSamp = device.createSampler({magFilter:'linear',minFilter:'linear'});
-function recreateAcc() {
-  if (accTex) accTex.destroy();
-  accTex = device.createTexture({size:[Math.max(1,canvas.width),Math.max(1,canvas.height)], format, usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
-  accView = accTex.createView(); state.accClear = true;
-}
-recreateAcc();
-
-// Bind groups
-const cBG       = device.createBindGroup({layout:cPipe.getBindGroupLayout(0),    entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}},{binding:2,resource:{buffer:cpuBitsBuf}}]});
-const rBGL_Alpha= device.createBindGroup({layout:rPipeL_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-const rBGL_Add  = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-const rBGP_Alpha= device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-const rBGP_Add  = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-
-const presUniBuf = device.createBuffer({size:48, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-let pBG;
-function updatePres() {
-  pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0), entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]});
+  function mkRP(isLines, isAdd) {
+    return device.createRenderPipeline({
+      layout:'auto',
+      vertex:{module:rMod, entryPoint:isLines?'vs_ln':'vs_pt'},
+      fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{
+        color:isAdd?{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
+        alpha:isAdd?{srcFactor:'one',dstFactor:'one',operation:'add'}:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
+      }}]},
+      primitive:{topology:isLines?'line-list':'point-list'}
+    });
+  }
+  rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true);
+  rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true);
+  pPipe = device.createRenderPipeline({layout:'auto',
+    vertex:{module:pMod,entryPoint:'vs'},
+    fragment:{module:pMod,entryPoint:'fs',targets:[{format}]},
+    primitive:{topology:'triangle-list'}});
 }
 
-// Uniform data arrays
-const uArr = new Float32Array(2048/4);
-const pArr = new Float32Array(12);
+function buildBuffers() {
+  if (posBuf)     posBuf.destroy();
+  if (cpuBitsBuf) cpuBitsBuf.destroy();
+  posBuf     = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
+  cpuBitsBuf = device.createBuffer({size:8*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
+}
 
+function buildBindGroups() {
+  cBG        = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}},{binding:2,resource:{buffer:cpuBitsBuf}}]});
+  rBGL_Alpha = device.createBindGroup({layout:rPipeL_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGL_Add   = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGP_Add   = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+}
+
+function reinitGPU(newMaxPts) {
+  if (newMaxPts === MAX_PTS && GPU_INITIALIZED) return;
+  MAX_PTS = newMaxPts;
+  ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
+  buildShaderPipelines();
+  buildBuffers();
+  buildBindGroups();
+  recreateAcc();
+  updatePres();
+  GPU_INITIALIZED = true;
+  syncECS(true);
+  renderUI();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// UNIFORMS
+// ══════════════════════════════════════════════════════════════════════
 function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2];
-
   for (let i=0;i<8;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
@@ -1184,7 +1274,7 @@ function updateUniforms(baseWord) {
   }
   for (let i=0;i<8;i++) {
     const e=engine.emitters[i], o=112+i*36;
-    uArr[o+0]=e.angle*(Math.PI/180)||0; uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
+    uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
     uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0;
     uArr[o+8]=e.bits||0; uArr[o+9]=e.seed||0; uArr[o+10]=e.colMode||0; uArr[o+11]=e.alpha||0.5;
     uArr[o+14]=e.x||0; uArr[o+15]=e.y||0; uArr[o+35]=e.mask||0;
@@ -1194,7 +1284,6 @@ function updateUniforms(baseWord) {
     if(e.h1){uArr[o+28]=e.h1[0];uArr[o+29]=e.h1[1];uArr[o+30]=e.h1[2];} uArr[o+31]=e.lod||1;
     if(e.h2){uArr[o+32]=e.h2[0];uArr[o+33]=e.h2[1];uArr[o+34]=e.h2[2];}
   }
-
   pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom;
   pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
   pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror;
@@ -1206,18 +1295,13 @@ function updateUniforms(baseWord) {
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
 buildRenderProps();
-syncECS(true);
-renderUI();
-
-let lastDragX = null, lastDragY = null;
+reinitGPU(MAX_PTS); // first init
 
 function loop() {
   state.stats.frames++;
   const now = Date.now();
   if (now - state.stats.lastTime >= 1000) {
-    state.stats.fps   = state.stats.frames;
-    state.stats.frames = 0;
-    state.stats.lastTime = now;
+    state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = now;
     let pts = 0;
     for (let i=0;i<8;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
     state.stats.pts = pts;
@@ -1231,44 +1315,39 @@ function loop() {
   for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
 
   const chunkWords = 2000;
-  let doCompute = false;
-  let drawCommands = [];
+  let doCompute = false, drawCommands = [];
 
   if (state.computing) {
-    const wordsLeft = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress));
-    if (wordsLeft > 0) {
+    const wLeft = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress));
+    if (wLeft > 0) {
       doCompute = true;
-      const bitsPerEm = Math.ceil(MAX_PTS/32);
+      const bpE = Math.ceil(MAX_PTS/32);
       for (let i=0;i<8;i++) {
         const e=engine.emitters[i]; if(!e.active||e.bits!==3) continue;
-        const wc = Math.min(wordsLeft, Math.max(0, e.words-state.computeProgress));
-        const u32Used = Math.ceil(Math.min(wc*e.steps,MAX_PTS)/32);
-        const off = i*bitsPerEm;
-        cpuBitsArr.fill(0,off,off+u32Used);
+        const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress));
+        const u32Used=Math.ceil(Math.min(wc*e.steps,MAX_PTS)/32);
+        cpuBitsArr.fill(0, i*bpE, i*bpE+u32Used);
       }
       for (let i=0;i<8;i++) {
         const e=engine.emitters[i]; if(!e.active||e.bits!==3||!state.tpxMachines[i]) continue;
-        const tpx=state.tpxMachines[i], wc=Math.min(wordsLeft, Math.max(0, e.words-state.computeProgress));
-        const off = i*Math.ceil(MAX_PTS/32);
+        const tpx=state.tpxMachines[i], wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress));
+        const off=i*Math.ceil(MAX_PTS/32);
         for (let w=0;w<wc;w++) for (let s=0;s<e.steps;s++) {
           const b=tpx.step(), bi=w*e.steps+s, wi=off+Math.floor(bi/32);
           if(b) cpuBitsArr[wi] |= (1<<(bi%32));
         }
       }
       device.queue.writeBuffer(cpuBitsBuf,0,cpuBitsArr);
-
       for (let i=0;i<8;i++) {
         const e=engine.emitters[i]; if(!e.active) continue;
-        const wc=Math.min(wordsLeft, Math.max(0, e.words-state.computeProgress)); if(wc<=0) continue;
+        const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); if(wc<=0) continue;
         const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
         let firstV=0, countV=0;
         if(isLines){if(e.lod>=10){firstV=state.computeProgress*2;countV=wc*2;}else{const sb=Math.floor(state.computeProgress*Math.max(0,e.steps-1)/stride),sa=Math.floor((state.computeProgress+wc)*Math.max(0,e.steps-1)/stride);firstV=sb*2;countV=(sa-sb)*2;}}
         else{if(e.lod>=10){firstV=state.computeProgress;countV=wc;}else{const pb=Math.floor(state.computeProgress*e.steps/stride),pa=Math.floor((state.computeProgress+wc)*e.steps/stride);firstV=pb;countV=pa-pb;}}
         if(countV>0) drawCommands.push({i,isLines,firstV,countV,blend:e.blend});
       }
-    } else {
-      state.computing = false;
-    }
+    } else { state.computing=false; }
   } else if (state.redrawAll) {
     for (let i=0;i<8;i++) {
       const e=engine.emitters[i]; if(!e.active) continue;
@@ -1283,7 +1362,7 @@ function loop() {
   }
 
   const needGPU = doCompute || drawCommands.length>0 || state.accClear;
-  if (needGPU) state.presentDirty = true;
+  if (needGPU) state.presentDirty=true;
 
   if (needGPU || state.presentDirty) {
     const enc = device.createCommandEncoder();
@@ -1294,9 +1373,7 @@ function loop() {
         const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
         if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),8);
         cp.end();
-      } else if (drawCommands.length>0||state.accClear) {
-        updateUniforms(0);
-      }
+      } else if (drawCommands.length>0||state.accClear) { updateUniforms(0); }
       if (drawCommands.length>0||state.accClear) {
         const pass=enc.beginRenderPass({colorAttachments:[{view:accView,loadOp:state.accClear?'clear':'load',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
         for (const cmd of drawCommands) {
@@ -1307,13 +1384,10 @@ function loop() {
         }
         pass.end(); state.accClear=false;
       }
-      if (doCompute) {
-        state.computeProgress += chunkWords;
-        if (state.computeProgress >= maxW) state.computing = false;
-      }
+      if (doCompute) { state.computeProgress+=chunkWords; if(state.computeProgress>=maxW) state.computing=false; }
     }
-    const pPass=enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
-    pPass.setPipeline(pPipe); pPass.setBindGroup(0,pBG); pPass.draw(3); pPass.end();
+    const pp=enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
+    pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
     device.queue.submit([enc.finish()]);
     state.presentDirty=false;
   }
