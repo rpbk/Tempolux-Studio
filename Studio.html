@@ -495,25 +495,91 @@ const engine = {
 };
 
 // ══════════════════════════════════════════════════════════════════════
-// UNDO
+// HISTORIA — taśma snapshotów, historyIdx = "teraz"
+// z/x = wstecz/naprzód; pan/zoom w snapie ale nie wyzwalają push
 // ══════════════════════════════════════════════════════════════════════
-const UNDO_MAX = 50;
-const undoStack = [];
-let undoLock = false;
+const HISTORY_MAX = 3600;
+const history = [];
+let   historyIdx = -1;
+let   historyLock = false;
+
+function historySnap() {
+  return {
+    nodes:       JSON.stringify(ecs.nodes),
+    listCursor:  ecs.listCursor,
+    bgMode:      state.bgMode,
+    bgCol:       [...state.bgCol],
+    mirror:      state.mirror,
+    sceneRot:    state.sceneRot,
+    accumulate:  state.accumulate,
+    panX: state.panX, panY: state.panY, zoom: state.zoom,
+  };
+}
 
 function snapshot() {
-  if (undoLock) return;
-  undoStack.push(JSON.stringify(ecs.nodes));
-  if (undoStack.length > UNDO_MAX) undoStack.shift();
+  if (historyLock) return;
+  historyIdx++;
+  history[historyIdx] = historySnap();
+  // Stara przyszłość NIE jest czyszczona — zostaje jako boczna galeria
+  // Circular cap: gdy taśma za długa, wyrzucamy najstarsze
+  if (historyIdx >= HISTORY_MAX) {
+    history.shift();
+    historyIdx = HISTORY_MAX - 1;
+  }
 }
-function undo() {
-  if (!undoStack.length) return;
-  undoLock = true;
-  ecs.nodes = JSON.parse(undoStack.pop());
-  ecs.nodes.filter(n => n.type==='tpx').forEach(n => { if (!n.colors) n.colors = genPalColors(n.props.palSeed); });
-  ecs.listCursor = Math.max(0, Math.min(ecs.listCursor, ecs.nodes.length-1));
+
+function historyRestore(idx) {
+  if (idx < 0 || idx >= history.length || !history[idx]) return;
+  historyLock = true;
+  historyIdx = idx;
+  const snap = history[idx];
+  ecs.nodes = JSON.parse(snap.nodes);
+  ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
+    if (!n.colors) n.colors = genPalColors(n.props.palSeed);
+  });
+  ecs.listCursor  = Math.min(snap.listCursor, Math.max(0, ecs.nodes.length - 1));
+  state.bgMode    = snap.bgMode;
+  state.bgCol     = [...snap.bgCol];
+  state.mirror    = snap.mirror;
+  state.sceneRot  = snap.sceneRot;
+  state.accumulate = snap.accumulate;
+  state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
   syncECS(true); buildRenderProps(); renderUI();
-  undoLock = false;
+  historyLock = false;
+}
+
+function exportTpx() {
+  const payload = {
+    version: 1,
+    history: history.slice(0, historyIdx + 1),  // only up to "now"
+    historyIdx,
+  };
+  const blob = new Blob([JSON.stringify(payload)], { type:'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tempolux_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importTpx() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.tpx,application/json';
+  input.onchange = e => {
+    const file = e.target.files[0]; if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const payload = JSON.parse(ev.target.result);
+        if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
+        history.length = 0;
+        payload.history.forEach(s => history.push(s));
+        historyRestore(payload.historyIdx ?? history.length - 1);
+      } catch(err) { alert('Błąd importu: ' + err.message); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -633,7 +699,9 @@ function randomizeNode(n) {
 
 function randomizeAll() {
   snapshot();
+  historyLock = true;
   ecs.nodes.forEach(n => randomizeNode(n));
+  historyLock = false;
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -723,6 +791,15 @@ function buildRenderProps() {
   state.renderProps.push({ logic:'action_back', lbl:'Wróć', valStr:'', keys:['Escape'],
     rawAttrs:`data-pidx="0" style="cursor:pointer"`, _backRow: true
   });
+  // Header row 0b: Historia (z/x) — visible in level 1 too
+  {
+    const ht = Math.max(history.length, 1);
+    const hc = historyIdx + 1;
+    state.renderProps.push({ logic:'historia_l1', lbl:'Historia', valStr:`${hc}/${ht}`, keys:[],
+      front:{type:'wide', text:'z x'},
+      rawAttrs:`data-hist="1" style="cursor:pointer"`, _histRow: true
+    });
+  }
   // Header row 1: Pokaż (visibility toggle, no keybind)
   state.renderProps.push({ logic:'toggle_visible', lbl:'Pokaż', valStr:(ecs.nodes[ecs.listCursor]?.active ? 'TAK' : 'nie'),
     keys:[], hl: !!ecs.nodes[ecs.listCursor]?.active,
@@ -961,6 +1038,8 @@ function renderUI() {
 
   // Level 0 (root)
   if (ecs.ui.level === 0) {
+    const histTotal = Math.max(history.length, 1);
+    const histCur   = historyIdx + 1;
     pushGroup([{
       kind:'action', act:'hud', _key:'H',
       front:{type:'key', text:'H'},
@@ -973,6 +1052,12 @@ function renderUI() {
       label:'Inwestygacja',
       value: state.showGrid ? 'TAK':'nie',
       rawAttrs:`data-action="grid" style="cursor:pointer"`
+    }, {
+      kind:'history', _key:null,
+      front:{type:'wide', text:'z x'},
+      label:'Historia',
+      value: `${histCur}/${histTotal}`,
+      rawAttrs:`data-hist="1" style="cursor:pointer"`
     }]);
 
     pushGroup([
@@ -995,7 +1080,7 @@ function renderUI() {
       pushGroup(idxs.map(nodeRow));
     }
 
-    // globals (previous left column menu)
+    // globals
     const g = [];
     g.push(actionRow({label:'Radom', key:"'", act:'random'}));
     g.push(actionRow({label:'Akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
@@ -1003,17 +1088,18 @@ function renderUI() {
     g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
     g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
     g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    // PNG export: single row cycling 1x/2x/4x
-    const pngScales = [1,2,4];
-    const nextPng = pngScales[(pngScales.indexOf(state.exportScale)+1) % pngScales.length];
     g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` });
-    // Point budget preset (MAX_PTS)
     g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     g.push({kind:'stat', label:'GPU', value: `${Math.round(MAX_PTS*8*16/1024/1024)}MB`, front:null, rawAttrs:''});
     g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:null,
       rawAttrs:'', _cls:'stat-currently'});
     g.push({kind:'stat', label:'maksymalnie', value: formatPts(maxBits()), front:null, rawAttrs:''});
     pushGroup(g);
+    // Export / Import (no keybindings)
+    pushGroup([
+      { kind:'action', act:'export', _key:null, front:null, label:'Eksport .tpx', value:'', rawAttrs:`data-action="export" style="cursor:pointer"` },
+      { kind:'action', act:'import', _key:null, front:null, label:'Import .tpx',  value:'', rawAttrs:`data-action="import" style="cursor:pointer"` },
+    ]);
   }
 
   // Level 1 (node detail)
@@ -1032,6 +1118,11 @@ function renderUI() {
       // Special: back row (Esc Wróć)
       if (p.logic === 'action_back') {
         cur.push({ kind:'back', pidx:idx, front:{type:'key', text:'Esc'}, label:'Wróć', value:'', rawAttrs:`data-pidx="${idx}" style="cursor:pointer"` });
+        continue;
+      }
+      // Special: historia row in level 1
+      if (p.logic === 'historia_l1') {
+        cur.push({ kind:'history', pidx:idx, front:{type:'wide', text:'z x'}, label:p.lbl, value:p.valStr, rawAttrs:`data-pidx="${idx}" data-hist="1" style="cursor:pointer"` });
         continue;
       }
 
@@ -1099,6 +1190,8 @@ function renderUI() {
       } else if (r.kind==='action') {
         const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+      } else if (r.kind==='history') {
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='pngCycle') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
@@ -1261,6 +1354,8 @@ function drawInspect() {
 
 // Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
 function dispatchAction(act, dir = 1) {
+  if (act === 'export') { exportTpx(); return; }
+  if (act === 'import') { importTpx(); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
@@ -1311,6 +1406,9 @@ window.addEventListener("keydown", e => {
 
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  // Historia: z = back, x = forward — global at all levels
+  if (k === 'z' || k === 'Z') { e.preventDefault(); historyStep(-1); return; }
+  if (k === 'x' || k === 'X') { e.preventDefault(); historyStep(1);  return; }
 
   // ── Navigation ──────────────────────────────────────────────────────
   if (k === 'Escape') {
@@ -1391,6 +1489,11 @@ window.addEventListener("keydown", e => {
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
     const dir = (k === 'ArrowRight') ? 1 : -1;
     e.preventDefault();
+
+    // Historia row: left/right = step through history
+    if (ecs.ui.level === 0 && cur?.kind === 'history') {
+      historyStep(dir); return;
+    }
 
     // Level 0: cycle action values
     if (ecs.ui.level === 0 && cur?.kind === 'action') {
@@ -1519,6 +1622,14 @@ hud.addEventListener('pointerdown', e => {
     return;
   }
 
+  // Historia row click — step back/forward
+  const histRow = e.target.closest('.row[data-hist]');
+  if (histRow) {
+    const rect = histRow.getBoundingClientRect();
+    historyStep(e.clientX < rect.left + rect.width / 2 ? -1 : 1);
+    return;
+  }
+
   // Add node
   const addRow = e.target.closest('[data-addtype]');
   if (addRow) { ecs.ui.level = 0; ecs.ui.cursor = +addRow.dataset.lnav || 0; addNode(addRow.dataset.addtype); return; }
@@ -1553,6 +1664,13 @@ hud.addEventListener('pointerdown', e => {
 });
 
 hud.addEventListener('wheel', e => {
+  // Historia row scroll
+  const histRow = e.target.closest('.row[data-hist]');
+  if (histRow) {
+    e.preventDefault(); e.stopPropagation();
+    historyStep(e.deltaY > 0 ? -1 : 1);
+    return;
+  }
   const rotRow = e.target.closest('.row[data-action="rot"]');
   if (rotRow) {
     e.preventDefault(); e.stopPropagation();
@@ -1926,6 +2044,7 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 buildRenderProps();
 reinitGPU(MAX_PTS); // first init
+snapshot(); // seed historia klatka 1
 
 function loop() {
   state.stats.frames++;
