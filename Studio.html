@@ -62,17 +62,17 @@
   --border-kb:  #2a2a2a;
 
   /* text */
-  --txt-ghost:  #1e1e1e;
-  --txt-dim:    #2e2e2e;
-  --txt-mute:   #3a3a3a;
-  --txt-low:    #444;
-  --txt-mid:    #555;
-  --txt-base:   #666;
-  --txt-med:    #888;
-  --txt-high:   #aaa;
+  --txt-ghost:  #222;
+  --txt-dim:    #333;
+  --txt-mute:   #444;
+  --txt-low:    #555;
+  --txt-mid:    #666;
+  --txt-base:   #888;
+  --txt-med:    #aaa;
+  --txt-high:   #ccc;
   --txt-on:     #fff;
-  --txt-val:    #333;
-  --txt-val-hl: #666;
+  --txt-val:    #555;
+  --txt-val-hl: #999;
 
   /* layout */
   --col-list-w:   200px;
@@ -319,6 +319,8 @@
   cursor: default;
 }
 .row--active { background: var(--bg-active); }
+  .row--sel    { outline: 1px solid var(--bg-active); outline-offset: -1px; }
+  .row--muted  { opacity: 0.3; }
 
 /* ─── KEY ZONE ────────────────────────────────────────────── */
 /*
@@ -630,7 +632,7 @@ ecs.nodes.filter(n=>n.type==='mat').forEach(m => m.colors = genPalColors(m.props
 
 const state = {
   panX: 0, panY: 0, zoom: 0.8, bgMode: 0, bgCol: [0,0,0], mirror: 0, accumulate: false, accClear: true,
-  computing: true, computeProgress: 0, redrawAll: false, mulMode: 1, hudMode: 1,
+  computing: true, computeProgress: 0, redrawAll: false, mulMode: 1, hudMode: 1, presentDirty: true,
   activeEmits: 0, activeLimits: 0, activeGravs: 0,
   stats: { frames: 0, fps: 0, lastTime: Date.now(), pts: 0 },
   tpxMachines: new Array(8).fill(null),
@@ -643,8 +645,32 @@ const engine = {
     gravs: Array.from({length:8}, ()=>({active:false}))
 };
 
+// ── UNDO ─────────────────────────────────────────────────
+const UNDO_MAX = 50;
+const undoStack = [];
+let undoLock = false; // prevent stacking during undo itself
+
+function snapshot() {
+  if (undoLock) return;
+  undoStack.push(JSON.stringify(ecs.nodes));
+  if (undoStack.length > UNDO_MAX) undoStack.shift();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  undoLock = true;
+  ecs.nodes = JSON.parse(undoStack.pop());
+  ecs.listCursor = Math.max(0, Math.min(ecs.listCursor, ecs.nodes.length - 1));
+  // re-resolve mat colors (not stored in snapshot JSON by default — regenerate)
+  ecs.nodes.filter(n => n.type === 'mat').forEach(m => {
+    if (!m.colors) m.colors = genPalColors(m.props.palSeed);
+  });
+  syncECS(true); buildRenderProps(); renderUI();
+  undoLock = false;
+}
+
 function addNode(type) {
-  const id = type + '_' + Date.now().toString(36).slice(-4);
+  snapshot(); + Date.now().toString(36).slice(-4);
   let name = 'Nowa warstwa';
   let props = {};
   let parent = null;
@@ -674,6 +700,7 @@ function addNode(type) {
 
 function deleteNode(index) {
   if (index >= 0 && index < ecs.nodes.length) {
+      snapshot();
       ecs.nodes.splice(index, 1);
       ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length - 1));
       syncECS(true); buildRenderProps(); renderUI();
@@ -843,13 +870,14 @@ function handleLogicAction(item, dir, forceAction) {
   let mul = state.mulMode;
 
   if (item.logic === 'action_random') {
-    randomizeNode(selNode); return;
+    snapshot(); randomizeNode(selNode); return;
   }
   if (item.logic === 'action_rename') {
     let newName = prompt('Nowa nazwa:', selNode.name);
     if (newName) { selNode.name = newName; buildRenderProps(); renderUI(); } return;
   }
   if (item.logic === 'prop') {
+      snapshot();
       let pDef = item.def; let pKey = item.key;
       if (pDef.type === 'action' && forceAction) {
           if (pKey === 'seed') selNode.props.seed = Date.now()>>>0;
@@ -868,6 +896,7 @@ function handleLogicAction(item, dir, forceAction) {
       syncECS(PHYSICS_PROPS.includes(pKey));
   }
   else if (item.logic === 'rel_parent' && dir !== 0) {
+      snapshot();
       let candidates = ecs.nodes.filter(n => n.type === item.targetType);
       if (candidates.length > 0) {
           let idx = candidates.findIndex(n => n.id === selNode.parent);
@@ -877,6 +906,7 @@ function handleLogicAction(item, dir, forceAction) {
       }
   }
   else if (item.logic === 'rel_mat' && (dir !== 0 || forceAction)) {
+      snapshot();
       let mat = ecs.nodes.find(n => n.id === item.targetId);
       if (mat) {
           if(!mat.props.targets) mat.props.targets = [];
@@ -886,12 +916,14 @@ function handleLogicAction(item, dir, forceAction) {
       }
   }
   else if (item.logic === 'rel_self_mat' && (dir !== 0 || forceAction)) {
+      snapshot();
       if(!selNode.props.targets) selNode.props.targets = [];
       let tIdx = selNode.props.targets.indexOf(item.targetId);
       if(tIdx >= 0) selNode.props.targets.splice(tIdx, 1); else selNode.props.targets.push(item.targetId);
       syncECS(true);  // same reason as rel_mat
   }
   else if (item.logic === 'rel_physics' && (dir !== 0 || forceAction)) {
+      snapshot();
       let phys = ecs.nodes.find(n => n.id === item.targetId);
       if (phys) {
           if (!phys.props.excludes) phys.props.excludes = [];
@@ -901,6 +933,7 @@ function handleLogicAction(item, dir, forceAction) {
       }
   }
   else if (item.logic === 'rel_self_physics' && (dir !== 0 || forceAction)) {
+      snapshot();
       if (!selNode.props.excludes) selNode.props.excludes = [];
       let exIdx = selNode.props.excludes.indexOf(item.targetId);
       if (exIdx >= 0) selNode.props.excludes.splice(exIdx, 1); else selNode.props.excludes.push(item.targetId);
@@ -1002,86 +1035,90 @@ function renderUI() {
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
-  const TYPE_LTR = {gen:'D', emit:'Ś', mat:'W', grav:'A', limit:'G'};
+  const TYPE_NAME = {gen:'Źródło', emit:'Ścieżka', mat:'Materiał', grav:'Anomalia', limit:'Granica'};
 
-  // ── helper: one kb box
-  function kb(text, typeClass) {
-    let cls = 'kb' + (typeClass ? ' kb-'+typeClass : '');
-    return `<span class="${cls}">${text}</span>`;
+  function kb(text, cls) {
+    return `<span class="kb${cls ? ' kb--'+cls : ''}">${text}</span>`;
   }
-  // ── helper: mat color swatch as inline SVG data URI
   function thumbStyle(colors) {
-    if (!colors || !colors.h0 || !colors.h1 || !colors.h2) return 'background:#222';
-    const c = (rgb) => `rgb(${Math.round(rgb[0]*255)},${Math.round(rgb[1]*255)},${Math.round(rgb[2]*255)})`;
+    if (!colors || !colors.h0) return 'background:#222';
+    const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
     return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
   }
-  // ── helper: build one row
-  function makeRow(keysHtml, lbl, val, isActive, hlVal, pidx) {
-    let rowCls = 'row' + (isActive ? ' row--active' : '');
-    let valCls = 'row-val' + (!isActive && hlVal ? ' row-val--hl' : '');
-    return `<div class="${rowCls}" data-pidx="${pidx}" style="cursor:pointer"><span class="row-keys">${keysHtml}</span><span class="row-lbl">${lbl}</span><span class="${valCls}">${val}</span></div>`;
+
+  // Universal row builder — data-* attrs drive event delegation
+  function row(keysHtml, lbl, val, {active, muted, idx, vis, addtype, png, action, pidx, hlVal} = {}) {
+    let cls = 'row';
+    if (active)  cls += ' row--active';
+    if (muted)   cls += ' row--muted';
+    let data = '';
+    if (idx      !== undefined) data += ` data-idx="${idx}"`;
+    if (addtype  !== undefined) data += ` data-addtype="${addtype}"`;
+    if (png      !== undefined) data += ` data-png="${png}"`;
+    if (action   !== undefined) data += ` data-action="${action}"`;
+    if (pidx     !== undefined) data += ` data-pidx="${pidx}"`;
+    let valCls = 'row-val' + (hlVal ? ' row-val--hl' : '');
+    // vis toggle wraps in its own span with data-vis-idx
+    let valHtml = vis !== undefined
+      ? `<span class="${valCls}" data-vis-idx="${vis}" style="cursor:pointer">${val}</span>`
+      : `<span class="${valCls}">${val}</span>`;
+    return `<div class="${cls}" style="cursor:pointer"${data}><span class="row-keys">${keysHtml}</span><span class="row-lbl">${lbl}</span>${valHtml}</div>`;
+  }
+  function sep(lbl) {
+    return `<div class="row-sep">${lbl}</div>`;
   }
 
-  // ── LEFT: layer list ─────────────────────────────
-  let listHtml = `<div class="panel-title">warstwy</div>`;
-  listHtml += `<div class="add-bar">
-    <div class="add-bar__btn" data-addtype="gen">+D</div>
-    <div class="add-bar__btn" data-addtype="emit">+Ś</div>
-    <div class="add-bar__btn" data-addtype="mat">+W</div>
-    <div class="add-bar__btn" data-addtype="grav">+A</div>
-    <div class="add-bar__btn" data-addtype="limit">+G</div>
-  </div>`;
+  // ── LEFT: pure rows ─────────────────────────────
+  let listHtml = '';
+  const isListFocus = ecs.focus === 'list';
 
-  listHtml += `<div class="node-list">`;
+  listHtml += sep('warstwy');
   ecs.nodes.forEach((n, i) => {
-    let isSel = (i === ecs.listCursor);
-    let isListFocus = ecs.focus === 'list';
-    let cls = 'node-item'
-      + (isSel && isListFocus  ? ' list-act' : '')
-      + (isSel && !isListFocus ? ' list-sel' : '')
-      + (!n.active ? ' muted' : '');
-    let thumbHtml = '';
-    if (n.type === 'mat' && n.colors) {
-      thumbHtml = `<span class="nb nb--thumb" style="${thumbStyle(n.colors)}"></span>`;
-    }
-    let ltr = TYPE_LTR[n.type];
-    let visIcon = n.active ? '●' : '○';
-    listHtml += `<div class="${cls}" data-idx="${i}">
-      ${thumbHtml}
-      <span class="nb">${ltr}</span>
-      <span class="node-name">${n.name}</span>
-      <span class="node-vis">${visIcon}</span>
-    </div>`;
+    const isSel = i === ecs.listCursor;
+    const dId   = getDisplayId(n);
+    const keyHtml = n.type === 'mat' && n.colors
+      ? `<span class="kb kb--thumb" style="${thumbStyle(n.colors)}"></span>`
+      : kb(dId, n.type);
+    const active = isSel && isListFocus;
+    const sel    = isSel && !isListFocus;
+    let cls = 'row';
+    if (active) cls += ' row--active';
+    if (sel)    cls += ' row--sel';
+    if (!n.active && !active) cls += ' row--muted';
+    const valCls = 'row-val';
+    const visIcon = n.active ? '●' : '○';
+    listHtml += `<div class="${cls}" style="cursor:pointer" data-idx="${i}"><span class="row-keys">${keyHtml}</span><span class="row-lbl">${n.name}</span><span class="${valCls}" data-vis-idx="${i}" style="cursor:pointer">${visIcon}</span></div>`;
   });
-  listHtml += `</div>`;
 
-  let mulLabel = state.mulMode !== 1 ? `<span style="color:#ef3333">×${state.mulMode}</span>` : '';
-  let hudLabel = ['○○','●○','●●'][state.hudMode] || '';
+  listHtml += sep('nowe');
+  [['1','gen'],['2','emit'],['3','mat'],['4','grav'],['5','limit']].forEach(([num, type]) => {
+    listHtml += row(kb(num), TYPE_NAME[type], '', { addtype: type });
+  });
 
-  listHtml += `<div class="col-footer">
-    <div class="col-footer__row">
-      <span style="color:#555">png</span>
-      <span class="clickable" style="color:#888" data-png="1">1x</span>
-      <span class="clickable" style="color:#888" data-png="2">2x</span>
-      <span class="clickable" style="color:#888" data-png="4">4x</span>
-    </div>
-    <div class="col-footer__row">
-      <span class="missing-action clickable" style="color:#ef3333;">&gt;import</span>
-      <span class="missing-action clickable" style="color:#3b82f6;">eksport&gt;</span>
-    </div>
-    <div class="footer-row" style="color:#2a2a2a;">
-      <span>Tempolux</span>
-      <span>${mulLabel} <span style="color:#2a2a2a">${hudLabel}</span></span>
-    </div>
-  </div>`;
+  listHtml += sep('Tempolux');
+  listHtml += row('', '>import',  '', { action: 'import',  muted: true });
+  listHtml += row('', 'eksport>', '', { action: 'eksport', muted: true });
+
+  listHtml += sep('png');
+  listHtml += row('', '1x', '', { png: '1' });
+  listHtml += row('', '2x', '', { png: '2' });
+  listHtml += row('', '4x', '', { png: '4' });
+
+  // GPU status
+  const activeEm = engine.emitters.filter(e => e.active).length;
+  const warn = activeEm >= 8;
+  listHtml += row(
+    `<span style="color:${warn ? '#f00' : '#fff'};font-size:10px">●</span>`,
+    `${activeEm}/8 ścieżek`, '', {}
+  );
 
   // ── RIGHT: props panel ───────────────────────────
-  let selNode = ecs.nodes[ecs.listCursor];
   let propsHtml = '';
+  const selNode = ecs.nodes[ecs.listCursor];
 
   if (selNode) {
-    let inProps = ecs.focus === 'props';
-    let dId = getDisplayId(selNode);
+    const inProps = ecs.focus === 'props';
+    const dId = getDisplayId(selNode);
     propsHtml += `<div class="ph ${inProps ? 'ph--active' : ''}">
       <span class="ph-id">${dId}</span>
       <span class="ph-name">${selNode.name}</span>
@@ -1089,44 +1126,33 @@ function renderUI() {
     </div>`;
 
     state.renderProps.forEach((p, idx) => {
-      if (p.logic === 'header') {
-        propsHtml += `<div class="row-sep">${p.lbl}</div>`;
-        return;
-      }
-
-      let isActive = (idx === ecs.propCursor && inProps);
-
-      // ── key area
+      if (p.logic === 'header') { propsHtml += sep(p.lbl); return; }
+      const isActive = idx === ecs.propCursor && inProps;
       let keysHtml = '';
       if (p.badge) {
-        // relation badge
-        if (p.badge.text === null && p.badge.type === 'mat') {
-          // mat thumbnail swatch
-          keysHtml = `<span class="kb-thumb" style="${thumbStyle(p.badge.colors)}"></span>`;
-        } else {
-          keysHtml = kb(p.badge.text, p.badge.type);
-        }
-      } else if (p.keys && p.keys.length > 0) {
-        // keyboard keys — first key = decrease, second = increase
+        keysHtml = p.badge.text === null && p.badge.type === 'mat'
+          ? `<span class="kb kb--thumb" style="${thumbStyle(p.badge.colors)}"></span>`
+          : kb(p.badge.text, p.badge.type);
+      } else if (p.keys?.length) {
         keysHtml = p.keys.map(k => kb(k)).join('');
       }
-
-      propsHtml += makeRow(keysHtml, p.lbl, p.valStr, isActive, p.hl, idx);
+      // Use the universal row() but need pidx — inline it
+      let cls = 'row' + (isActive ? ' row--active' : '');
+      let valCls = 'row-val' + (!isActive && p.hl ? ' row-val--hl' : '');
+      propsHtml += `<div class="${cls}" data-pidx="${idx}" style="cursor:pointer"><span class="row-keys">${keysHtml}</span><span class="row-lbl">${p.lbl}</span><span class="${valCls}">${p.valStr}</span></div>`;
     });
   } else {
-    propsHtml += `<div style="color:#2a2a2a; padding:12px 6px;">Brak warstw.</div>`;
+    propsHtml += sep('brak warstw');
   }
 
-  hud.innerHTML = `
-    <div class="col col--list">${listHtml}</div>
-    <div class="col col--props">${propsHtml}</div>
-  `;
+  hud.innerHTML = `<div class="col col--list">${listHtml}</div><div class="col col--props">${propsHtml}</div>`;
   drawInspect();
 }
 
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
-  
+
+  if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); undo(); return; }
   if (k === 'i') { state.hudMode = (state.hudMode + 1) % 3; renderUI(); return; }
   if (k === '0') { state.mulMode = state.mulMode === 10 ? 1 : 10; renderUI(); return; }
   if (k === '9') { state.mulMode = state.mulMode === 0.1 ? 1 : 0.1; renderUI(); return; }
@@ -1210,72 +1236,79 @@ window.addEventListener("keydown", e => {
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
 
-  // ── vis toggle (n-vis in list, ph-vis in header)
-  let visIcon = e.target.closest('.n-vis');
-  if (visIcon) {
-    let item = e.target.closest('.node-item');
-    if (item) {
-      let idx = parseInt(item.dataset.idx);
-      ecs.nodes[idx].active = !ecs.nodes[idx].active;
-      syncECS(true); buildRenderProps(); renderUI();
-    }
+  // ── vis toggle — data-vis-idx on row-val span
+  const visEl = e.target.closest('[data-vis-idx]');
+  if (visEl) {
+    const idx = parseInt(visEl.dataset.visIdx);
+    snapshot();
+    ecs.nodes[idx].active = !ecs.nodes[idx].active;
+    syncECS(true); buildRenderProps(); renderUI();
     return;
   }
-  let visHeader = e.target.closest('.ph-vis');
+
+  // ── props header vis
+  const visHeader = e.target.closest('.ph-vis');
   if (visHeader) {
+    snapshot();
     ecs.nodes[ecs.listCursor].active = !ecs.nodes[ecs.listCursor].active;
     syncECS(true); buildRenderProps(); renderUI();
     return;
   }
 
-  // ── node item — select
-  let nodeItem = e.target.closest('.node-item');
-  if (nodeItem) {
-    let idx = parseInt(nodeItem.dataset.idx);
+  // ── props header — toggle focus
+  const ph = e.target.closest('.ph');
+  if (ph) {
+    ecs.focus = ecs.focus === 'list' ? 'props' : 'list';
+    renderUI(); return;
+  }
+
+  // ── layer row
+  const layerRow = e.target.closest('.row[data-idx]');
+  if (layerRow) {
+    const idx = parseInt(layerRow.dataset.idx);
     if (ecs.listCursor === idx && ecs.focus === 'list') {
       ecs.focus = 'props'; ecs.propCursor = 0;
     } else {
       ecs.listCursor = idx; ecs.focus = 'list';
       buildRenderProps();
     }
-    renderUI();
-    return;
+    renderUI(); return;
   }
 
-  // ── props panel header — switch focus back to list
-  let ph = e.target.closest('.ph');
-  if (ph) {
-    ecs.focus = (ecs.focus === 'list') ? 'props' : 'list';
-    renderUI();
-    return;
-  }
-
-  // ── prop row click
-  let row = e.target.closest('.row[data-pidx]');
-  if (row) {
-    let pidx = parseInt(row.dataset.pidx);
-    ecs.focus = 'props';
-    ecs.propCursor = pidx;
-    let item = state.renderProps[pidx];
-    if (item) {
-      if (item.def && (item.def.type === 'action' || item.def.type === 'bool')) {
-        handleLogicAction(item, 1, true);
-      } else if (item.logic && item.logic.startsWith('rel_')) {
-        handleLogicAction(item, 1, true);
-      }
-    }
-    buildRenderProps(); renderUI();
-    return;
-  }
+  // ── add-type row
+  const addRow = e.target.closest('[data-addtype]');
+  if (addRow) { addNode(addRow.dataset.addtype); return; }
 
   // ── png export
-  let pngBtn = e.target.closest('[data-png]');
+  const pngBtn = e.target.closest('[data-png]');
   if (pngBtn) { exportPNG(parseFloat(pngBtn.dataset.png)); return; }
 
-  // ── add-type rows at bottom (data-addtype)
-  let addRow = e.target.closest('[data-addtype]');
-  if (addRow) {
-    addNode(addRow.dataset.addtype);
+  // ── import/eksport
+  const actionBtn = e.target.closest('[data-action]');
+  if (actionBtn) {
+    if (actionBtn.dataset.action === 'import')  window.importState?.();
+    if (actionBtn.dataset.action === 'eksport') window.exportState?.();
+    return;
+  }
+
+  // ── prop row (right panel)
+  const propRow = e.target.closest('.row[data-pidx]');
+  if (propRow) {
+    const pidx = parseInt(propRow.dataset.pidx);
+    const item = state.renderProps[pidx];
+    if (!item) return;
+    ecs.focus = 'props';
+    ecs.propCursor = pidx;
+    const valEl = e.target.closest('.row-val');
+    if (valEl && item.logic === 'prop' && item.def?.type === 'list') {
+      handleLogicAction(item, 1, false);
+    } else if (item.def && (item.def.type === 'action' || item.def.type === 'bool')) {
+      handleLogicAction(item, 1, true);
+    } else if (item.logic?.startsWith('rel_')) {
+      handleLogicAction(item, 1, true);
+    } else {
+      buildRenderProps(); renderUI();
+    }
     return;
   }
 });
@@ -1544,18 +1577,37 @@ function loop() {
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll = true; } else if (!pBG) updatePres();
   
-  let maxW = 0; let anyAttached = !!draggingNode;
+  let maxW = 0;
   for (let i = 0; i < 8; i++) { if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words || 0); }
   
-  if (anyAttached && !state.computing) syncECS(true); 
+  // FIX: only trigger recompute on drag if node actually moved since last frame
+  if (draggingNode) {
+    const dx = draggingNode.props.x - (draggingNode._lastX || 0);
+    const dy = draggingNode.props.y - (draggingNode._lastY || 0);
+    if ((dx*dx + dy*dy) > 1e-10 && !state.computing) {
+      draggingNode._lastX = draggingNode.props.x;
+      draggingNode._lastY = draggingNode.props.y;
+      syncECS(true);
+    }
+  }
 
   let doCompute = false; let drawCommands = []; let chunkWords = 2000;
   
   if (state.computing) {
     let wordsToCompute = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress));
     if (wordsToCompute > 0) {
-        doCompute = true; 
-        cpuBitsArray.fill(0);
+        doCompute = true;
+        // FIX: only zero the words we're about to write, not the full 500KB buffer
+        const bitsPerEmitter = Math.ceil(MAX_PTS / 32);
+        for (let i = 0; i < 8; i++) {
+          const e = engine.emitters[i];
+          if (!e.active || e.bits !== 3) continue;
+          const wCount = Math.min(wordsToCompute, Math.max(0, e.words - state.computeProgress));
+          const bitsUsed = Math.min(wCount * e.steps, MAX_PTS);
+          const u32Used = Math.ceil(bitsUsed / 32);
+          const offset = i * bitsPerEmitter;
+          cpuBitsArray.fill(0, offset, offset + u32Used);
+        }
         for (let i = 0; i < 8; i++) {
           const e = engine.emitters[i]; if (!e.active || e.bits !== 3 || !state.tpxMachines[i]) continue;
           let tpx = state.tpxMachines[i]; let wCount = Math.min(wordsToCompute, Math.max(0, e.words - state.computeProgress));
@@ -1583,21 +1635,29 @@ function loop() {
       if (countV > 0) drawCommands.push({ i, isLines, firstV: 0, countV, blend: e.blend });
     }
     state.redrawAll = false;
+    state.presentDirty = true; // force one present after redraw
   }
 
-  if (doCompute || drawCommands.length > 0 || state.accClear) {
+  const needGPU = doCompute || drawCommands.length > 0 || state.accClear;
+  // FIX: only present (blit acc→screen) when something actually changed
+  if (needGPU) state.presentDirty = true;
+
+  if (needGPU || state.presentDirty) {
     const enc = device.createCommandEncoder();
-    if (doCompute) { updateUniforms(state.computeProgress); const cpass = enc.beginComputePass(); cpass.setPipeline(cPipe); cpass.setBindGroup(0, cBG); let wordsToCompute = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress)); if (wordsToCompute > 0) { cpass.dispatchWorkgroups(Math.ceil(wordsToCompute / 64), 8); } cpass.end(); } else if (drawCommands.length > 0 || state.accClear) { updateUniforms(0); }
-    if (drawCommands.length > 0 || state.accClear) {
-      const pass = enc.beginRenderPass({ colorAttachments:[{view:accView, loadOp:(state.accClear)?'clear':'load', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}] });
-      for (let cmd of drawCommands) { const isAdd = (cmd.blend === 1); pass.setPipeline(cmd.isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha)); pass.setBindGroup(0, cmd.isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha)); pass.draw(cmd.countV, 1, cmd.firstV, cmd.i); }
-      pass.end(); state.accClear = false;
+    if (needGPU) {
+      if (doCompute) { updateUniforms(state.computeProgress); const cpass = enc.beginComputePass(); cpass.setPipeline(cPipe); cpass.setBindGroup(0, cBG); let wordsToCompute = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress)); if (wordsToCompute > 0) { cpass.dispatchWorkgroups(Math.ceil(wordsToCompute / 64), 8); } cpass.end(); } else if (drawCommands.length > 0 || state.accClear) { updateUniforms(0); }
+      if (drawCommands.length > 0 || state.accClear) {
+        const pass = enc.beginRenderPass({ colorAttachments:[{view:accView, loadOp:(state.accClear)?'clear':'load', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}] });
+        for (let cmd of drawCommands) { const isAdd = (cmd.blend === 1); pass.setPipeline(cmd.isLines ? (isAdd ? rPipeL_Add : rPipeL_Alpha) : (isAdd ? rPipeP_Add : rPipeP_Alpha)); pass.setBindGroup(0, cmd.isLines ? (isAdd ? rBGL_Add : rBGL_Alpha) : (isAdd ? rBGP_Add : rBGP_Alpha)); pass.draw(cmd.countV, 1, cmd.firstV, cmd.i); }
+        pass.end(); state.accClear = false;
+      }
+      if (doCompute) { state.computeProgress += chunkWords; if (state.computeProgress >= maxW) state.computing = false; }
     }
-    const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]}); pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end(); device.queue.submit([enc.finish()]);
-    if (doCompute) { state.computeProgress += chunkWords; if (state.computeProgress >= maxW) state.computing = false; }
-  } else {
-    const enc = device.createCommandEncoder(); const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]}); pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end(); device.queue.submit([enc.finish()]);
+    const pPass = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}]}); pPass.setPipeline(pPipe); pPass.setBindGroup(0, pBG); pPass.draw(3); pPass.end();
+    device.queue.submit([enc.finish()]);
+    state.presentDirty = false;
   }
+
   requestAnimationFrame(loop);
 }
 loop();
