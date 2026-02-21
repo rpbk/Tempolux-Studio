@@ -21,17 +21,14 @@
   --txt-on: #fff; --txt-val: #888; --txt-val-hl: #ddd;
   /* single-column HUD width */
   --panel-w: 340px;
-  --col-list-w: 200px; --col-props-w: 252px; --key-zone-w: 36px; --val-zone-w: 60px;
+  --key-zone-w: 36px; --val-zone-w: 60px;
   --kb-size: 12px; --row-h: 16px;
   --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
 .col { display:flex; flex-direction:column; background:var(--bg-panel); padding:var(--pad); gap:0; }
-.col--list { width:var(--col-list-w); border-right:1px solid var(--border); padding-bottom:var(--pad); overflow:hidden; }
-.col--props { width:var(--col-props-w); padding:var(--pad); overflow-y:auto; overflow-x:hidden; }
-.col--props::-webkit-scrollbar { width:2px; }
-.col--props::-webkit-scrollbar-thumb { background:var(--border-dim); }
+/* .col--list and .col--props removed — single column only */
 .col--single{ width:var(--panel-w); }
 
 /* ── Groups (row blocks) ──────────────────────────────────────────── */
@@ -60,7 +57,7 @@
 .row--active .kb       { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
 
 /* sel = selected node (listCursor, not keyboard cursor): blue dashed outline */
-.row--sel  { outline:1px dashed #4488ff; outline-offset:-1px; }
+/* row--sel removed — selection state is no longer indicated visually */
 .row--muted { opacity:0.28; }
 
 /* ── Row slots ───────────────────────────────────────────────────────── */
@@ -143,8 +140,7 @@
 .row--stat.warn .row-val  { color:#ef3333; }
 .row--stat:hover .row-lbl { color:var(--txt-mid); }
 
-/* ── Flash message ───────────────────────────────────────────────────── */
-.flash-row { color:#ef3333; font-size:var(--font-xs); padding:2px var(--pad); }
+/* flash-row removed — flash messages handled via console/alert fallback */
 </style>
 </head>
 <body>
@@ -404,8 +400,6 @@ const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 // Per-type badge letters & display IDs
 const TYPE_LETTER = { tpx:'T', xpt:'X', stx:'S' };
 const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
-// TYPE_NAME_PL for menu
-const TYPE_PL     = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
 
 function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
@@ -443,20 +437,19 @@ const PROP_DEF = {
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['i'] },
   ltype:   { lbl:'typ',      type:'list', opts:lists.ltype, keys:['k'] },
-  // STX: single "limit" list (sets both limitA/limitB) — kept for legacy stxLimit logic
-  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] },
+  // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
+  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] }, // legacy, not in NODE_PROPS
   limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['g','h'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['b','y'] },
   gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['n','m'] }
 };
 
-// NODE_PROPS: '_sep_X' = separator with label X
+// NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
   xpt:  ['gravStr','x','y'],
   stx:  ['shape','ltype','limitA','limitB','x','y']
 };
-const SEP_LABELS = { '_sep_gen':'bity & ziarno', '_sep_emit':'ruch & forma', '_sep_mat':'wygląd' };
 
 // ── Default scene ──────────────────────────────────────────────────────
 let idCounter = 100;
@@ -487,12 +480,9 @@ const state = {
   panX:0, panY:0, zoom:0.8, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
-  // mulMode = numeric step multiplier for prop nudges (kept, but not shown as UI row now)
-  mulMode:1,
-  // exportScale = 1x/2x/4x used by PNG exporter UI rows
+  mulMode:1,   // step multiplier for prop nudges
   exportScale:1,
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
-  leftItems: [],
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -849,24 +839,6 @@ function handleLogicAction(item, dir, forceAction) {
     syncECS(RECOMPUTE_PROPS.has(key));
   }
 
-  // STX: unified limit list → writes into limitA/limitB
-  if (item.logic === 'stxLimit' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const n = ecs.nodes[ecs.listCursor];
-    if (n && n.type === 'stx') {
-      const cur = Number.isFinite(n.props.limitA) ? n.props.limitA : LIMIT_VALS[2];
-      let idx = 0;
-      for (let i=0;i<LIMIT_VALS.length;i++) {
-        if (Math.abs(LIMIT_VALS[i]-cur) < Math.abs(LIMIT_VALS[idx]-cur)) idx = i;
-      }
-      const step = (dir !== 0 ? dir : 1);
-      idx = (idx + step + LIMIT_VALS.length) % LIMIT_VALS.length;
-      n.props.limitA = LIMIT_VALS[idx];
-      n.props.limitB = LIMIT_VALS[idx];
-      syncECS(true);
-    }
-  }
-
   // Toggle XPT connection from TPX perspective
   if (item.logic === 'toggle_xpt' && (dir !== 0 || forceAction)) {
     snapshot();
@@ -934,13 +906,12 @@ function renderUI() {
   }
 
   function row({
-    active = false, sel = false, muted = false, stat = false, warn = false,
+    active = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
-    if (sel)    cls += ' row--sel';
     if (muted)  cls += ' row--muted';
     if (stat)   cls += ' row--stat';
     if (warn)   cls += ' warn';
@@ -985,16 +956,6 @@ function renderUI() {
       front: key ? {type:'key', text:key} : null,
       label, value,
       rawAttrs:`data-action="${act}" style="cursor:pointer"`
-    };
-  }
-
-  function addRow(type, key) {
-    return {
-      kind:'add', addType:type,
-      front:{type:'key', text:key},
-      label:`dodaj ${TYPE_LABEL[type]}`,
-      value:'',
-      rawAttrs:`data-addtype="${type}" style="cursor:pointer"`
     };
   }
 
@@ -1141,10 +1102,6 @@ function renderUI() {
       } else if (r.kind==='pngCycle') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:active, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='png') {
-        const sel = (state.exportScale === r.scale);
-        ghtml += row({ active, sel: sel && !active, front:r.front, label:r.label, value:r.value||'', hl:sel, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='ptsList') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
@@ -1301,10 +1258,21 @@ function drawInspect() {
 // ══════════════════════════════════════════════════════════════════════
 // INPUT
 // ══════════════════════════════════════════════════════════════════════
-function leftItem() {
-  if (ecs.ui?.pane !== 'left') return null;
-  return state.leftItems?.[ecs.ui.cursor] || null;
+
+// Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
+function dispatchAction(act, dir = 1) {
+  if (act === 'random') { randomizeAll(); return; }
+  if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
+  if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
+  if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
+  if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
+  if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*5 + 360) % 360; syncECS(false); renderUI(); return; }
+  if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
+  if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
+
+// execLeftItem: handles ptsList cycling, node navigation etc.
 function execLeftItem(item, dir = 0, force = false) {
   if (!item) return;
   if (item.kind === 'node') {
@@ -1318,23 +1286,6 @@ function execLeftItem(item, dir = 0, force = false) {
     if (force) addNode(item.type);
     return;
   }
-  if (item.kind === 'png') {
-    // Left/Right selects export scale, Enter/Click exports
-    if (dir !== 0) {
-      state.exportScale = item.scale;
-      renderUI();
-      return;
-    }
-    if (force) {
-      state.exportScale = item.scale;
-      exportPNG(item.scale);
-    }
-    return;
-  }
-  if (item.kind === 'pts') {
-    if (force) reinitGPU(item.v);
-    return;
-  }
   if (item.kind === 'ptsList') {
     const curIdx = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
     const step = (dir !== 0 ? dir : (force ? 1 : 0));
@@ -1344,35 +1295,7 @@ function execLeftItem(item, dir = 0, force = false) {
     return;
   }
   if (item.kind === 'action') {
-    const act = item.act;
-    if (act === 'acc' && (force || dir !== 0)) {
-      state.accumulate = !state.accumulate;
-      if (!state.accumulate) state.accClear = true;
-      syncECS(false); renderUI();
-      return;
-    }
-    if (act === 'clear' && (force || dir !== 0)) {
-      state.accClear = true;
-      syncECS(false); renderUI();
-      return;
-    }
-    if (act === 'mirror' && (force || dir !== 0)) {
-      state.mirror = (state.mirror + (dir||1) + lists.mirror.length) % lists.mirror.length;
-      syncECS(false); renderUI();
-      return;
-    }
-    if (act === 'bg' && (force || dir !== 0)) {
-      state.bgMode = (state.bgMode + (dir||1) + lists.bg.length) % lists.bg.length;
-      if (state.bgMode === 4) state.bgCol = [Math.random(), Math.random(), Math.random()];
-      syncECS(false); renderUI();
-      return;
-    }
-    if (act === 'rot' && (force || dir !== 0)) {
-      const step = 1 * (dir||1);
-      state.sceneRot = (state.sceneRot + step + 360) % 360;
-      syncECS(false); renderUI();
-      return;
-    }
+    dispatchAction(item.act, dir||1);
   }
 }
 
@@ -1428,19 +1351,7 @@ window.addEventListener("keydown", e => {
         return;
       }
       if (cur.kind === 'add') { addNode(cur.addType); return; }
-      if (cur.kind === 'action') {
-        const act = cur.act;
-        if (act === 'random') { randomizeAll(); return; }
-        if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-        if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
-        if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
-        if (act === 'mirror') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
-        if (act === 'bg')     { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-        if (act === 'rot')    { state.sceneRot = 0; syncECS(false); renderUI(); return; }
-        if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-        if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, 1, true); return; }
-        return;
-      }
+      if (cur.kind === 'action') { dispatchAction(cur.act, 1); return; }
       return;
     }
 
@@ -1481,15 +1392,9 @@ window.addEventListener("keydown", e => {
     const dir = (k === 'ArrowRight') ? 1 : -1;
     e.preventDefault();
 
-    // Level 0: cycle action values (mirror, bg, rot, etc.)
+    // Level 0: cycle action values
     if (ecs.ui.level === 0 && cur?.kind === 'action') {
-      const act = cur.act;
-      if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
-      if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if(state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-      if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir * 5 + 360) % 360; syncECS(false); renderUI(); return; }
-      if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
-      if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-      if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, false); return; }
+      dispatchAction(cur.act, dir);
       return;
     }
     // Level 0: node rows — left/right toggle visibility
@@ -1518,25 +1423,15 @@ window.addEventListener("keydown", e => {
 
   // ── Level 0 single-key shortcuts ────────────────────────────────────
   if (ecs.ui.level === 0 && kRaw.length === 1) {
-    // add node shortcuts
     if (kRaw === '1') { addNode('tpx'); return; }
     if (kRaw === '2') { addNode('xpt'); return; }
     if (kRaw === '3') { addNode('stx'); return; }
-    // find action row with matching _key
     const flatRows = state.uiFlat || [];
     const hit = flatRows.find(r => r._key === kRaw);
-    if (hit && hit.kind === 'action') {
-      const act = hit.act;
+    if (hit?.kind === 'action') {
       ecs.ui.cursor = flatRows.indexOf(hit);
-      if (act === 'random') { randomizeAll(); return; }
-      if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
-      if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
-      if (act === 'mirror') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
-      if (act === 'bg')     { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-      if (act === 'rot')    { state.sceneRot = 0; syncECS(false); renderUI(); return; }
-      if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-      if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-      if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, 1, true); return; }
+      dispatchAction(hit.act, 1);
+      return;
     }
     return;
   }
@@ -1630,19 +1525,7 @@ hud.addEventListener('pointerdown', e => {
 
   // Action
   const actionBtn = e.target.closest('[data-action]');
-  if (actionBtn) {
-    const act = actionBtn.dataset.action;
-    if (act === 'random') { randomizeAll(); return; }
-    if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-    if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
-    if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
-    if (act === 'mirror') { state.mirror = (state.mirror + 1) % lists.mirror.length; syncECS(false); renderUI(); return; }
-    if (act === 'bg')     { state.bgMode = (state.bgMode + 1) % lists.bg.length; if(state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-    if (act === 'rot')    { state.sceneRot = 0; syncECS(false); renderUI(); return; }
-    if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-    if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, 1, true); return; }
-    return;
-  }
+  if (actionBtn) { dispatchAction(actionBtn.dataset.action, 1); return; }
 
   // Prop row click
   const propRow = e.target.closest('.row[data-pidx]');
@@ -2052,18 +1935,14 @@ function loop() {
     let pts = 0;
     for (let i=0;i<8;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
     state.stats.pts = pts;
-    // Only patch stats rows, no full re-render
+    // Patch currently/warn stats without full re-render
     if (state.hudMode !== 0) {
-      const tpxActive  = ecs.nodes.filter(n => n.type==='tpx' && n.active).length;
-      const activePtsK = Math.round(pts / 1000);
-      const warn       = pts > maxBits() * 0.8;
-      const statRow    = hud.querySelector('.stat-currently');
+      const warn    = pts > maxBits() * 0.8;
+      const statRow = hud.querySelector('.stat-currently');
       if (statRow) {
         statRow.className = 'row row--stat stat-currently' + (warn ? ' warn' : '');
-        const kbEl = statRow.querySelector('.stat-tpx-count');
-        if (kbEl) kbEl.textContent = tpxActive;
-        const valEl = statRow.querySelector('.stat-pts-val');
-        if (valEl) valEl.textContent = activePtsK > 0 ? activePtsK + 'k' : '0';
+        const valEl = statRow.querySelector('.row-val');
+        if (valEl) valEl.textContent = (Math.round(pts/1000)||0) + 'k';
       }
     }
   }
