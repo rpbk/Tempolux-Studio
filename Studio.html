@@ -761,9 +761,6 @@ function renderUI() {
   }
   function sep(_) { return `<div class="row row--sep" data-sep="1"></div>`; }
 
-  const isListFocus = ecs.focus === 'list';
-
-  
 // ── LEFT: unified list (nodes + actions) ─────────────────────────
 state.navItems = [];
 if (ecs.navCursor == null) ecs.navCursor = 0;
@@ -788,7 +785,7 @@ ecs.nodes.forEach((n, i) => {
 
   let cls = 'row';
   if (navActive(nav)) cls += ' row--active';
-  else if (!isListFocus && i === ecs.listCursor) cls += ' row--sel';
+  if (i === ecs.listCursor && !navActive(nav)) cls += ' row--sel';
   if (!n.active && !navActive(nav)) cls += ' row--muted';
 
   const vis = n.active ? '●' : '○';
@@ -1319,7 +1316,7 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 // PNG EXPORT
 // ══════════════════════════════════════════════════════════════════════
-async function exportPNG(scale) {
+async async function exportPNG(scale) {
   // Export = exact screen look (present pass), including selected background/grid/mirror, without Y-flip.
   const W0 = canvas.width, H0 = canvas.height;
   const W = Math.max(1, Math.round(W0 * scale));
@@ -1379,12 +1376,18 @@ for (let y = 0; y < H; y++) {
   const s = y * bytesPerRow;
   const d = y * W * 4;
   const row = raw.subarray(s, s + W * 4);
-  // WebGPU readback is commonly BGRA8; canvas expects RGBA → swap R/B
-  for (let i = 0; i < row.length; i += 4) {
-    img.data[d + i + 0] = row[i + 2];
-    img.data[d + i + 1] = row[i + 1];
-    img.data[d + i + 2] = row[i + 0];
-    img.data[d + i + 3] = row[i + 3];
+
+  // Canvas wants RGBA. Preferred canvas format is usually 'bgra8unorm' in Chrome, but be robust.
+  const isBGRA = (format && String(format).startsWith('bgra'));
+  if (isBGRA) {
+    for (let i = 0; i < row.length; i += 4) {
+      img.data[d + i + 0] = row[i + 2];
+      img.data[d + i + 1] = row[i + 1];
+      img.data[d + i + 2] = row[i + 0];
+      img.data[d + i + 3] = row[i + 3];
+    }
+  } else {
+    img.data.set(row, d);
   }
 }
   ctx2.putImageData(img, 0, 0);
