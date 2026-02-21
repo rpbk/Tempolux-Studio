@@ -536,7 +536,8 @@ function syncECS(doCompute = false) {
   }
 
   if (doCompute) {
-    state.computing=true; state.computeProgress=0; state.accClear=true;
+    state.computing=true; state.computeProgress=0;
+    if (!state.accumulate) state.accClear=true;
   } else {
     state.computing=false; state.redrawAll=true;
     if (!state.accumulate) state.accClear=true;
@@ -1257,7 +1258,7 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z)
 @group(0) @binding(0) var s:sampler;@group(0) @binding(1) var t:texture_2d<f32>;
 struct Uni{mode:vec4<f32>,col:vec4<f32>,asp:vec4<f32>};@group(0) @binding(2) var<uniform> U:Uni;
 struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
-@vertex fn vs(@builtin(vertex_index) i:u32)->VOut{var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));return VOut(vec4<f32>(p[i],0.0,1.0),vec4<f32>(p[i]*0.5+0.5,0.0,0.0));}
+@vertex fn vs(@builtin(vertex_index) i:u32)->VOut{var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));return VOut(vec4<f32>(p[i],0.0,1.0),vec4<f32>(p[i].x*0.5+0.5, 0.5-p[i].y*0.5, 0.0,0.0));}
 @fragment fn fs(in:VOut)->@location(0) vec4<f32>{
   var uv=in.uv.xy;let mirr=u32(U.asp.y);
   if(mirr==1u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);}
