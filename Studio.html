@@ -531,138 +531,155 @@ let   historyIdx = -1;
 let   historyLock = false;
 
 // ══════════════════════════════════════════════════════════════════════
-// HYPER (mini-frames) — rolling last 64 frames, each normalized to 512×512
-// Used only for one-click "tempolulu" export (contact-sheet 512×512)
-// NOTE: No navigation / keybindings here.
-// ── Hyper buffer (dynamic — resized on quality change) ─────────────────
-let HYPER_N    = HYPER_N_LIST[1];    // start at REGULAR
-let HYPER_SIZE = HYPER_SIZE_LIST[1];
-let hyperFrames = new Array(HYPER_N).fill(null); // ImageBitmap|null
-let hyperHead = -1;
-let hyperCount = 0;
-let hyperCapturePending = false;
+// HYPER — on-demand rendering from history[]
+// Zero RAM w tle. Eksport renderuje klatki na żądanie z history[]
+// z pełną rozdzielczością canvas bez żadnego ring-buffora.
+// ══════════════════════════════════════════════════════════════════════
 
 function reinitHyper(q) {
-  // Close all existing ImageBitmaps to free GPU memory
-  for (let i = 0; i < hyperFrames.length; i++) {
-    if (hyperFrames[i]?.close) hyperFrames[i].close();
-  }
-  HYPER_N    = HYPER_N_LIST[q];
-  HYPER_SIZE = HYPER_SIZE_LIST[q];
-  hyperFrames   = new Array(HYPER_N).fill(null);
-  hyperHead     = -1;
-  hyperCount    = 0;
-  hyperScaleCanvas.width  = HYPER_SIZE;
-  hyperScaleCanvas.height = HYPER_SIZE;
   state.hyperQuality = q;
   renderUI();
 }
 
-let hyperReq = false;
-const hyperReadbackQ = [];
-const hyperTmpCanvas = document.createElement('canvas');
-const hyperTmpCtx = hyperTmpCanvas.getContext('2d', { willReadFrequently: true });
-const hyperScaleCanvas = document.createElement('canvas');
-hyperScaleCanvas.width = HYPER_SIZE;
-hyperScaleCanvas.height = HYPER_SIZE;
-const hyperScaleCtx = hyperScaleCanvas.getContext('2d');
+// ─── On-demand rendering helpers ────────────────────────────────────────────
 
-function requestHyperCapture() {
-  // Throttle: only one outstanding request at a time (and don't pile up)
-  if (hyperReq) return;
-  hyperReq = true;
-}
-
-async function processHyperReadback() {
-  if (hyperCapturePending) return;
-  const job = hyperReadbackQ.shift();
-  if (!job) return;
-  hyperCapturePending = true;
-  try {
-    const { buffer, width, height, bytesPerRow } = job;
-    const unpadded = width * 4;
-
-    await buffer.mapAsync(GPUMapMode.READ);
-    const mapped = new Uint8Array(buffer.getMappedRange());
-
-    // WebGPU copy gives us rows padded to 256 bytes. Pack them tight.
-    const tight = new Uint8ClampedArray(width * height * 4);
-    for (let y = 0; y < height; y++) {
-      tight.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + unpadded), y * unpadded);
+// Czeka aż GPU skończy liczyć (state.computing → false) i kolejny rAF przejdzie
+function waitForIdle() {
+  return new Promise(resolve => {
+    function check() {
+      if (!state.computing) requestAnimationFrame(resolve);
+      else requestAnimationFrame(check);
     }
-
-    buffer.unmap();
-    buffer.destroy();
-
-    // Put into a temp canvas, then scale to a fixed 512×512 "diskette frame"
-    hyperTmpCanvas.width = width;
-    hyperTmpCanvas.height = height;
-    const img = new ImageData(tight, width, height);
-    hyperTmpCtx.putImageData(img, 0, 0);
-
-    hyperScaleCtx.clearRect(0, 0, HYPER_SIZE, HYPER_SIZE);
-    const s = Math.min(width, height);
-    const sx = Math.floor((width - s) / 2);
-    const sy = Math.floor((height - s) / 2);
-    hyperScaleCtx.drawImage(hyperTmpCanvas, sx, sy, s, s, 0, 0, HYPER_SIZE, HYPER_SIZE);
-
-    const bmp = await createImageBitmap(hyperScaleCanvas);
-
-    hyperHead = (hyperHead + 1) % HYPER_N;
-    const prev = hyperFrames[hyperHead];
-    if (prev && prev.close) prev.close();
-    hyperFrames[hyperHead] = bmp;
-    hyperCount = Math.min(HYPER_N, hyperCount + 1);
-  } catch (err) {
-    // If readback fails (unsupported / lost device), just skip.
-  } finally {
-    hyperCapturePending = false;
-    // Process next if queued
-    if (hyperReadbackQ.length) processHyperReadback();
-  }
+    requestAnimationFrame(check);
+  });
 }
 
-function exportHyperPNG(mode) {
+// Renderuje present pass i przechwytuje wynik przez GPU readback.
+// Musi być wywołane PO waitForIdle() (computing=false, accTex gotowy).
+function captureCurrentFrame() {
+  return new Promise((resolve, reject) => {
+    const w = canvas.width, h = canvas.height;
+    const bytesPerRowUnpadded = w * 4;
+    const bytesPerRow = Math.ceil(bytesPerRowUnpadded / 256) * 256;
+    const readBuf = device.createBuffer({
+      size: bytesPerRow * h,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+    });
+
+    // Robimy własny present pass + copy w jednym submicie
+    const enc = device.createCommandEncoder();
+    const curTex = context.getCurrentTexture();
+
+    const pp = enc.beginRenderPass({ colorAttachments:[{ view: curTex.createView(),
+      loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1} }] });
+    pp.setPipeline(pPipe); pp.setBindGroup(0, pBG); pp.draw(3); pp.end();
+
+    enc.copyTextureToBuffer(
+      { texture: curTex },
+      { buffer: readBuf, bytesPerRow, rowsPerImage: h },
+      { width: w, height: h, depthOrArrayLayers: 1 }
+    );
+    device.queue.submit([enc.finish()]);
+
+    readBuf.mapAsync(GPUMapMode.READ).then(() => {
+      const mapped = new Uint8Array(readBuf.getMappedRange());
+      const tight  = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++)
+        tight.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + bytesPerRowUnpadded), y * bytesPerRowUnpadded);
+      readBuf.unmap();
+      readBuf.destroy();
+      resolve(createImageBitmap(new ImageData(tight, w, h)));
+    }).catch(err => { readBuf.destroy(); reject(err); });
+  });
+}
+
+// Renderuje N ostatnich klatek historii → tablica ImageBitmap (od najstarszego)
+// Podczas renderowania przywraca kolejne stany z history[], czeka na GPU,
+// przechwytuje klatkę, a na koniec wraca do oryginalnego stanu.
+async function renderFramesFromHistory(N, onProgress) {
+  const total = Math.min(N, historyIdx + 1);
+  if (total === 0) return [];
+
+  const savedIdx = historyIdx;
+  const startIdx = Math.max(0, historyIdx - total + 1);
+  const frames = [];
+
+  try {
+    for (let i = startIdx; i <= savedIdx; i++) {
+      historyRestore(i);
+      await waitForIdle();
+      const bmp = await captureCurrentFrame();
+      frames.push(bmp);
+      if (onProgress) onProgress(frames.length, total);
+    }
+  } finally {
+    // zawsze wróć do stanu sprzed eksportu
+    historyRestore(savedIdx);
+  }
+  return frames;
+}
+
+async function exportHyperPNG(mode) {
   if (mode === undefined) mode = state.hyperMode;
+  if (state.hyperExportPct !== null) return;
+  if (historyIdx < 0) { alert('Brak historii do eksportu.'); return; }
+
+  const N = HYPER_N_LIST[state.hyperQuality];
   const outSize = HYPER_PNG_OUT[state.hyperQuality];
-  const N = HYPER_N;
+
+  state.hyperExportPct = 0;
+  renderUI();
+
+  let frames;
+  try {
+    frames = await renderFramesFromHistory(N, (done, total) => {
+      state.hyperExportPct = Math.round(done / total * 80); // 0-80% = renderowanie
+      const el = document.querySelector('[data-hyperact="png"] .row-val');
+      if (el) el.textContent = state.hyperExportPct + '%';
+    });
+  } catch(err) {
+    state.hyperExportPct = null;
+    renderUI();
+    alert('Błąd eksportu: ' + err.message);
+    return;
+  }
+
+  const count = frames.length;
   const out = document.createElement('canvas');
   out.width = outSize;
   out.height = outSize;
   const ctx = out.getContext('2d', { alpha:true });
-  ctx.clearRect(0,0,out.width,out.height);
+  ctx.clearRect(0, 0, outSize, outSize);
 
   if (mode === 0) {
-    // GRID: dynamic square grid fitting N frames (newest top-left)
-    const cols = Math.ceil(Math.sqrt(N));
+    // GRID: siatka kwadratowa, najnowsza klatka w lewym górnym rogu
+    const cols = Math.ceil(Math.sqrt(count));
     const tile = Math.floor(outSize / cols);
-    for (let i = 0; i < N; i++) {
-      const srcIdx = (hyperHead - i + N) % N;
-      const bmp = hyperFrames[srcIdx];
+    for (let i = 0; i < count; i++) {
+      const bmp = frames[count - 1 - i]; // odwrócone: najnowsza na górze
       if (!bmp) continue;
-      const x = (i % cols) * tile;
-      const y = Math.floor(i / cols) * tile;
-      ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, x, y, tile, tile);
+      ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height,
+        (i % cols) * tile, Math.floor(i / cols) * tile, tile, tile);
     }
   } else {
-      // SMEAR: long-exposure stack, newest on top
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1 / Math.sqrt(N);
-      for (let age = N - 1; age >= 0; age--) {
-        const srcIdx = (hyperHead - age + N) % N;
-        const bmp = hyperFrames[srcIdx];
-        if (!bmp) continue;
-        ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, outSize, outSize);
-      }
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalCompositeOperation = 'destination-over';
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, outSize, outSize);
-      ctx.globalCompositeOperation = 'source-over';
-    }
+    // SMEAR: long-exposure stack, newest on top
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1 / Math.sqrt(count);
+    for (const bmp of frames)
+      ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, outSize, outSize);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, outSize, outSize);
+    ctx.globalCompositeOperation = 'source-over';
+  }
 
+  frames.forEach(b => b?.close?.());
+
+  state.hyperExportPct = 90;
   out.toBlob(blob => {
+    state.hyperExportPct = null;
+    renderUI();
     if (!blob) return;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -675,132 +692,106 @@ function exportHyperPNG(mode) {
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
 
 async function exportHyperWebM() {
-  if (state.hyperExportPct !== null) return; // already recording
+  if (state.hyperExportPct !== null) return;
+  if (historyIdx < 0) { alert('Brak historii do eksportu.'); return; }
+
   const q   = state.hyperQuality;
   const FPS = HYPER_FPS_LIST[q];
-  const SZ  = HYPER_SIZE;   // buffer frames are already captured at this size
-  const W = SZ, H = SZ;
-  const N = HYPER_N;
+  const N   = HYPER_N_LIST[q];
 
   if (!('MediaRecorder' in window)) {
     alert('Brak MediaRecorder w tej przeglądarce. Użyj Chrome/Edge.');
     return;
   }
-  if (hyperCount <= 0 || hyperHead < 0) {
-    alert('Brak klatek Hyper. Nagraj kilka snapshotów żeby nabić bufor.');
-    return;
-  }
 
-  // Pick best supported mime
   let mime = 'video/webm;codecs=vp9';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
-  if (!MediaRecorder.isTypeSupported(mime)) {
-    alert('Ten browser nie wspiera WebM MediaRecorder.');
+  if (!MediaRecorder.isTypeSupported(mime)) { alert('Ten browser nie wspiera WebM MediaRecorder.'); return; }
+
+  state.hyperExportPct = 0;
+  renderUI();
+
+  // — Faza 1: renderowanie klatek z historii (0-70%) —
+  let frames;
+  try {
+    frames = await renderFramesFromHistory(N, (done, total) => {
+      state.hyperExportPct = Math.round(done / total * 70);
+      const el = document.querySelector('[data-hyperact="vid"] .row-val');
+      if (el) el.textContent = state.hyperExportPct + '%';
+    });
+  } catch(err) {
+    state.hyperExportPct = null;
+    renderUI();
+    alert('Błąd renderowania: ' + err.message);
     return;
   }
 
-  // Offscreen render canvas
+  const count = frames.length;
+  if (count === 0) { state.hyperExportPct = null; renderUI(); return; }
+
+  // — Faza 2: zapis do WebM (70-100%) —
+  // Używamy rozdzielczości canvas (nie HYPER_SIZE — teraz mamy pełne res!)
+  const W = frames[0].width, H = frames[0].height;
   const out = document.createElement('canvas');
   out.width = W; out.height = H;
   const ctx = out.getContext('2d', { alpha: true });
 
   const stream = out.captureStream(FPS);
   const chunks = [];
-  const rec = new MediaRecorder(stream, {
-    mimeType: mime,
-    videoBitsPerSecond: HYPER_BPS_LIST[q]
-  });
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: HYPER_BPS_LIST[q] });
 
   const done = new Promise((resolve, reject) => {
-    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-    rec.onerror = e => reject(e);
-    rec.onstop = () => resolve();
+    rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+    rec.onerror = reject;
+    rec.onstop = resolve;
   });
-
   rec.start();
 
   const frameMs = 1000 / FPS;
-  const count = Math.min(N, hyperCount);
-
-  // Draw oldest -> newest (so time flows forward)
-  // ==== 7s timeline with HOLD + SMEAR transitions ====
-  const DUR = 7;
+  const DUR = 7, TRANS = 2;
   const TOTAL = Math.round(DUR * FPS);
-  const TRANS = 2;  // smear frames between snapshots
-
   const holdsBudget = TOTAL - (count - 1) * TRANS;
   const HOLD = Math.max(1, Math.floor(holdsBudget / count));
-
+  const totalFrames = count * HOLD + (count - 1) * TRANS;
   let framesRendered = 0;
-  const totalFrames  = count * HOLD + (count - 1) * TRANS;
 
-  function updateProgress() {
-    state.hyperExportPct = Math.round(framesRendered / Math.max(1, totalFrames) * 100);
-    // Patch the row live without full re-render
+  function patchVid() {
+    state.hyperExportPct = 70 + Math.round(framesRendered / Math.max(1, totalFrames) * 28);
     const el = document.querySelector('[data-hyperact="vid"] .row-val');
     if (el) el.textContent = state.hyperExportPct + '%';
   }
 
-  function drawOne(bmp){
-    ctx.clearRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, W, H);
-  }
-
-  function drawSmear(a, b, t){
-    ctx.clearRect(0, 0, W, H);
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 1 - t;
-    ctx.drawImage(a, 0, 0, a.width, a.height, 0, 0, W, H);
-    ctx.globalAlpha = t;
-    ctx.drawImage(b, 0, 0, b.width, b.height, 0, 0, W, H);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  state.hyperExportPct = 0;
-  renderUI();
-
-  // build ordered index list (oldest -> newest)
-  const idxs = [];
-  for (let age = count - 1; age >= 0; age--) {
-    idxs.push((hyperHead - age + HYPER_N) % HYPER_N);
-  }
-
-  for (let i = 0; i < idxs.length; i++) {
-    const a = hyperFrames[idxs[i]];
-    if (!a) continue;
-
-    // HOLD frames
+  for (let i = 0; i < count; i++) {
+    const a = frames[i];
     for (let k = 0; k < HOLD; k++) {
-      drawOne(a);
-      framesRendered++; updateProgress();
+      ctx.clearRect(0,0,W,H); ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+      ctx.drawImage(a,0,0,a.width,a.height,0,0,W,H);
+      framesRendered++; patchVid();
       await sleep(frameMs);
     }
-
-    // SMEAR transition
-    if (i < idxs.length - 1) {
-      const b = hyperFrames[idxs[i + 1]];
-      if (b) {
-        for (let s = 1; s <= TRANS; s++) {
-          const t = s / (TRANS + 1);
-          drawSmear(a, b, t);
-          framesRendered++; updateProgress();
-          await sleep(frameMs);
-        }
+    if (i < count - 1) {
+      const b = frames[i+1];
+      for (let s = 1; s <= TRANS; s++) {
+        const t = s / (TRANS + 1);
+        ctx.clearRect(0,0,W,H);
+        ctx.globalCompositeOperation='lighter';
+        ctx.globalAlpha = 1-t; ctx.drawImage(a,0,0,a.width,a.height,0,0,W,H);
+        ctx.globalAlpha = t;   ctx.drawImage(b,0,0,b.width,b.height,0,0,W,H);
+        ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+        framesRendered++; patchVid();
+        await sleep(frameMs);
       }
     }
   }
 
-  // Hold last frame a hair so video doesn't end on a race
+  frames.forEach(b => b?.close?.());
+
   await sleep(120);
   rec.stop();
   await done;
 
   state.hyperExportPct = null;
-
   const blob = new Blob(chunks, { type: mime });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -827,10 +818,6 @@ function snapshot() {
   if (historyLock) return;
   historyIdx++;
   history[historyIdx] = historySnap();
-
-  // Also capture a slim rolling visual frame (last 64) for "tempolulu" export.
-  // Request a single GPU readback capture for the hyper ring.
-  requestHyperCapture();
 
   // Stara przyszłość NIE jest czyszczona — zostaje jako boczna galeria
   // Circular cap: gdy taśma za długa, wyrzucamy najstarsze
@@ -1423,7 +1410,7 @@ function renderUI() {
     // Eksport inline — 5 rowów
     const hq = state.hyperQuality;
     const pctVal = state.hyperExportPct;
-    const vidVal = pctVal !== null ? `${pctVal}%` : `${HYPER_N}kl ${HYPER_FPS_LIST[hq]}fps`;
+    const vidVal = pctVal !== null ? `${pctVal}%` : `${HYPER_N_LIST[hq]}kl ${HYPER_FPS_LIST[hq]}fps`;
     const expRows = [];
     expRows.push({ kind:'action', act:'pngscale', _key:null,
       front:{type:'wide', text:'←→'},
@@ -2550,25 +2537,7 @@ function loop() {
     
 pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 
-    // Hyper capture: copy the presented frame into a readback buffer (only when requested)
-    if (hyperReq) {
-      hyperReq = false;
-      const w = canvas.width, h = canvas.height;
-      const bytesPerRowUnpadded = w * 4;
-      const bytesPerRow = Math.ceil(bytesPerRowUnpadded / 256) * 256;
-      const readBuf = device.createBuffer({
-        size: bytesPerRow * h,
-        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
-      });
-      enc.copyTextureToBuffer(
-        { texture: curTex },
-        { buffer: readBuf, bytesPerRow, rowsPerImage: h },
-        { width: w, height: h, depthOrArrayLayers: 1 }
-      );
-      hyperReadbackQ.push({ buffer: readBuf, width: w, height: h, bytesPerRow });
-    }
     device.queue.submit([enc.finish()]);
-    if (hyperReadbackQ.length) processHyperReadback();
     state.presentDirty=false;
   }
 
