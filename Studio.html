@@ -343,7 +343,7 @@ const uArr = new Float32Array(2048/4);
 const pArr = new Float32Array(12);
 
 // --- HYPER MODE GLOBALS ---
-let hyperTex, hDispPipe, hDispBG, hDispUniBuf;
+let hyperTex, hDispPipe, hDispBG, hDispUniBuf, capPipe;
 const hArr = new Float32Array(4);
 
 const state = {
@@ -974,8 +974,8 @@ struct Uni { data: vec4<f32> }; // x: mode, y: latest_idx, z: W, w: H
 
 struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
-  var pos = array<vec2<f32>,3>(vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
-  return VOut(vec4(pos[i], 0.0, 1.0), pos[i] * 0.5 + 0.5);
+  var pos = array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0), vec2<f32>(3.0,-1.0), vec2<f32>(-1.0,3.0));
+  return VOut(vec4<f32>(pos[i], 0.0, 1.0), pos[i] * 0.5 + 0.5);
 }
 
 @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
@@ -989,7 +989,7 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
   else { uv.y = (uv.y - 0.5) * (H / W) + 0.5; }
 
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    return vec4(0.06, 0.06, 0.06, 1.0);
+    return vec4<f32>(0.06, 0.06, 0.06, 1.0);
   }
 
   if (mode == 1u) { 
@@ -999,7 +999,7 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
     let layer = (latest + 64u - offset) % 64u;
     let cell_uv = fract(uv * 4.0);
     if (cell_uv.x < 0.01 || cell_uv.x > 0.99 || cell_uv.y < 0.01 || cell_uv.y > 0.99) {
-      return vec4(0.0, 0.0, 0.0, 1.0);
+      return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     return textureSample(t, s, cell_uv, layer);
   } else { 
@@ -1016,6 +1016,45 @@ struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
     layout: 'auto',
     vertex: {module: hDispMod, entryPoint: 'vs'},
     fragment: {module: hDispMod, entryPoint: 'fs', targets: [{format}]},
+    primitive: {topology: 'triangle-list'}
+  });
+
+  const capShader = `
+@group(0) @binding(0) var s:sampler;
+@group(0) @binding(1) var t:texture_2d<f32>;
+struct Uni{mode:vec4<f32>,col:vec4<f32>,asp:vec4<f32>};
+@group(0) @binding(2) var<uniform> U:Uni;
+
+struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
+@vertex fn vs(@builtin(vertex_index) i:u32)->VOut{
+  var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));
+  return VOut(vec4<f32>(p[i],0.0,1.0),vec4<f32>(p[i]*0.5+0.5,0.0,0.0));
+}
+@fragment fn fs(in:VOut)->@location(0) vec4<f32>{
+  var uv=in.uv.xy;
+  let asp=U.asp.x; 
+  
+  if (asp > 1.0) { uv.x = (uv.x - 0.5) / asp + 0.5; }
+  else if (asp < 1.0) { uv.y = (uv.y - 0.5) * asp + 0.5; }
+
+  let mirr=u32(U.asp.y);
+  if(mirr==1u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);}
+  else if(mirr==2u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);}
+  else if(mirr==3u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);if(uv.x>uv.y){let tmp=uv.x;uv.x=uv.y;uv.y=tmp;}}
+
+  let fg=textureSample(t,s,uv);
+  var bg=vec3<f32>(0.0);
+  let m=u32(U.mode.x);
+  if(m==1u){bg=vec3<f32>(1.0);}
+  else if(m==3u){bg=U.col.xyz;}
+  if(m==2u){return fg;}
+  return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);
+}`;
+  const capMod = device.createShaderModule({code: capShader});
+  capPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: {module: capMod, entryPoint: 'vs'},
+    fragment: {module: capMod, entryPoint: 'fs', targets: [{format}]},
     primitive: {topology: 'triangle-list'}
   });
 }
@@ -1154,7 +1193,7 @@ function loop() {
     if (state.pendingCapture && !state.computing && !state.redrawAll) {
       const capView = hyperTex.createView({ dimension: '2d', baseArrayLayer: state.hyperCursor, arrayLayerCount: 1 });
       const capPass = enc.beginRenderPass({ colorAttachments:[{view: capView, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
-      capPass.setPipeline(pPipe); capPass.setBindGroup(0, pBG); capPass.draw(3); capPass.end();
+      capPass.setPipeline(capPipe); capPass.setBindGroup(0, pBG); capPass.draw(3); capPass.end();
       state.hyperCursor = (state.hyperCursor + 1) % 64; state.pendingCapture = false;
     }
 
