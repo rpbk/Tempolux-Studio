@@ -7,12 +7,12 @@
 <style>
   html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
-  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:12px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
+  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:4px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
   .hud.hidden { opacity:0; pointer-events:none; }
 
 :root {
-  --u: 4px; --font: "Menlo","Consolas","Monaco",monospace;
-  --font-size: 12px; --font-xs: 10px; --font-sm: 11px;
+  --u: 4px; --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-size: 14px; --font-xs: 14px; --font-sm: 14px;
   --bg: #050505; --bg-panel: rgba(0,0,0,0.82);
   --bg-ph: #141414;
   --bg-active: #ef3333; --border: #181818; --border-dim: #222; --border-kb: #2a2a2a;
@@ -22,7 +22,7 @@
   /* single-column HUD width */
   --panel-w: 340px;
   --key-zone-w: 36px; --val-zone-w: 60px;
-  --kb-size: 12px; --row-h: 16px;
+  --kb-size: 16px; --row-h: 16px;
   --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
 }
 
@@ -509,8 +509,8 @@ let   historyLock = false;
 // HYPER (mini-frames) — rolling last 64 frames, each normalized to 512×512
 // Used only for one-click "tempolulu" export (contact-sheet 512×512)
 // NOTE: No navigation / keybindings here.
-const HYPER_N = 64;
-const HYPER_SIZE = 512;
+const HYPER_N = 512;
+const HYPER_SIZE = 256;
 const hyperFrames = new Array(HYPER_N).fill(null); // ImageBitmap|null
 let hyperHead = -1;
 let hyperCount = 0;
@@ -580,7 +580,7 @@ async function processHyperReadback() {
   }
 }
 
-function exportHyperPNG(outSize = 2048) {
+function exportHyperPNG(outSize = 4096) {
   const mode = state.hyperMode; // 0=Grid, 1=Smear
   const out = document.createElement('canvas');
   out.width = outSize;
@@ -590,7 +590,7 @@ function exportHyperPNG(outSize = 2048) {
 
   if (mode === 0) {
     // GRID: 8×8 contact sheet (newest top-left)
-    const cols = 8, rows = 8;
+    const cols = 16, rows = 16;
     const tile = Math.floor(outSize / cols); // 256 for 2048 sheet
     for (let i = 0; i < HYPER_N; i++) {
       const srcIdx = (hyperHead - i + HYPER_N) % HYPER_N;
@@ -642,8 +642,8 @@ function exportHyperPNG(outSize = 2048) {
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
 
 async function exportHyperWebM() {
-  const FPS = 24;
-  const W = 512, H = 512;
+  const FPS = 60;
+  const W = 1024, H = 1024;
   const N = HYPER_N;
 
   if (!('MediaRecorder' in window)) {
@@ -673,7 +673,7 @@ async function exportHyperWebM() {
   const chunks = [];
   const rec = new MediaRecorder(stream, {
     mimeType: mime,
-    videoBitsPerSecond: 6_000_000
+    videoBitsPerSecond: 20_000_000
   });
 
   const done = new Promise((resolve, reject) => {
@@ -1360,7 +1360,6 @@ function renderUI() {
     g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
     g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
     g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` });
     g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     g.push({kind:'stat', label:'GPU', value: `${Math.round(MAX_PTS*8*16/1024/1024)}MB`, front:null, rawAttrs:''});
     g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:null,
@@ -1369,6 +1368,7 @@ function renderUI() {
     pushGroup(g);
     // Export / Import (no keybindings)
     pushGroup([
+      g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` }),
       { kind:'action', act:'export', _key:null, front:null, label:'Eksport .tpx', value:'', rawAttrs:`data-action="export" style="cursor:pointer"` },
       { kind:'action', act:'hyperpng', _key:null, front:null, label:'Eksport Hyper PNG', value:'tempolulu', rawAttrs:`data-action="hyperpng" style="cursor:pointer"` },
       { kind:'action', act:'hyperm', _key:null, front:null, label:'Tryb Hyper', value: lists.hyper[state.hyperMode], rawAttrs:`data-action=\"hyperm\" style=\"cursor:pointer\"` },
