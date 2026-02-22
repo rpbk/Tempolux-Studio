@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux Studio v4</title>
+<title>Tempolux Studio v7 - Hyper Mode</title>
 <style>
   html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
@@ -28,59 +28,48 @@
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
 .col { display:flex; flex-direction:column; background:var(--bg-panel); padding:var(--pad); gap:0; }
-/* .col--list and .col--props removed — single column only */
 .col--single{ width:var(--panel-w); }
 
 /* ── Groups (row blocks) ──────────────────────────────────────────── */
 .group{display:flex;flex-direction:column;padding-bottom:var(--row-h);}
 
 /* ── Universal Row ───────────────────────────────────────────────────── */
-/* Every interactive element uses .row — fixed height, flex, no layout shift on hover */
 .row {
   display:flex; align-items:center;
   height:var(--row-h); min-height:var(--row-h);
   cursor:default; flex-shrink:0;
-  /* No transition — transitions cause the "flippy" effect */
 }
 
-/* Hover: colour-only, zero layout change */
 .row:hover:not(.row--active):not(.row--muted) { background:rgba(255,255,255,0.05); }
 .row:hover:not(.row--active):not(.row--muted) .row-lbl  { color:var(--txt-high); }
 .row:hover:not(.row--active):not(.row--muted) .row-val  { color:var(--txt-med); }
 .row:hover:not(.row--active):not(.row--muted) .row-icon { color:var(--txt-high); }
 
-/* aktywny = keyboard cursor position: subtle white outline + fill */
 .row--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
 .row--active .row-lbl  { color:var(--txt-on); }
 .row--active .row-val  { color:var(--txt-high); }
 .row--active .row-icon { color:var(--txt-on); }
 .row--active .kb       { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
 
-/* sel = selected node (listCursor, not keyboard cursor): blue dashed outline */
-/* row--sel removed — selection state is no longer indicated visually */
 .row--muted { opacity:0.28; }
 
 /* ── Row slots ───────────────────────────────────────────────────────── */
-/* FRONT: fixed key zone */
 .row-keys {
   display:flex; gap:2px; align-items:center;
   width:var(--key-zone-w); flex-shrink:0;
   padding-left:var(--pad);
 }
-/* MIDDLE: stretchy label */
 .row-lbl {
   flex:1; color:var(--txt-mid);
   padding-left:var(--gap);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
-/* VALUE: right-aligned, fixed width */
 .row-val {
   min-width:var(--val-zone-w); text-align:right;
   color:var(--txt-val); padding-right:var(--gap);
   white-space:nowrap; flex-shrink:0;
 }
 .row-val--hl { color:var(--txt-val-hl); }
-/* END ICON: optional status/action glyph, rightmost */
 .row-icon {
   width:20px; flex-shrink:0; text-align:center;
   color:var(--txt-mid); cursor:pointer;
@@ -101,7 +90,6 @@
 .row--active .kb--stx                 { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
 .kb--thumb                            { width:var(--kb-size); height:var(--kb-size); border-color:var(--border-kb); padding:0; }
 .row--active .kb--thumb               { border-color:var(--txt-on); }
-/* Wide key fills the whole key zone */
 .kb--wide {
   display:inline-flex; align-items:center; justify-content:center;
   border:1px solid var(--border-dim); color:var(--txt-base);
@@ -112,7 +100,6 @@
 .row--active .kb--wide { border-color:rgba(255,255,255,.55); color:var(--txt-on); }
 
 /* ── Props panel header row ──────────────────────────────────────────── */
-/* Same height as .row, distinct background, clickable to toggle focus */
 .ph {
   display:flex; align-items:center;
   height:var(--row-h); min-height:var(--row-h);
@@ -139,8 +126,6 @@
 .row--stat.warn .row-keys { color:#ef3333; }
 .row--stat.warn .row-val  { color:#ef3333; }
 .row--stat:hover .row-lbl { color:var(--txt-mid); }
-
-/* flash-row removed — flash messages handled via console/alert fallback */
 </style>
 </head>
 <body>
@@ -149,92 +134,6 @@
 <div class="hud" id="hud"></div>
 
 <script type="module">
-/* ═══════════════════════════════════════════════════════════════════════
- * TEMPOLUX STUDIO v4 — SPEC TRACE
- * ═══════════════════════════════════════════════════════════════════════
- *
- * TYPY WARSTW:
- *   TPX  (Tempolux) = światło  = bitgen + emitter + material w jednym
- *   XPT  (Xulompet) = dziura   = grawiton / punkt przyciągania
- *   STX  (Septix)   = septix   = granica / kształt odbicia lub pochłaniania
- *
- * SHADER:
- *   WebGPU, max 8 kanałów każdego typu (hardware limit)
- *   MAX_PTS pts/kanał (user preset: 256k/512k/1M/2M), domyślnie 1M
- *   posBuf = 8 * MAX_PTS * 16 bajtów
- *   compute: Rnd / Fibo / Meta(LFSR) / TPX-machine / Zero / Jeden / Zebra / PI / Harm
- *     - Rnd/Fibo/Meta/Zero/Jeden/Zebra: czysto GPU
- *     - TPX/PI: CPU → cpuBitsBuf → GPU (TPXMachine / PIGenerator)
- *     - Harm: bit = sign(sin(i * 2π * (word+1) / steps)) — każde słowo to harmoniczna
- *   render: line-list lub point-list, 10 trybów koloru
- *   present: accumulation buffer, grid bg, tryby mirror (brak/X/XY/Kald)
- *
- * UKŁAD WSPÓŁRZĘDNYCH:
- *   Świat: X+ = prawo, Y+ = dół (canvas konwencja)
- *   NDC w render shaderze: Y bez negacji → NDC Y+ = matematyczna góra
- *   Present shader: UV.y = p.y*0.5+0.5 → flip przy wyświetleniu
- *   Efekt: render shader i present shader razem dają poprawny obraz
- *         (dwa flipy się niwelują) — overlay i GPU są zgodne
- *   UWAGA EKSPORT: copyTextureToBuffer czyta raw accTex bez flipa present shadera
- *         → eksport jest pionowo odbity względem ekranu (znany bug, nie ruszać)
- *
- * PIPELINE DIRTY FLAGS:
- *   computing       — trwa chunked compute (2000 words/frame)
- *   computeProgress — ile words już obliczone (0..maxWords)
- *   accClear        — jednorazowy clear accTex przy następnym render pass
- *   redrawAll       — przerysuj od word 0 bez recompute (po pan/zoom/colMode)
- *   presentDirty    — uruchom present pass bez nowych pikseli
- *   accumulate      — user toggle: blokuje ustawienie accClear w syncECS
- *
- *   syncECS(true)  → computing=true, computeProgress=0, [accClear jeśli !accumulate]
- *   syncECS(false) → redrawAll=true,                    [accClear jeśli !accumulate]
- *   canvas resize  → redrawAll=true (bez accClear)
- *
- *   Tryby pętli per-frame:
- *   COMPUTE: compute chunk → render chunk do accTex (loadOp=load, append)
- *   REDRAW:  render all od 0 do computeProgress (loadOp=clear jeśli accClear)
- *   IDLE:    tylko present pass jeśli presentDirty, potem zero GPU calls
- *
- * ARCHITEKTURA ECS:
- *   ecs.nodes = [{id, type:'tpx'|'xpt'|'stx', active, name, props, [colors]}]
- *   engine.emitters[8], engine.gravs[8], engine.limits[8]
- *   syncECS() → mapuje nodes na sloty GPU, buduje maski połączeń
- *
- * TPX PROPS (3 grupy danych):
- *   [GEN]  bits, seed
- *   [EMIT] words, steps, stepLen, angle, twist, resetH, x, y, head
- *   [MAT]  drawMode, colMode, blend, alpha, lod, palSeed
- *   [CONN] xptExcludes[], gtzExcludes[] — domyślnie wszystkie połączone
- *
- * XPT PROPS: gravStr, x, y
- * STX PROPS: shape, ltype, limitA, limitB, x, y
- *
- * PAMIĘĆ:
- *   words auto-clamp do floor(MAX_PTS / steps) — bez crashy
- *   zmiana presetu pts reinicjalizuje shadery + bufory (reinitGPU)
- *   footer: X/8 │ Yk pts │ max Zk/em + ~MB dla aktywnego presetu
- *
- * NAWIGACJA UI:
- *   ↑↓      — poruszanie po liście / wierszach propów
- *   Enter   — lista→props / akcja
- *   Esc     — props→lista
- *   ←→      — zmiana wartości
- *   Scroll na wierszu — zmiana wartości
- *   Middle drag — pan
- *   Left drag (poza HUD) — przesuwa node (jeśli ma x,y)
- *   Scroll  — zoom
- *   Ctrl+Z  — undo (50 kroków)
- *   1/2/3   — dodaj TPX/XPT/STX
- *   Del     — usuń node
- *   H       — toggle HUD
- *   '       — randomizuj node
- *
- * INVARIANTY:
- *   max 8 aktywnych TPX / XPT / STX (hard GPU limit, guard w addNode)
- *   TPX badge: gradient palety / border orange przy blend=Add / glyph ─ lub · / jasność = alpha
- *
- * ═══════════════════════════════════════════════════════════════════════ */
-
 const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
 const ov     = document.getElementById("ov");
@@ -258,7 +157,7 @@ const device  = await adapter.requestDevice({ requiredLimits: {
 }});
 const context = canvas.getContext("webgpu");
 const format  = navigator.gpu.getPreferredCanvasFormat();
-context.configure({ device, format, alphaMode: "premultiplied", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+context.configure({ device, format, alphaMode: "premultiplied" });
 
 // ── Utils ──────────────────────────────────────────────────────────────
 function mulberry32(a) {
@@ -293,17 +192,9 @@ function genPalColors(seed) {
   };
 }
 
-// Stream base colors (LUT) — used for colMode "Hue" so each stream has a stable identity.
-// Values are in 0..1 RGB.
 const STREAM_HUE_LUT = [
-  [0.94, 0.20, 0.20], // red
-  [0.98, 0.55, 0.16], // orange
-  [0.95, 0.88, 0.20], // yellow
-  [0.25, 0.85, 0.35], // green
-  [0.20, 0.85, 0.92], // cyan
-  [0.28, 0.55, 0.98], // blue
-  [0.62, 0.35, 0.98], // purple
-  [0.95, 0.28, 0.78]  // magenta
+  [0.94, 0.20, 0.20], [0.98, 0.55, 0.16], [0.95, 0.88, 0.20], [0.25, 0.85, 0.35],
+  [0.20, 0.85, 0.92], [0.28, 0.55, 0.98], [0.62, 0.35, 0.98], [0.95, 0.28, 0.78]
 ];
 function mix3(a, b, t) { return [a[0]*(1-t)+b[0]*t, a[1]*(1-t)+b[1]*t, a[2]*(1-t)+b[2]*t]; }
 function hueGradientFromBase(rgb) {
@@ -313,7 +204,7 @@ function hueGradientFromBase(rgb) {
   return { h0: dark, h1: mid, h2: hi };
 }
 
-// ── TPX Machine (bit generator) ────────────────────────────────────────
+// ── TPX Machine ────────────────────────────────────────
 class TPXMachine {
   constructor(seed) {
     let r = mulberry32(seed);
@@ -345,22 +236,10 @@ class TPXMachine {
   }
 }
 
-// PI generator — BBP formula gives hex digits of π; we emit each bit of each hex digit
 class PIGenerator {
   constructor() { this._cache = PIGenerator._precompute(4096); this._pos = 0; }
   static _precompute(nBits) {
-    // Use stored approximation: compute π via Machin series to enough precision
-    // We work in integer arithmetic scaled by 2^53
-    // Simpler: use known π bits via BPP mod-1 extraction for consecutive bits
-    // Even simpler for our purposes: use JS to compute enough digits and pack bits
     const bits = [];
-    // π in binary via the standard: compute with sufficient BigInt precision
-    // Use 4*arctan(1) via Leibniz is too slow; use Machin: π/4 = 4*arctan(1/5) - arctan(1/239)
-    function arctan_series(x_inv, terms) {
-      // returns array of bits for arctan(1/x_inv) * 4 scaled to bigint
-      // We'll just use a Float64 array of bits pre-extracted
-    }
-    // Practical: use known π hex digits (first 2048) and unpack to bits
     const PI_HEX = '243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89452821E638D01377BE5466CF34E90C6CC0AC29B7C97C50DD3F84D5B5B54709179216D5D98979FB1BD1310BA698DFB5AC2FFD72DBD01ADFB7B8E1AFED6A267E96BA7C9045F12C7F9924A19947B3916CF70801F2E2858EFC16636920D871574E69A458FEA3F4933D7E0D95748F728EB658718BCD5882154AEE7B54A41DC25A59B59C30D5392AF26013C5D1B023286085F0CA417918B8DB38EF8E79DCB0603A180E6C9E0E8BB01E8A3ED71577C1BD314B2778AF2FDA55605C60E65525F3AA55AB945748986263E8144055CA396A2AAB10B6B4CC5C341141E8CEA15486AF7C72E993B3EE1411636FBC2A2BA9C55D741831F6CE5C3E169B87931EAFD6BA336C274427651D239D66332EA92EB5AA4A4B23082630C90C29EDE1F7F57D4E19272D5159D6D21C00010EAD4F7F1B2F01054FC9F5660EEB7B9C16A000000';
     for (let i = 0; i < PI_HEX.length && bits.length < nBits; i++) {
       const nibble = parseInt(PI_HEX[i], 16);
@@ -374,13 +253,9 @@ class PIGenerator {
 // ══════════════════════════════════════════════════════════════════════
 // ECS DATA
 // ══════════════════════════════════════════════════════════════════════
-
-// ── User-configurable memory budget ───────────────────────────────────
-// Presets: 256k / 512k / 1M / 2M pts per channel
-// Changing this reinitializes the full GPU pipeline (shaders are recompiled).
 const PTS_PRESETS = [262144, 524288, 1048576, 2097152];
 const PTS_LABELS  = ['256k', '512k', '1M', '2M'];
-let MAX_PTS = 1048576; // default 1M — safe for most machines
+let MAX_PTS = 1048576;
 let GPU_INITIALIZED = false;
 
 const lists = {
@@ -393,11 +268,9 @@ const lists = {
   mirror: ['nie', 'X', 'XY', 'Kald']
 };
 
-// Memory / limit presets
 const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
-// Per-type badge letters & display IDs
 const TYPE_LETTER = { tpx:'T', xpt:'X', stx:'S' };
 const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
 
@@ -405,17 +278,9 @@ function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
   return TYPE_LETTER[node.type] + idx;
 }
+function getTpxOrdinal(node) { return ecs.nodes.filter(n => n.type === 'tpx').indexOf(node); }
 
-function getTpxOrdinal(node) {
-  // 0-based index among TPX in current ecs.nodes order (stable & matches T1/T2/...)
-  return ecs.nodes.filter(n => n.type === 'tpx').indexOf(node);
-}
-
-// Which props trigger full recompute vs just visual redraw
-const RECOMPUTE_PROPS = new Set([
-  'bits','seed','words','steps','stepLen','angle','twist','resetH','x','y','head',
-  'shape','ltype','limitA','limitB','gravStr','xptExcludes','gtzExcludes'
-]);
+const RECOMPUTE_PROPS = new Set(['bits','seed','words','steps','stepLen','angle','twist','resetH','x','y','head','shape','ltype','limitA','limitB','gravStr','xptExcludes','gtzExcludes']);
 
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['q','w'] },
@@ -437,55 +302,64 @@ const PROP_DEF = {
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['i'] },
   ltype:   { lbl:'typ',      type:'list', opts:lists.ltype, keys:['k'] },
-  // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
-  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] }, // legacy, not in NODE_PROPS
   limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['g','h'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['b','y'] },
   gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['n','m'] }
 };
 
-// NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
   xpt:  ['gravStr','x','y'],
   stx:  ['shape','ltype','limitA','limitB','x','y']
 };
 
-// ── Default scene ──────────────────────────────────────────────────────
 let idCounter = 100;
 function newId() { return 'n' + (idCounter++); }
 
 const ecs = {
-  // listCursor = selected node (node index)
   listCursor: 0,
-  // unified UI navigation: one pane + one cursor
   ui:{ level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null },
   nodes: [
     { id:newId(), type:'tpx', active:true, name:'Strumień A',
-      props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true,
-              resetH:false, x:-0.5, y:0, head:-90, drawMode:1, colMode:0, blend:1, alpha:0.28,
-              lod:1, palSeed:2027799173, xptExcludes:[], gtzExcludes:[] } },
+      props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true, resetH:false, x:-0.5, y:0, head:-90, drawMode:1, colMode:0, blend:1, alpha:0.28, lod:1, palSeed:2027799173, xptExcludes:[], gtzExcludes:[] } },
     { id:newId(), type:'tpx', active:true, name:'Strumień B',
-      props:{ bits:2, seed:999888777, words:240, steps:1200, stepLen:0.025, angle:45, twist:false,
-              resetH:true, x:0.5, y:0, head:90, drawMode:1, colMode:2, blend:0, alpha:0.6,
-              lod:1, palSeed:12345, xptExcludes:[], gtzExcludes:[] } },
+      props:{ bits:2, seed:999888777, words:240, steps:1200, stepLen:0.025, angle:45, twist:false, resetH:true, x:0.5, y:0, head:90, drawMode:1, colMode:2, blend:0, alpha:0.6, lod:1, palSeed:12345, xptExcludes:[], gtzExcludes:[] } },
     { id:newId(), type:'xpt', active:true, name:'Anomalia', props:{ gravStr:0.4, x:-0.2, y:0 } },
     { id:newId(), type:'stx', active:true, name:'Septix',   props:{ shape:1, ltype:1, limitA:0.2, limitB:0.2, x:0, y:0 } }
   ]
 };
-// Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
+
+let posBuf, cpuBitsBuf, cpuBitsArr;
+let cMod, rMod, pMod, cPipe;
+let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
+let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
+let accTex, accView;
+const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
+const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+const presUniBuf = device.createBuffer({size:48,   usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+let pBG;
+const uArr = new Float32Array(2048/4);
+const pArr = new Float32Array(12);
+
+// --- HYPER MODE GLOBALS ---
+let hyperTex, hDispPipe, hDispBG, hDispUniBuf;
+const hArr = new Float32Array(4);
 
 const state = {
   panX:0, panY:0, zoom:0.8, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
-  mulMode:1,   // step multiplier for prop nudges
+  mulMode:1,
   exportScale:1,
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
-  renderProps: []
+  renderProps: [],
+  // HYPER MODE
+  hyperMode: 0, 
+  hyperCursor: 0, 
+  pendingCapture: true
 };
 
 const engine = {
@@ -495,116 +369,12 @@ const engine = {
 };
 
 // ══════════════════════════════════════════════════════════════════════
-// HISTORIA — taśma snapshotów, historyIdx = "teraz"
-// z/x = wstecz/naprzód; pan/zoom w snapie ale nie wyzwalają push
+// HISTORIA
 // ══════════════════════════════════════════════════════════════════════
 const HISTORY_MAX = 3600;
 const history = [];
 let   historyIdx = -1;
 let   historyLock = false;
-
-// ══════════════════════════════════════════════════════════════════════
-// HYPER (mini-frames) — rolling last 64 frames, each normalized to 512×512
-// Used only for one-click "tempolulu" export (contact-sheet 512×512)
-// NOTE: No navigation / keybindings here.
-const HYPER_N = 64;
-const HYPER_SIZE = 512;
-const hyperFrames = new Array(HYPER_N).fill(null); // ImageBitmap|null
-let hyperHead = -1;
-let hyperCount = 0;
-let hyperCapturePending = false;
-
-let hyperReq = false;
-const hyperReadbackQ = [];
-const hyperTmpCanvas = document.createElement('canvas');
-const hyperTmpCtx = hyperTmpCanvas.getContext('2d', { willReadFrequently: true });
-const hyperScaleCanvas = document.createElement('canvas');
-hyperScaleCanvas.width = HYPER_SIZE;
-hyperScaleCanvas.height = HYPER_SIZE;
-const hyperScaleCtx = hyperScaleCanvas.getContext('2d');
-
-function requestHyperCapture() {
-  // Throttle: only one outstanding request at a time (and don't pile up)
-  if (hyperReq) return;
-  hyperReq = true;
-}
-
-async function processHyperReadback() {
-  if (hyperCapturePending) return;
-  const job = hyperReadbackQ.shift();
-  if (!job) return;
-  hyperCapturePending = true;
-  try {
-    const { buffer, width, height, bytesPerRow } = job;
-    const unpadded = width * 4;
-
-    await buffer.mapAsync(GPUMapMode.READ);
-    const mapped = new Uint8Array(buffer.getMappedRange());
-
-    // WebGPU copy gives us rows padded to 256 bytes. Pack them tight.
-    const tight = new Uint8ClampedArray(width * height * 4);
-    for (let y = 0; y < height; y++) {
-      tight.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + unpadded), y * unpadded);
-    }
-
-    buffer.unmap();
-    buffer.destroy();
-
-    // Put into a temp canvas, then scale to a fixed 512×512 "diskette frame"
-    hyperTmpCanvas.width = width;
-    hyperTmpCanvas.height = height;
-    const img = new ImageData(tight, width, height);
-    hyperTmpCtx.putImageData(img, 0, 0);
-
-    hyperScaleCtx.clearRect(0, 0, HYPER_SIZE, HYPER_SIZE);
-    hyperScaleCtx.drawImage(hyperTmpCanvas, 0, 0, width, height, 0, 0, HYPER_SIZE, HYPER_SIZE);
-
-    const bmp = await createImageBitmap(hyperScaleCanvas);
-
-    hyperHead = (hyperHead + 1) % HYPER_N;
-    const prev = hyperFrames[hyperHead];
-    if (prev && prev.close) prev.close();
-    hyperFrames[hyperHead] = bmp;
-    hyperCount = Math.min(HYPER_N, hyperCount + 1);
-  } catch (err) {
-    // If readback fails (unsupported / lost device), just skip.
-  } finally {
-    hyperCapturePending = false;
-    // Process next if queued
-    if (hyperReadbackQ.length) processHyperReadback();
-  }
-}
-
-function exportHyperPNG(outSize = 2048) {
-  // Compose a 512×512 contact sheet (8×8), each tile is a downscaled 512×512 miniframe
-  const out = document.createElement('canvas');
-  out.width = outSize;
-  out.height = outSize;
-  const ctx = out.getContext('2d', { alpha:true });
-  ctx.clearRect(0,0,out.width,out.height);
-
-  const cols = 8, rows = 8;
-  const tile = Math.floor(outSize / cols); // 256 for 2048 sheet
-
-  // Newest first, row-major (top-left newest)
-  for (let i = 0; i < HYPER_N; i++) {
-    const srcIdx = (hyperHead - i + HYPER_N) % HYPER_N;
-    const bmp = hyperFrames[srcIdx];
-    if (!bmp) continue;
-    const x = (i % cols) * tile;
-    const y = Math.floor(i / cols) * tile;
-    ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, x, y, tile, tile);
-  }
-
-  out.toBlob(blob => {
-    if (!blob) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `tempolulu_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }, 'image/png');
-}
 
 function historySnap() {
   return {
@@ -618,70 +388,41 @@ function historySnap() {
     panX: state.panX, panY: state.panY, zoom: state.zoom,
   };
 }
-
 function snapshot() {
   if (historyLock) return;
   historyIdx++;
   history[historyIdx] = historySnap();
-
-  // Also capture a slim rolling visual frame (last 64) for "tempolulu" export.
-  // Request a single GPU readback capture for the hyper ring.
-  requestHyperCapture();
-
-  // Stara przyszłość NIE jest czyszczona — zostaje jako boczna galeria
-  // Circular cap: gdy taśma za długa, wyrzucamy najstarsze
-  if (historyIdx >= HISTORY_MAX) {
-    history.shift();
-    historyIdx = HISTORY_MAX - 1;
-  }
+  if (historyIdx >= HISTORY_MAX) { history.shift(); historyIdx = HISTORY_MAX - 1; }
 }
-
 function historyRestore(idx) {
   if (idx < 0 || idx >= history.length || !history[idx]) return;
-  historyLock = true;
-  historyIdx = idx;
+  historyLock = true; historyIdx = idx;
   const snap = history[idx];
   ecs.nodes = JSON.parse(snap.nodes);
-  ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
-    if (!n.colors) n.colors = genPalColors(n.props.palSeed);
-  });
+  ecs.nodes.filter(n => n.type === 'tpx').forEach(n => { if (!n.colors) n.colors = genPalColors(n.props.palSeed); });
   ecs.listCursor  = Math.min(snap.listCursor, Math.max(0, ecs.nodes.length - 1));
-  state.bgMode    = snap.bgMode;
-  state.bgCol     = [...snap.bgCol];
-  state.mirror    = snap.mirror;
-  state.sceneRot  = snap.sceneRot;
-  state.accumulate = snap.accumulate;
-  state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
+  state.bgMode    = snap.bgMode; state.bgCol     = [...snap.bgCol];
+  state.mirror    = snap.mirror; state.sceneRot  = snap.sceneRot;
+  state.accumulate = snap.accumulate; state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
   syncECS(true); buildRenderProps(); renderUI();
   historyLock = false;
 }
-
 function historyStep(dir) { historyRestore(historyIdx + dir); }
-
 function cyclePng(dir) {
   const scales = [1, 2, 4];
   const idx = scales.indexOf(state.exportScale);
   state.exportScale = scales[(idx + dir + scales.length) % scales.length];
   renderUI();
 }
-
 function exportTpx() {
-  const payload = {
-    version: 1,
-    history: history.slice(0, historyIdx + 1),  // only up to "now"
-    historyIdx,
-  };
+  const payload = { version: 1, history: history.slice(0, historyIdx + 1), historyIdx };
   const blob = new Blob([JSON.stringify(payload)], { type:'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = `tempolux_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  a.click(); URL.revokeObjectURL(a.href);
 }
-
 function importTpx() {
-  const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.tpx,application/json';
+  const input = document.createElement('input'); input.type = 'file'; input.accept = '.tpx,application/json';
   input.onchange = e => {
     const file = e.target.files[0]; if (!file) return;
     const reader = new FileReader();
@@ -689,8 +430,7 @@ function importTpx() {
       try {
         const payload = JSON.parse(ev.target.result);
         if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
-        history.length = 0;
-        payload.history.forEach(s => history.push(s));
+        history.length = 0; payload.history.forEach(s => history.push(s));
         historyRestore(payload.historyIdx ?? history.length - 1);
       } catch(err) { alert('Błąd importu: ' + err.message); }
     };
@@ -700,45 +440,18 @@ function importTpx() {
 }
 
 // ══════════════════════════════════════════════════════════════════════
-// MEMORY GUARD
+// MEMORY GUARD & ECS
 // ══════════════════════════════════════════════════════════════════════
-function clampWords(n) {
-  if (n.type !== 'tpx') return;
-  const maxWords = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
-  n.props.words = Math.max(1, Math.min(n.props.words, maxWords));
-}
-function totalBits() {
-  return ecs.nodes.filter(n => n.type==='tpx' && n.active)
-    .reduce((s, n) => s + n.props.words * n.props.steps, 0);
-}
-function maxBits() {
-  return ecs.nodes.filter(n => n.type==='tpx' && n.active).length * MAX_PTS;
-}
-
-// UI formatting helpers
+function clampWords(n) { if (n.type !== 'tpx') return; const maxWords = Math.floor(MAX_PTS / Math.max(1, n.props.steps)); n.props.words = Math.max(1, Math.min(n.props.words, maxWords)); }
+function maxBits() { return ecs.nodes.filter(n => n.type==='tpx' && n.active).length * MAX_PTS; }
 function formatPts(n) {
-  // Keep it intentionally simple and stable (used in HUD only)
   const x = Math.max(0, Math.floor(Number(n) || 0));
-  if (x >= 1_000_000) {
-    const m = x / 1_000_000;
-    return (Math.round(m * 10) / 10).toString().replace(/\.0$/, '') + 'M';
-  }
-  if (x >= 1_000) return Math.round(x / 1_000) + 'k';
-  return String(x);
+  if (x >= 1_000_000) { const m = x / 1_000_000; return (Math.round(m * 10) / 10).toString().replace(/\.0$/, '') + 'M'; }
+  if (x >= 1_000) return Math.round(x / 1_000) + 'k'; return String(x);
 }
-
-// ══════════════════════════════════════════════════════════════════════
-// ECS OPERATIONS
-// ══════════════════════════════════════════════════════════════════════
 function addNode(type) {
-  // Enforce hardware limit: max 8 of each type
   const count = ecs.nodes.filter(n => n.type === type).length;
-  if (count >= 8) {
-    // flash the status bar instead of alert
-    state.flashMsg = `max 8 ${TYPE_NAME[type]} (limit GPU)`;
-    setTimeout(() => { state.flashMsg = null; renderUI(); }, 2000);
-    renderUI(); return;
-  }
+  if (count >= 8) { state.flashMsg = `max 8 ${TYPE_NAME[type]} (limit GPU)`; setTimeout(() => { state.flashMsg = null; renderUI(); }, 2000); renderUI(); return; }
   snapshot();
   const typeCount = ecs.nodes.filter(n => n.type === type).length + 1;
   const id = newId();
@@ -746,31 +459,19 @@ function addNode(type) {
   let props = {};
   if (type === 'tpx') {
     name  = 'Tempolux';
-    props = { bits:0, seed:Date.now()>>>0, words:100, steps:500, stepLen:0.02, angle:0,
-              twist:false, resetH:true, x:0, y:0, head:0, drawMode:1, colMode:0,
-              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[], gtzExcludes:[] };
-  } else if (type === 'xpt') {
-    name  = 'Xulopmet';
-    props = { gravStr:0.5, x:0, y:0 };
-  } else if (type === 'stx') {
-    name  = 'Septix';
-    props = { shape:1, ltype:1, limitA:0.5, limitB:0.5, x:0, y:0 };
-  }
+    props = { bits:0, seed:Date.now()>>>0, words:100, steps:500, stepLen:0.02, angle:0, twist:false, resetH:true, x:0, y:0, head:0, drawMode:1, colMode:0, blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[], gtzExcludes:[] };
+  } else if (type === 'xpt') { name  = 'Xulopmet'; props = { gravStr:0.5, x:0, y:0 }; }
+  else if (type === 'stx') { name  = 'Septix'; props = { shape:1, ltype:1, limitA:0.5, limitB:0.5, x:0, y:0 }; }
   const newNode = { id, type, active:true, name, props };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
-  ecs.listCursor = ecs.nodes.length - 1;
-  ecs.ui.level = 0;
-  ecs.ui.focusNodeIdx = ecs.listCursor;
-  ecs.ui.cursor = 0;
+  ecs.listCursor = ecs.nodes.length - 1; ecs.ui.level = 0; ecs.ui.focusNodeIdx = ecs.listCursor; ecs.ui.cursor = 0;
   syncECS(true); buildRenderProps(); renderUI();
 }
-
 function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
   snapshot();
   const deadId = ecs.nodes[index].id;
-  // remove from any xptExcludes/gtzExcludes in other TPX nodes
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
     n.props.xptExcludes = (n.props.xptExcludes||[]).filter(id => id !== deadId);
@@ -778,704 +479,243 @@ function deleteNode(index) {
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
-  ecs.ui.level = 0;
-  ecs.ui.focusNodeIdx = ecs.listCursor;
-  ecs.ui.cursor = 0;
+  ecs.ui.level = 0; ecs.ui.focusNodeIdx = ecs.listCursor; ecs.ui.cursor = 0;
   syncECS(true); buildRenderProps(); renderUI();
 }
-
 function randomizeNode(n) {
   if (!n) return;
   snapshot();
   if (n.type === 'tpx') {
-    n.props.bits    = Math.floor(Math.random() * lists.bits.length);
-    n.props.seed    = Date.now()>>>0;
-    n.props.words   = 50 + Math.floor(Math.random()*500);
-    n.props.steps   = 200 + Math.floor(Math.random()*2000);
-    n.props.stepLen = 0.005 + Math.random()*0.08;
-    n.props.angle   = Math.random()*360;
-    n.props.twist   = Math.random()>0.5;
-    n.props.resetH  = Math.random()>0.5;
-    n.props.head    = Math.random()*360;
-    n.props.palSeed = Date.now()>>>0;
-    n.colors = genPalColors(n.props.palSeed);
-    clampWords(n);
-    syncECS(true);
-  } else if (n.type === 'xpt') {
-    n.props.gravStr = 0.05 + Math.random()*1.5;
-    syncECS(true);
-  } else if (n.type === 'stx') {
-    n.props.shape  = Math.floor(Math.random()*lists.shape.length);
-    n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
-    n.props.limitA = 0.1 + Math.random()*0.8;
-    n.props.limitB = 0.1 + Math.random()*0.8;
-    syncECS(true);
-  }
+    n.props.bits = Math.floor(Math.random() * lists.bits.length); n.props.seed = Date.now()>>>0;
+    n.props.words = 50 + Math.floor(Math.random()*500); n.props.steps = 200 + Math.floor(Math.random()*2000);
+    n.props.stepLen = 0.005 + Math.random()*0.08; n.props.angle = Math.random()*360; n.props.twist = Math.random()>0.5; n.props.resetH = Math.random()>0.5;
+    n.props.head = Math.random()*360; n.props.palSeed = Date.now()>>>0; n.colors = genPalColors(n.props.palSeed);
+    clampWords(n); syncECS(true);
+  } else if (n.type === 'xpt') { n.props.gravStr = 0.05 + Math.random()*1.5; syncECS(true);
+  } else if (n.type === 'stx') { n.props.shape = Math.floor(Math.random()*lists.shape.length); n.props.ltype = Math.floor(Math.random()*lists.ltype.length); n.props.limitA = 0.1+Math.random()*0.8; n.props.limitB = 0.1+Math.random()*0.8; syncECS(true); }
   buildRenderProps(); renderUI();
 }
+function randomizeAll() { snapshot(); historyLock = true; ecs.nodes.forEach(n => randomizeNode(n)); historyLock = false; }
 
-function randomizeAll() {
-  snapshot();
-  historyLock = true;
-  ecs.nodes.forEach(n => randomizeNode(n));
-  historyLock = false;
-}
-
-// ══════════════════════════════════════════════════════════════════════
-// SYNC ECS → ENGINE → GPU
-// ══════════════════════════════════════════════════════════════════════
 function syncECS(doCompute = false) {
-  engine.emitters.forEach(e => e.active = false);
-  engine.limits.forEach(l => l.active = false);
-  engine.gravs.forEach(g => g.active = false);
+  engine.emitters.forEach(e => e.active = false); engine.limits.forEach(l => l.active = false); engine.gravs.forEach(g => g.active = false);
+  let emIdx = 0, limIdx = 0, gravIdx = 0; const gtzSlotMap = {}; const xptSlotMap = {};
 
-  let emIdx = 0, limIdx = 0, gravIdx = 0;
-  const gtzSlotMap = {};
-  const xptSlotMap = {};
-
-  // Map GTZ → limit slots  (guard with explicit break — filter+forEach is buggy when counter is closure)
   for (const n of ecs.nodes) {
-    if (limIdx >= 8) break;
-    if (n.type !== 'stx' || !n.active) continue;
-    const l = engine.limits[limIdx];
-    l.active=true; l.shape=n.props.shape; l.type=n.props.ltype;
-    l.limitA=n.props.limitA; l.limitB=n.props.limitB; l.x=n.props.x; l.y=n.props.y;
-    gtzSlotMap[n.id] = limIdx++;
+    if (limIdx >= 8) break; if (n.type !== 'stx' || !n.active) continue;
+    const l = engine.limits[limIdx]; l.active=true; l.shape=n.props.shape; l.type=n.props.ltype; l.limitA=n.props.limitA; l.limitB=n.props.limitB; l.x=n.props.x; l.y=n.props.y; gtzSlotMap[n.id] = limIdx++;
   }
-
-  // Map XPT → grav slots
   for (const n of ecs.nodes) {
-    if (gravIdx >= 8) break;
-    if (n.type !== 'xpt' || !n.active) continue;
-    const g = engine.gravs[gravIdx];
-    g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr;
-    xptSlotMap[n.id] = gravIdx++;
+    if (gravIdx >= 8) break; if (n.type !== 'xpt' || !n.active) continue;
+    const g = engine.gravs[gravIdx]; g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr; xptSlotMap[n.id] = gravIdx++;
   }
-
-  // Map TPX → emitter slots
   for (const n of ecs.nodes) {
-    if (emIdx >= 8) break;
-    if (n.type !== 'tpx' || !n.active) continue;
-    clampWords(n);
-    const e = engine.emitters[emIdx];
-    e.active=true; e.tpxId=n.id;
-    // gen
-    e.bits=n.props.bits; e.seed=n.props.seed;
+    if (emIdx >= 8) break; if (n.type !== 'tpx' || !n.active) continue;
+    clampWords(n); const e = engine.emitters[emIdx]; e.active=true; e.tpxId=n.id; e.bits=n.props.bits; e.seed=n.props.seed;
     if (doCompute) state.tpxMachines[emIdx] = (n.props.bits===7) ? new PIGenerator() : new TPXMachine(n.props.seed);
-    // emit
-    e.x=n.props.x; e.y=n.props.y; e.head=n.props.head;
-    e.words=n.props.words; e.steps=n.props.steps; e.stepLen=n.props.stepLen;
-    e.angle=n.props.angle; e.twist=n.props.twist; e.resetH=n.props.resetH;
-    // mat
-    e.drawMode=n.props.drawMode; e.colMode=n.props.colMode;
-    e.blend=n.props.blend; e.alpha=n.props.alpha; e.lod=n.props.lod;
+    e.x=n.props.x; e.y=n.props.y; e.head=n.props.head; e.words=n.props.words; e.steps=n.props.steps; e.stepLen=n.props.stepLen; e.angle=n.props.angle; e.twist=n.props.twist; e.resetH=n.props.resetH;
+    e.drawMode=n.props.drawMode; e.colMode=n.props.colMode; e.blend=n.props.blend; e.alpha=n.props.alpha; e.lod=n.props.lod;
     if (n.colors) Object.assign(e, n.colors);
-    // Hue mode: use stable stream LUT color (instead of random palette seed)
-    if (n.props.colMode === 9) {
-      const ord = Math.max(0, getTpxOrdinal(n));
-      const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length];
-      Object.assign(e, hueGradientFromBase(base));
-    }
-    // mask: bit k = GTZ slot k excluded; bit k+8 = XPT slot k excluded
+    if (n.props.colMode === 9) { const ord = Math.max(0, getTpxOrdinal(n)); const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]; Object.assign(e, hueGradientFromBase(base)); }
     e.mask = 0;
-    for (const gid of (n.props.gtzExcludes||[])) {
-      if (gtzSlotMap[gid] !== undefined) e.mask |= (1 << gtzSlotMap[gid]);
-    }
-    for (const xid of (n.props.xptExcludes||[])) {
-      if (xptSlotMap[xid] !== undefined) e.mask |= (1 << (xptSlotMap[xid] + 8));
-    }
+    for (const gid of (n.props.gtzExcludes||[])) { if (gtzSlotMap[gid] !== undefined) e.mask |= (1 << gtzSlotMap[gid]); }
+    for (const xid of (n.props.xptExcludes||[])) { if (xptSlotMap[xid] !== undefined) e.mask |= (1 << (xptSlotMap[xid] + 8)); }
     emIdx++;
   }
 
-  if (doCompute) {
-    state.computing=true; state.computeProgress=0;
-    if (!state.accumulate) state.accClear=true;
-  } else {
-    state.computing=false; state.redrawAll=true;
-    if (!state.accumulate) state.accClear=true;
-  }
+  if (doCompute) { state.computing=true; state.computeProgress=0; if (!state.accumulate) state.accClear=true;
+  } else { state.computing=false; state.redrawAll=true; if (!state.accumulate) state.accClear=true; }
+  
+  state.pendingCapture = true;
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// BUILD RENDER PROPS
-// ══════════════════════════════════════════════════════════════════════
 function buildRenderProps() {
-  state.renderProps = [];
-  const n = ecs.nodes[ecs.listCursor];
-  if (!n) return;
-
-    // Header row 0: [Esc] Wróć — back to list
-  state.renderProps.push({ logic:'action_back', lbl:'Wróć', valStr:'', keys:['Escape'],
-    rawAttrs:`data-pidx="0" style="cursor:pointer"`, _backRow: true
-  });
-  // Header row 0b: Historia (z/x) — visible in level 1 too
-  {
-    const ht = Math.max(history.length, 1);
-    const hc = historyIdx + 1;
-    state.renderProps.push({ logic:'historia_l1', lbl:'Historia', valStr:`${hc}/${ht}`, keys:[],
-      front:{type:'wide', text:'z x'},
-      rawAttrs:`data-hist="1" style="cursor:pointer"`, _histRow: true
-    });
-  }
-  // Header row 1: Pokaż (visibility toggle, no keybind)
-  state.renderProps.push({ logic:'toggle_visible', lbl:'Pokaż', valStr:(ecs.nodes[ecs.listCursor]?.active ? 'TAK' : 'nie'),
-    keys:[], hl: !!ecs.nodes[ecs.listCursor]?.active,
-    rawAttrs:`data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`
-  });
-  // Row: Nazwa (rename)
-  state.renderProps.push({ logic:'action_rename', lbl:'Nazwa', valStr:n.name, keys:['\\'],
-    icon: (n.active ? '◉' : '◎'),
-    iconAttrs: `data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`,
-    rawAttrs: `data-pidx="2" style="cursor:pointer"`,
-    hl: true
-  });
+  state.renderProps = []; const n = ecs.nodes[ecs.listCursor]; if (!n) return;
+  state.renderProps.push({ logic:'action_back', lbl:'Wróć', valStr:'', keys:['Escape'], rawAttrs:`data-pidx="0" style="cursor:pointer"`, _backRow: true });
+  { const ht = Math.max(history.length, 1); const hc = historyIdx + 1; state.renderProps.push({ logic:'historia_l1', lbl:'Historia', valStr:`${hc}/${ht}`, keys:[], front:{type:'wide', text:'z x'}, rawAttrs:`data-hist="1" style="cursor:pointer"`, _histRow: true }); }
+  state.renderProps.push({ logic:'toggle_visible', lbl:'Pokaż', valStr:(ecs.nodes[ecs.listCursor]?.active ? 'TAK' : 'nie'), keys:[], hl: !!ecs.nodes[ecs.listCursor]?.active, rawAttrs:`data-vis-idx="${ecs.listCursor}" style="cursor:pointer"` });
+  state.renderProps.push({ logic:'action_rename', lbl:'Nazwa', valStr:n.name, keys:['\\'], icon: (n.active ? '◉' : '◎'), iconAttrs: `data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`, rawAttrs: `data-pidx="2" style="cursor:pointer"`, hl: true });
   state.renderProps.push({ logic:'action_random', lbl:'Wylosuj', valStr:'', keys:["'"] });
   NODE_PROPS[n.type].forEach(pKey => {
-    if (pKey.startsWith('_sep_')) {
-      state.renderProps.push({ logic:'groupbreak' });
-      return;
-    }
-    const pDef = PROP_DEF[pKey];
-    let val  = n.props[pKey];
-    let vStr = pDef.format ? pDef.format(val) : String(val);
-    if (pDef.type === 'list')   vStr = pDef.opts[val];
-    if (pDef.type === 'bool')   vStr = val ? 'TAK' : 'nie';
-    if (pDef.type === 'action') vStr = 'ENTER';
-    // words: show max
-    if (pKey === 'words') {
-      const maxW = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
-      vStr = val + '/' + maxW;
-    }
+    if (pKey.startsWith('_sep_')) { state.renderProps.push({ logic:'groupbreak' }); return; }
+    const pDef = PROP_DEF[pKey]; let val  = n.props[pKey]; let vStr = pDef.format ? pDef.format(val) : String(val);
+    if (pDef.type === 'list') vStr = pDef.opts[val]; if (pDef.type === 'bool') vStr = val ? 'TAK' : 'nie'; if (pDef.type === 'action') vStr = 'ENTER';
+    if (pKey === 'words') { const maxW = Math.floor(MAX_PTS / Math.max(1, n.props.steps)); vStr = val + '/' + maxW; }
     state.renderProps.push({ logic:'prop', key:pKey, lbl:pDef.lbl, valStr:vStr, keys:pDef.keys||[], def:pDef });
   });
 
-  // Connections for TPX
   if (n.type === 'tpx') {
-    const xpts = ecs.nodes.filter(x => x.type==='xpt');
-    const gtzs = ecs.nodes.filter(g => g.type==='stx');
+    const xpts = ecs.nodes.filter(x => x.type==='xpt'); const gtzs = ecs.nodes.filter(g => g.type==='stx');
     if (xpts.length || gtzs.length) {
       state.renderProps.push({ logic:'groupbreak' });
-      xpts.forEach(xpt => {
-        const excl = (n.props.xptExcludes||[]).includes(xpt.id);
-        state.renderProps.push({
-          logic:'toggle_xpt', targetId:xpt.id,
-          badge:{ text:getDisplayId(xpt), type:'xpt' },
-          lbl:xpt.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
-      });
-      gtzs.forEach(gtz => {
-        const excl = (n.props.gtzExcludes||[]).includes(gtz.id);
-        state.renderProps.push({
-          logic:'toggle_gtz', targetId:gtz.id,
-          badge:{ text:getDisplayId(gtz), type:'stx' },
-          lbl:gtz.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
-      });
+      xpts.forEach(xpt => { const excl = (n.props.xptExcludes||[]).includes(xpt.id); state.renderProps.push({ logic:'toggle_xpt', targetId:xpt.id, badge:{ text:getDisplayId(xpt), type:'xpt' }, lbl:xpt.name, valStr:excl?'nie':'TAK', hl:!excl }); });
+      gtzs.forEach(gtz => { const excl = (n.props.gtzExcludes||[]).includes(gtz.id); state.renderProps.push({ logic:'toggle_gtz', targetId:gtz.id, badge:{ text:getDisplayId(gtz), type:'stx' }, lbl:gtz.name, valStr:excl?'nie':'TAK', hl:!excl }); });
     }
   }
-  // Connections for XPT/GTZ: show which TPX are affected
   if (n.type === 'xpt' || n.type === 'stx') {
     const tpxs = ecs.nodes.filter(t => t.type==='tpx');
     if (tpxs.length) {
       state.renderProps.push({ logic:'groupbreak' });
       tpxs.forEach(tpx => {
         const excl = (tpx.props[n.type==='xpt'?'xptExcludes':'gtzExcludes']||[]).includes(n.id);
-        state.renderProps.push({
-          logic: n.type==='xpt' ? 'toggle_xpt_from' : 'toggle_gtz_from',
-          targetId:tpx.id,
-          badge:{ text:getDisplayId(tpx), type:'tpx', colors:tpx.colors },
-          lbl:tpx.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
+        state.renderProps.push({ logic: n.type==='xpt' ? 'toggle_xpt_from' : 'toggle_gtz_from', targetId:tpx.id, badge:{ text:getDisplayId(tpx), type:'tpx', colors:tpx.colors }, lbl:tpx.name, valStr:excl?'nie':'TAK', hl:!excl });
       });
     }
   }
-  // keep ui sane (clamped in renderUI)
   if (!ecs.ui) ecs.ui = { level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null };
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// ACTIONS
-// ══════════════════════════════════════════════════════════════════════
 function handleLogicAction(item, dir, forceAction) {
-  const n = ecs.nodes[ecs.listCursor];
-  const mul = state.mulMode;
-  if (!item) return;
-
-  if (item.logic === 'action_random') {
-    randomizeNode(n); return;
-  }
-  if (item.logic === 'action_rename') {
-    const name = prompt('Nowa nazwa:', n.name);
-    if (name) { n.name = name; buildRenderProps(); renderUI(); } return;
-  }
-  if (item.logic === 'toggle_visible') {
-    snapshot();
-    n.active = !n.active;
-    syncECS(true); buildRenderProps(); renderUI(); return;
-  }
+  const n = ecs.nodes[ecs.listCursor]; const mul = state.mulMode; if (!item) return;
+  if (item.logic === 'action_random') { randomizeNode(n); return; }
+  if (item.logic === 'action_rename') { const name = prompt('Nowa nazwa:', n.name); if (name) { n.name = name; buildRenderProps(); renderUI(); } return; }
+  if (item.logic === 'toggle_visible') { snapshot(); n.active = !n.active; syncECS(true); buildRenderProps(); renderUI(); return; }
 
   if (item.logic === 'prop') {
-    snapshot();
-    const { def, key } = item;
-    if (def.type === 'action' && forceAction) {
-      if (key === 'seed')    n.props.seed    = Date.now()>>>0;
-      if (key === 'palSeed') { n.props.palSeed = Date.now()>>>0; n.colors = genPalColors(n.props.palSeed); }
-    } else if (def.type === 'list' && dir !== 0) {
-      n.props[key] = (n.props[key] + dir + def.opts.length) % def.opts.length;
-    } else if (def.type === 'bool' && (forceAction || dir !== 0)) {
-      n.props[key] = !n.props[key];
-    } else if (def.step && dir !== 0) {
-      n.props[key] += def.step * dir * mul;
-      if (def.min !== undefined) n.props[key] = Math.max(def.min, n.props[key]);
-      if (def.max !== undefined) n.props[key] = Math.min(def.max, n.props[key]);
-    }
-    clampWords(n);
-    syncECS(RECOMPUTE_PROPS.has(key));
+    snapshot(); const { def, key } = item;
+    if (def.type === 'action' && forceAction) { if (key === 'seed') n.props.seed = Date.now()>>>0; if (key === 'palSeed') { n.props.palSeed = Date.now()>>>0; n.colors = genPalColors(n.props.palSeed); } }
+    else if (def.type === 'list' && dir !== 0) { n.props[key] = (n.props[key] + dir + def.opts.length) % def.opts.length; }
+    else if (def.type === 'bool' && (forceAction || dir !== 0)) { n.props[key] = !n.props[key]; }
+    else if (def.step && dir !== 0) { n.props[key] += def.step * dir * mul; if (def.min !== undefined) n.props[key] = Math.max(def.min, n.props[key]); if (def.max !== undefined) n.props[key] = Math.min(def.max, n.props[key]); }
+    clampWords(n); syncECS(RECOMPUTE_PROPS.has(key));
   }
 
-  // Toggle XPT connection from TPX perspective
-  if (item.logic === 'toggle_xpt' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const arr = n.props.xptExcludes = (n.props.xptExcludes||[]);
-    const idx = arr.indexOf(item.targetId);
-    if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
-    syncECS(true);
-  }
-  // Toggle GTZ connection from TPX perspective
-  if (item.logic === 'toggle_gtz' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const arr = n.props.gtzExcludes = (n.props.gtzExcludes||[]);
-    const idx = arr.indexOf(item.targetId);
-    if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
-    syncECS(true);
-  }
-  // Toggle from XPT/GTZ perspective (affects the TPX node)
-  if (item.logic === 'toggle_xpt_from' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const tpx = ecs.nodes.find(t => t.id === item.targetId);
-    if (tpx) {
-      const arr = tpx.props.xptExcludes = (tpx.props.xptExcludes||[]);
-      const idx = arr.indexOf(n.id);
-      if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
-      syncECS(true);
-    }
-  }
-  if (item.logic === 'toggle_gtz_from' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const tpx = ecs.nodes.find(t => t.id === item.targetId);
-    if (tpx) {
-      const arr = tpx.props.gtzExcludes = (tpx.props.gtzExcludes||[]);
-      const idx = arr.indexOf(n.id);
-      if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
-      syncECS(true);
-    }
-  }
-
+  if (item.logic === 'toggle_xpt' && (dir !== 0 || forceAction)) { snapshot(); const arr = n.props.xptExcludes = (n.props.xptExcludes||[]); const idx = arr.indexOf(item.targetId); if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId); syncECS(true); }
+  if (item.logic === 'toggle_gtz' && (dir !== 0 || forceAction)) { snapshot(); const arr = n.props.gtzExcludes = (n.props.gtzExcludes||[]); const idx = arr.indexOf(item.targetId); if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId); syncECS(true); }
+  if (item.logic === 'toggle_xpt_from' && (dir !== 0 || forceAction)) { snapshot(); const tpx = ecs.nodes.find(t => t.id === item.targetId); if (tpx) { const arr = tpx.props.xptExcludes = (tpx.props.xptExcludes||[]); const idx = arr.indexOf(n.id); if (idx >= 0) arr.splice(idx,1); else arr.push(n.id); syncECS(true); } }
+  if (item.logic === 'toggle_gtz_from' && (dir !== 0 || forceAction)) { snapshot(); const tpx = ecs.nodes.find(t => t.id === item.targetId); if (tpx) { const arr = tpx.props.gtzExcludes = (tpx.props.gtzExcludes||[]); const idx = arr.indexOf(n.id); if (idx >= 0) arr.splice(idx,1); else arr.push(n.id); syncECS(true); } }
   buildRenderProps(); renderUI();
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// RENDER UI
-// ══════════════════════════════════════════════════════════════════════
 function renderUI() {
+  if (state.hyperMode !== 0) {
+    hud.classList.add('hidden');
+    ovCtx.clearRect(0, 0, ov.width, ov.height);
+    return;
+  }
   if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
   hud.classList.remove('hidden');
 
-  // ── Primitive builders ──────────────────────────────────────────────
   function kb(text, cls) { return `<span class="kb${cls ? ' kb--'+cls : ''}">${text}</span>`; }
-  function thumbStyle(colors) {
-    if (!colors?.h0) return 'background:#222';
-    const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
-    return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
-  }
-  function tpxBadge(n) {
-    const ord = Math.max(0, getTpxOrdinal(n));
-    const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
-    const bg = thumbStyle(n.props.colMode===9 ? hueCols : n.colors);
-    const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
-    const glyph = n.props.drawMode === 0 ? '─' : '·';
-    const glyphBright = Math.round(85 + n.props.alpha * 170);
-    const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
-    return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
-  }
+  function thumbStyle(colors) { if (!colors?.h0) return 'background:#222'; const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`; return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`; }
+  function tpxBadge(n) { const ord = Math.max(0, getTpxOrdinal(n)); const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]); const bg = thumbStyle(n.props.colMode===9 ? hueCols : n.colors); const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)'; const glyph = n.props.drawMode === 0 ? '─' : '·'; const glyphBright = Math.round(85 + n.props.alpha * 170); const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`; return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`; }
 
-  function row({
-    active = false, muted = false, stat = false, warn = false,
-    front = null, label = '', value = '', hl = false,
-    icon = null, iconAttrs = '', rawAttrs = '',
-  } = {}) {
-    let cls = 'row';
-    if (active) cls += ' row--active';
-    if (muted)  cls += ' row--muted';
-    if (stat)   cls += ' row--stat';
-    if (warn)   cls += ' warn';
-
-    let frontHtml = '';
-    if (front?.type === 'key')   frontHtml = kb(front.text, front.ktype);
-    if (front?.type === 'key2')  frontHtml = (front.texts||[]).map(t => kb(t)).join('');
-    if (front?.type === 'thumb') frontHtml = front.html;
-    if (front?.type === 'wide')  frontHtml = `<span class="kb kb--wide">${front.text}</span>`;
-
-    const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
-    const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
+  function row({ active=false, muted=false, stat=false, warn=false, front=null, label='', value='', hl=false, icon=null, iconAttrs='', rawAttrs='' } = {}) {
+    let cls = 'row'; if (active) cls += ' row--active'; if (muted) cls += ' row--muted'; if (stat) cls += ' row--stat'; if (warn) cls += ' warn';
+    let frontHtml = ''; if (front?.type === 'key') frontHtml = kb(front.text, front.ktype); if (front?.type === 'key2') frontHtml = (front.texts||[]).map(t => kb(t)).join(''); if (front?.type === 'thumb') frontHtml = front.html; if (front?.type === 'wide') frontHtml = `<span class="kb kb--wide">${front.text}</span>`;
+    const valCls = 'row-val' + (hl ? ' row-val--hl' : ''); const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
     return `<div class="${cls}" ${rawAttrs}>${frontHtml}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
   }
 
-  // ── Build UI model (groups → rows) ──────────────────────────────────
-  const TYPE_ORDER = ['tpx','xpt','stx'];
-  const TYPE_LABEL = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
+  const TYPE_ORDER = ['tpx','xpt','stx']; const TYPE_LABEL = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
+  const groups = []; const flat = []; const pushGroup = rows => { groups.push(rows); for (const r of rows) flat.push(r); };
 
-  const groups = [];
-  const flat = [];
-  const pushGroup = rows => { groups.push(rows); for (const r of rows) flat.push(r); };
+  function nodeRow(nodeIdx) { const n = ecs.nodes[nodeIdx]; const dId = getDisplayId(n); const front = (n.type==='tpx' && n.colors) ? { type:'thumb', html:tpxBadge(n) } : { type:'key', text:dId, ktype:n.type }; return { kind:'node', nodeIdx, front, label:n.name, value:TYPE_LABEL[n.type] || n.type, icon:(n.active ? '●' : '○'), iconAttrs:`data-vis-idx="${nodeIdx}" style="cursor:pointer"`, rawAttrs:`data-idx="${nodeIdx}" style="cursor:pointer"` }; }
+  function actionRow({label, key, act, value=''}) { return { kind:'action', act, _key: key, front: key ? {type:'key', text:key} : null, label, value, rawAttrs:`data-action="${act}" style="cursor:pointer"` }; }
 
-  function nodeRow(nodeIdx) {
-    const n = ecs.nodes[nodeIdx];
-    const dId = getDisplayId(n);
-    const front = (n.type==='tpx' && n.colors) ? { type:'thumb', html:tpxBadge(n) } : { type:'key', text:dId, ktype:n.type };
-    return {
-      kind:'node', nodeIdx,
-      front,
-      label:n.name,
-      value:TYPE_LABEL[n.type] || n.type,
-      icon:(n.active ? '●' : '○'),
-      iconAttrs:`data-vis-idx="${nodeIdx}" style="cursor:pointer"`,
-      rawAttrs:`data-idx="${nodeIdx}" style="cursor:pointer"`
-    };
-  }
-
-  function actionRow({label, key, act, value=''}) {
-    return {
-      kind:'action', act, _key: key,
-      front: key ? {type:'key', text:key} : null,
-      label, value,
-      rawAttrs:`data-action="${act}" style="cursor:pointer"`
-    };
-  }
-
-  // Level 0 (root)
   if (ecs.ui.level === 0) {
-    const histTotal = Math.max(history.length, 1);
-    const histCur   = historyIdx + 1;
-    pushGroup([{
-      kind:'action', act:'hud', _key:'H',
-      front:{type:'key', text:'H'},
-      label:'Howaj',
-      value:'TPXPT',
-      rawAttrs:`data-action="hud" style="cursor:pointer"`
-    }, {
-      kind:'action', act:'grid', _key:'i',
-      front:{type:'key', text:'i'},
-      label:'Inwestygacja',
-      value: state.showGrid ? 'TAK':'nie',
-      rawAttrs:`data-action="grid" style="cursor:pointer"`
-    }, {
-      kind:'history', _key:null,
-      front:{type:'wide', text:'z x'},
-      label:'Historia',
-      value: `${histCur}/${histTotal}`,
-      rawAttrs:`data-hist="1" style="cursor:pointer"`
-    }]);
-
+    const histTotal = Math.max(history.length, 1); const histCur = historyIdx + 1;
+    pushGroup([{ kind:'action', act:'hud', _key:'H', front:{type:'key', text:'H'}, label:'Howaj', value:'TPXPT', rawAttrs:`data-action="hud" style="cursor:pointer"` }, { kind:'action', act:'grid', _key:'i', front:{type:'key', text:'i'}, label:'Inwestygacja', value: state.showGrid ? 'TAK':'nie', rawAttrs:`data-action="grid" style="cursor:pointer"` }, { kind:'history', _key:null, front:{type:'wide', text:'z x'}, label:'Historia', value: `${histCur}/${histTotal}`, rawAttrs:`data-hist="1" style="cursor:pointer"` }]);
     pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj Tempolux`,
-        value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
-        rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj Xulopmet`,
-        value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
-        rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj Septix`,
-        value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
-        rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
+      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj Tempolux`, value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '', rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
+      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj Xulopmet`, value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '', rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
+      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj Septix`, value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '', rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
-
-    // layers grouped by type
-    for (const t of TYPE_ORDER) {
-      const idxs = [];
-      for (let i=0;i<ecs.nodes.length;i++) if (ecs.nodes[i].type===t) idxs.push(i);
-      if (!idxs.length) continue;
-      pushGroup(idxs.map(nodeRow));
-    }
-
-    // globals
+    for (const t of TYPE_ORDER) { const idxs = []; for (let i=0;i<ecs.nodes.length;i++) if (ecs.nodes[i].type===t) idxs.push(i); if (!idxs.length) continue; pushGroup(idxs.map(nodeRow)); }
     const g = [];
-    g.push(actionRow({label:'Radom', key:"'", act:'random'}));
-    g.push(actionRow({label:'Akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
-    g.push(actionRow({label:'Wyczyść', key:'0', act:'clear'}));
-    g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
-    g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
-    g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` });
-    g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
-    g.push({kind:'stat', label:'GPU', value: `${Math.round(MAX_PTS*8*16/1024/1024)}MB`, front:null, rawAttrs:''});
-    g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:null,
-      rawAttrs:'', _cls:'stat-currently'});
-    g.push({kind:'stat', label:'maksymalnie', value: formatPts(maxBits()), front:null, rawAttrs:''});
+    g.push(actionRow({label:'Radom', key:"'", act:'random'})); g.push(actionRow({label:'Akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'})); g.push(actionRow({label:'Wyczyść', key:'0', act:'clear'})); g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]})); g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]})); g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
+    g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` }); g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` }); g.push({kind:'stat', label:'GPU', value: `${Math.round(MAX_PTS*8*16/1024/1024)}MB`, front:null, rawAttrs:''}); g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:null, rawAttrs:'', _cls:'stat-currently'}); g.push({kind:'stat', label:'maksymalnie', value: formatPts(maxBits()), front:null, rawAttrs:''});
     pushGroup(g);
-    // Export / Import (no keybindings)
     pushGroup([
       { kind:'action', act:'export', _key:null, front:null, label:'Eksport .tpx', value:'', rawAttrs:`data-action="export" style="cursor:pointer"` },
-      { kind:'action', act:'hyperpng', _key:null, front:null, label:'Eksport Hyper PNG', value:'tempolulu', rawAttrs:`data-action="hyperpng" style="cursor:pointer"` },
       { kind:'action', act:'import', _key:null, front:null, label:'Import .tpx',  value:'', rawAttrs:`data-action="import" style="cursor:pointer"` },
+      { kind:'action', act:'exphyper', _key:null, front:null, label:'Eksport Hyper', value:'64k', rawAttrs:`data-action="exphyper" style="cursor:pointer"` },
     ]);
   }
 
-  // Level 1 (node detail)
   if (ecs.ui.level === 1) {
-    buildRenderProps(); // fills state.renderProps (rename, random, props, toggles, groupbreaks)
-
-    let cur = [];
-    const flush = () => { if (cur.length) { pushGroup(cur); cur = []; } };
-
+    buildRenderProps(); let cur = []; const flush = () => { if (cur.length) { pushGroup(cur); cur = []; } };
     for (let idx=0; idx<state.renderProps.length; idx++) {
-      const p = state.renderProps[idx];
-      if (!p) continue;
-
+      const p = state.renderProps[idx]; if (!p) continue;
       if (p.logic === 'groupbreak') { flush(); continue; }
-
-      // Special: back row (Esc Wróć)
-      if (p.logic === 'action_back') {
-        cur.push({ kind:'back', pidx:idx, front:{type:'key', text:'Esc'}, label:'Wróć', value:'', rawAttrs:`data-pidx="${idx}" style="cursor:pointer"` });
-        continue;
-      }
-      // Special: historia row in level 1
-      if (p.logic === 'historia_l1') {
-        cur.push({ kind:'history', pidx:idx, front:{type:'wide', text:'z x'}, label:p.lbl, value:p.valStr,
-          rawAttrs:`data-lnav="${flat.length}" data-hist="1" style="cursor:pointer"` });
-        continue;
-      }
-
-      // Build front: badge > keys > empty
-      let front = null;
-      if (p.badge) {
-        if (p.badge.type === 'tpx' && p.badge.colors) {
-          front = { type:'thumb', html: `<span class="thumb" style="${thumbStyle(p.badge.colors)}"></span>` };
-        } else {
-          front = { type:'key', text: p.badge.text, ktype: p.badge.type };
-        }
-      } else if (p.keys?.length) {
-        front = (p.keys.length <= 1) ? { type:'key', text: p.keys[0] } : { type:'key2', texts:p.keys };
-      }
-
-      // Value
-      const value = (p.valStr ?? p.value ?? p.str ?? p.val ?? '');
-      const label = (p.lbl ?? p.label ?? p.key ?? '');
-
-      // Icon for visibility toggle (rename row)
-      const icon = p.icon || null;
-      const iconAttrs = p.iconAttrs || '';
-
-      cur.push({
-        kind: (p.logic === 'action_rename') ? 'rename' : 'prop',
-        pidx: idx,
-        front,
-        label,
-        value,
-        hl: !!p.hl,
-        icon,
-        iconAttrs,
-        rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
-      });
+      if (p.logic === 'action_back') { cur.push({ kind:'back', pidx:idx, front:{type:'key', text:'Esc'}, label:'Wróć', value:'', rawAttrs:`data-pidx="${idx}" style="cursor:pointer"` }); continue; }
+      if (p.logic === 'historia_l1') { cur.push({ kind:'history', pidx:idx, front:{type:'wide', text:'z x'}, label:p.lbl, value:p.valStr, rawAttrs:`data-lnav="${flat.length}" data-hist="1" style="cursor:pointer"` }); continue; }
+      let front = null; if (p.badge) { if (p.badge.type === 'tpx' && p.badge.colors) { front = { type:'thumb', html: `<span class="thumb" style="${thumbStyle(p.badge.colors)}"></span>` }; } else { front = { type:'key', text: p.badge.text, ktype: p.badge.type }; } } else if (p.keys?.length) { front = (p.keys.length <= 1) ? { type:'key', text: p.keys[0] } : { type:'key2', texts:p.keys }; }
+      const value = (p.valStr ?? p.value ?? p.str ?? p.val ?? ''); const label = (p.lbl ?? p.label ?? p.key ?? ''); const icon = p.icon || null; const iconAttrs = p.iconAttrs || '';
+      cur.push({ kind: (p.logic === 'action_rename') ? 'rename' : 'prop', pidx: idx, front, label, value, hl: !!p.hl, icon, iconAttrs, rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"` });
     }
     flush();
   }
 
-  // ── Cursor binding: focus new node row if requested ──────────────────
-  if (ecs.ui.level === 0 && ecs.ui.focusNodeIdx != null) {
-    const ni = ecs.ui.focusNodeIdx;
-    const idx = flat.findIndex(r => r.kind==='node' && r.nodeIdx===ni);
-    if (idx>=0) ecs.ui.cursor = idx;
-    ecs.ui.focusNodeIdx = null;
-  }
+  if (ecs.ui.level === 0 && ecs.ui.focusNodeIdx != null) { const ni = ecs.ui.focusNodeIdx; const idx = flat.findIndex(r => r.kind==='node' && r.nodeIdx===ni); if (idx>=0) ecs.ui.cursor = idx; ecs.ui.focusNodeIdx = null; }
+  ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.cursor)); state.uiFlat = flat;
 
-  // clamp cursor
-  ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.cursor));
-  state.uiFlat = flat;
-
-  // ── Render ──────────────────────────────────────────────────────────
-  let html = '';
-  let fi = 0;
+  let html = ''; let fi = 0;
   for (const gr of groups) {
     let ghtml = '';
     for (const r of gr) {
       const active = (fi === ecs.ui.cursor);
-      if (r.kind==='back') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='node') {
-        ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
-          front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='add') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='action') {
-        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='history') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='pngCycle') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='rename') {
-      } else if (r.kind==='ptsList') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='prop') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='stat') {
-        const statCls = r._cls || '';
-        const statHtml = row({ active:false, stat:true, front:r.front, label:r.label, value:r.value||'' });
-        // inject extra class if needed
-        ghtml += statCls ? statHtml.replace('row row--stat', `row row--stat ${statCls}`) : statHtml;
-      }
+      if (r.kind==='back') { ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='node') { ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active, front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='add') { ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='action') { const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid); ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='history') { ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='pngCycle') { ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='rename') {}
+      else if (r.kind==='ptsList') { ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='prop') { ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` }); }
+      else if (r.kind==='stat') { const statCls = r._cls || ''; const statHtml = row({ active:false, stat:true, front:r.front, label:r.label, value:r.value||'' }); ghtml += statCls ? statHtml.replace('row row--stat', `row row--stat ${statCls}`) : statHtml; }
       fi++;
     }
     html += `<div class="group">${ghtml}</div>`;
   }
-
   hud.innerHTML = `<div class="col col--single">${html}</div>`;
-
   drawInspect();
 }
 
 function drawInspect() {
-  ovCtx.clearRect(0, 0, ov.width, ov.height);
-  if (!state.showGrid) return;  // Inwestygacja toggle controls overlay independently
-
-  function w2s(wx, wy) {
-    const asp = canvas.width / canvas.height;
-    return [
-      ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width,
-      (1 - (wy + state.panY) * state.zoom) / 2 * ov.height
-    ];
-  }
+  ovCtx.clearRect(0, 0, ov.width, ov.height); if (!state.showGrid) return;
+  function w2s(wx, wy) { const asp = canvas.width / canvas.height; return [ ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width, (1 - (wy + state.panY) * state.zoom) / 2 * ov.height ]; }
   function w2sr(r) { return r * state.zoom / (canvas.width/canvas.height) * ov.width / 2; }
 
-  // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
   {
-    const asp = canvas.width / canvas.height;
-    const MINOR = 0.1;
-    const MAJOR = 1.0;
-    const xMin = -state.panX - asp / state.zoom;
-    const xMax = -state.panX + asp / state.zoom;
-    const yMin = -state.panY - 1 / state.zoom;
-    const yMax = -state.panY + 1 / state.zoom;
-
-    ovCtx.save();
-    ovCtx.font = '9px Menlo,monospace';
-
-    // Only draw minor grid when zoomed in enough (avoid clutter)
+    const asp = canvas.width / canvas.height; const MINOR = 0.1; const MAJOR = 1.0;
+    const xMin = -state.panX - asp / state.zoom; const xMax = -state.panX + asp / state.zoom; const yMin = -state.panY - 1 / state.zoom; const yMax = -state.panY + 1 / state.zoom;
+    ovCtx.save(); ovCtx.font = '9px Menlo,monospace';
     const pxPerMinor = MINOR * state.zoom / asp * ov.width / 2;
     if (pxPerMinor >= 6) {
-      ovCtx.strokeStyle = 'rgba(128,128,128,0.25)';
-      ovCtx.lineWidth = 0.5;
-      const x0m = Math.floor(xMin / MINOR) * MINOR;
-      for (let xw = x0m; xw <= xMax + MINOR; xw += MINOR) {
-        if (Math.abs(Math.round(xw / MAJOR) * MAJOR - xw) < MINOR * 0.01) continue;
-        const [sx] = w2s(xw, 0);
-        ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
-      }
-      const y0m = Math.floor(yMin / MINOR) * MINOR;
-      for (let yw = y0m; yw <= yMax + MINOR; yw += MINOR) {
-        if (Math.abs(Math.round(yw / MAJOR) * MAJOR - yw) < MINOR * 0.01) continue;
-        const [, sy] = w2s(0, yw);
-        ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
-      }
+      ovCtx.strokeStyle = 'rgba(128,128,128,0.25)'; ovCtx.lineWidth = 0.5;
+      const x0m = Math.floor(xMin / MINOR) * MINOR; for (let xw = x0m; xw <= xMax + MINOR; xw += MINOR) { if (Math.abs(Math.round(xw / MAJOR) * MAJOR - xw) < MINOR * 0.01) continue; const [sx] = w2s(xw, 0); ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke(); }
+      const y0m = Math.floor(yMin / MINOR) * MINOR; for (let yw = y0m; yw <= yMax + MINOR; yw += MINOR) { if (Math.abs(Math.round(yw / MAJOR) * MAJOR - yw) < MINOR * 0.01) continue; const [, sy] = w2s(0, yw); ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke(); }
     }
-
-    // Major grid (1.0) — mid-gray
-    ovCtx.strokeStyle = 'rgba(128,128,128,0.45)';
-    ovCtx.lineWidth = 0.75;
-    const x0M = Math.floor(xMin / MAJOR) * MAJOR;
-    for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
-      if (Math.abs(xw) < MAJOR * 0.01) continue;
-      const [sx] = w2s(xw, 0);
-      ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
-    }
-    const y0M = Math.floor(yMin / MAJOR) * MAJOR;
-    for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) {
-      if (Math.abs(yw) < MAJOR * 0.01) continue;
-      const [, sy] = w2s(0, yw);
-      ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
-    }
-
-    // Axes
-    const [ox, oy] = w2s(0, 0);
-    ovCtx.lineWidth = 1;
-    // X axis (horizontal) — blue
-    ovCtx.strokeStyle = 'rgba(80,140,255,0.55)';
-    ovCtx.beginPath(); ovCtx.moveTo(0, oy); ovCtx.lineTo(ov.width, oy); ovCtx.stroke();
-    // Y axis (vertical) — red
-    ovCtx.strokeStyle = 'rgba(255,80,80,0.55)';
-    ovCtx.beginPath(); ovCtx.moveTo(ox, 0); ovCtx.lineTo(ox, ov.height); ovCtx.stroke();
-
-    // Origin dot — white
-    ovCtx.fillStyle = 'rgba(255,255,255,0.75)';
-    ovCtx.beginPath(); ovCtx.arc(ox, oy, 2.5, 0, Math.PI*2); ovCtx.fill();
-
-    // Unit labels on major grid lines (1Dł units)
+    ovCtx.strokeStyle = 'rgba(128,128,128,0.45)'; ovCtx.lineWidth = 0.75;
+    const x0M = Math.floor(xMin / MAJOR) * MAJOR; for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) { if (Math.abs(xw) < MAJOR * 0.01) continue; const [sx] = w2s(xw, 0); ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke(); }
+    const y0M = Math.floor(yMin / MAJOR) * MAJOR; for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) { if (Math.abs(yw) < MAJOR * 0.01) continue; const [, sy] = w2s(0, yw); ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke(); }
+    const [ox, oy] = w2s(0, 0); ovCtx.lineWidth = 1; ovCtx.strokeStyle = 'rgba(80,140,255,0.55)'; ovCtx.beginPath(); ovCtx.moveTo(0, oy); ovCtx.lineTo(ov.width, oy); ovCtx.stroke();
+    ovCtx.strokeStyle = 'rgba(255,80,80,0.55)'; ovCtx.beginPath(); ovCtx.moveTo(ox, 0); ovCtx.lineTo(ox, ov.height); ovCtx.stroke();
+    ovCtx.fillStyle = 'rgba(255,255,255,0.75)'; ovCtx.beginPath(); ovCtx.arc(ox, oy, 2.5, 0, Math.PI*2); ovCtx.fill();
     const pxPerMajor = MAJOR * state.zoom / asp * ov.width / 2;
     if (pxPerMajor >= 40) {
-      ovCtx.fillStyle = 'rgba(128,128,128,0.55)';
-      ovCtx.textAlign = 'center';
-      // X axis labels
-      for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
-        if (Math.abs(xw) < MAJOR * 0.01) continue;
-        const [sx] = w2s(xw, 0);
-        const label = Number(xw.toFixed(4)) % 1 === 0 ? xw.toFixed(0) : xw.toFixed(1);
-        ovCtx.fillText(label, sx, Math.min(ov.height - 3, Math.max(11, oy - 3)));
-      }
-      // Y axis labels
+      ovCtx.fillStyle = 'rgba(128,128,128,0.55)'; ovCtx.textAlign = 'center';
+      for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) { if (Math.abs(xw) < MAJOR * 0.01) continue; const [sx] = w2s(xw, 0); const label = Number(xw.toFixed(4)) % 1 === 0 ? xw.toFixed(0) : xw.toFixed(1); ovCtx.fillText(label, sx, Math.min(ov.height - 3, Math.max(11, oy - 3))); }
       ovCtx.textAlign = 'left';
-      for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) {
-        if (Math.abs(yw) < MAJOR * 0.01) continue;
-        const [, sy] = w2s(0, yw);
-        const label = Number(yw.toFixed(4)) % 1 === 0 ? yw.toFixed(0) : yw.toFixed(1);
-        ovCtx.fillText(label, Math.min(ov.width - 20, Math.max(2, ox + 3)), sy + 9);
-      }
+      for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) { if (Math.abs(yw) < MAJOR * 0.01) continue; const [, sy] = w2s(0, yw); const label = Number(yw.toFixed(4)) % 1 === 0 ? yw.toFixed(0) : yw.toFixed(1); ovCtx.fillText(label, Math.min(ov.width - 20, Math.max(2, ox + 3)), sy + 9); }
     }
-
     ovCtx.restore();
   }
 
   ecs.nodes.forEach((n, i) => {
-    if (!n.active) return;
-    const isSel = i === ecs.listCursor;
-    const col = isSel ? '#ef4444' : 'rgba(255,255,255,0.35)';
-    ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : 0.75;
-    ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
-
-    if (n.type === 'stx') {
-      const [cx,cy] = w2s(n.props.x, n.props.y);
-      ovCtx.setLineDash([4,4]); ovCtx.beginPath();
-      if (n.props.shape === 2) ovCtx.arc(cx,cy,w2sr(n.props.limitA),0,Math.PI*2);
-      else { const rw=w2sr(n.props.limitA),rh=w2sr(n.props.limitB); ovCtx.rect(cx-rw,cy-rh,rw*2,rh*2); }
-      ovCtx.stroke(); ovCtx.setLineDash([]);
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, cx+6, cy-6);
-    }
-    if (n.type === 'xpt') {
-      const [gx,gy] = w2s(n.props.x, n.props.y);
-      const r = 10 + Math.abs(n.props.gravStr)*8;
-      ovCtx.beginPath(); ovCtx.arc(gx,gy,r,0,Math.PI*2); ovCtx.stroke();
-      ovCtx.beginPath(); ovCtx.moveTo(gx-6,gy); ovCtx.lineTo(gx+6,gy); ovCtx.moveTo(gx,gy-6); ovCtx.lineTo(gx,gy+6); ovCtx.stroke();
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, gx+14, gy-4);
-    }
-    if (n.type === 'tpx') {
-      const [ex,ey] = w2s(n.props.x, n.props.y);
-      const sz = isSel ? 8 : 5;
-      ovCtx.beginPath(); ovCtx.moveTo(ex-sz,ey-sz); ovCtx.lineTo(ex+sz,ey+sz); ovCtx.moveTo(ex+sz,ey-sz); ovCtx.lineTo(ex-sz,ey+sz); ovCtx.stroke();
-      const hRad = n.props.head * Math.PI/180;
-      ovCtx.beginPath(); ovCtx.moveTo(ex,ey); ovCtx.lineTo(ex+Math.cos(hRad)*20, ey-Math.sin(hRad)*20); ovCtx.stroke();
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, ex+10, ey-8);
-    }
+    if (!n.active) return; const isSel = i === ecs.listCursor; const col = isSel ? '#ef4444' : 'rgba(255,255,255,0.35)'; ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : 0.75; ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
+    if (n.type === 'stx') { const [cx,cy] = w2s(n.props.x, n.props.y); ovCtx.setLineDash([4,4]); ovCtx.beginPath(); if (n.props.shape === 2) ovCtx.arc(cx,cy,w2sr(n.props.limitA),0,Math.PI*2); else { const rw=w2sr(n.props.limitA),rh=w2sr(n.props.limitB); ovCtx.rect(cx-rw,cy-rh,rw*2,rh*2); } ovCtx.stroke(); ovCtx.setLineDash([]); if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, cx+6, cy-6); }
+    if (n.type === 'xpt') { const [gx,gy] = w2s(n.props.x, n.props.y); const r = 10 + Math.abs(n.props.gravStr)*8; ovCtx.beginPath(); ovCtx.arc(gx,gy,r,0,Math.PI*2); ovCtx.stroke(); ovCtx.beginPath(); ovCtx.moveTo(gx-6,gy); ovCtx.lineTo(gx+6,gy); ovCtx.moveTo(gx,gy-6); ovCtx.lineTo(gx,gy+6); ovCtx.stroke(); if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, gx+14, gy-4); }
+    if (n.type === 'tpx') { const [ex,ey] = w2s(n.props.x, n.props.y); const sz = isSel ? 8 : 5; ovCtx.beginPath(); ovCtx.moveTo(ex-sz,ey-sz); ovCtx.lineTo(ex+sz,ey+sz); ovCtx.moveTo(ex+sz,ey-sz); ovCtx.lineTo(ex-sz,ey+sz); ovCtx.stroke(); const hRad = n.props.head * Math.PI/180; ovCtx.beginPath(); ovCtx.moveTo(ex,ey); ovCtx.lineTo(ex+Math.cos(hRad)*20, ey-Math.sin(hRad)*20); ovCtx.stroke(); if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, ex+10, ey-8); }
   });
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// INPUT
-// ══════════════════════════════════════════════════════════════════════
-
-// Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
 function dispatchAction(act, dir = 1) {
   if (act === 'export') { exportTpx(); return; }
   if (act === 'import') { importTpx(); return; }
-  if (act === 'hyperpng') { exportHyperPNG(); return; }
+  if (act === 'exphyper') { exportHyper(); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
@@ -1487,619 +727,313 @@ function dispatchAction(act, dir = 1) {
   if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
 
-// execLeftItem: handles ptsList cycling, node navigation etc.
 function execLeftItem(item, dir = 0, force = false) {
   if (!item) return;
-  if (item.kind === 'node') {
-    ecs.listCursor = item.nodeIdx;
-    buildRenderProps();
-    if (force) { ecs.ui.level = 1; ecs.ui.returnCursor = ecs.ui.cursor; ecs.ui.returnNodeIdx = ecs.listCursor; ecs.ui.cursor = 0; }
-    renderUI();
-    return;
-  }
-  if (item.kind === 'add') {
-    if (force) addNode(item.type);
-    return;
-  }
-  if (item.kind === 'ptsList') {
-    const curIdx = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
-    const step = (dir !== 0 ? dir : (force ? 1 : 0));
-    if (step === 0) return;
-    const nextIdx = (curIdx + step + PTS_PRESETS.length) % PTS_PRESETS.length;
-    reinitGPU(PTS_PRESETS[nextIdx]);
-    return;
-  }
-  if (item.kind === 'action') {
-    dispatchAction(item.act, dir||1);
-  }
+  if (item.kind === 'node') { ecs.listCursor = item.nodeIdx; buildRenderProps(); if (force) { ecs.ui.level = 1; ecs.ui.returnCursor = ecs.ui.cursor; ecs.ui.returnNodeIdx = ecs.listCursor; ecs.ui.cursor = 0; } renderUI(); return; }
+  if (item.kind === 'add') { if (force) addNode(item.type); return; }
+  if (item.kind === 'ptsList') { const curIdx = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS)); const step = (dir !== 0 ? dir : (force ? 1 : 0)); if (step === 0) return; const nextIdx = (curIdx + step + PTS_PRESETS.length) % PTS_PRESETS.length; reinitGPU(PTS_PRESETS[nextIdx]); return; }
+  if (item.kind === 'action') { dispatchAction(item.act, dir||1); }
 }
 
 window.addEventListener("keydown", e => {
-  const kRaw = e.key;
-  const k = (kRaw.length === 1) ? kRaw : kRaw;
-
-  // Ignore when typing in prompt (we don't use inputs, but keep future-proof)
+  const kRaw = e.key; const k = kRaw;
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  const rows = state.uiFlat || []; const cur = rows[ecs.ui.cursor];
 
-  const rows = state.uiFlat || [];
-  const cur = rows[ecs.ui.cursor];
-
-  // ── Global shortcuts (always) ───────────────────────────────────────
+  if (k === ' ') {
+    e.preventDefault();
+    state.hyperMode = (state.hyperMode + 1) % 3;
+    renderUI();
+    state.presentDirty = true;
+    return;
+  }
   if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  // Historia: z = back, x = forward — global at all levels
   if (k === 'z' || k === 'Z') { e.preventDefault(); historyStep(-1); return; }
   if (k === 'x' || k === 'X') { e.preventDefault(); historyStep(1);  return; }
 
-  // ── Navigation ──────────────────────────────────────────────────────
-  if (k === 'Escape') {
-    if (ecs.ui.level === 1) {
-      ecs.ui.level = 0;
-      ecs.ui.cursor = ecs.ui.returnCursor || 0;
-      renderUI();
-    }
-    return;
-  }
+  if (k === 'Escape') { if (ecs.ui.level === 1) { ecs.ui.level = 0; ecs.ui.cursor = ecs.ui.returnCursor || 0; renderUI(); } return; }
+  if (k === 'Tab') { e.preventDefault(); return; }
+  if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); ecs.ui.cursor += (k === 'ArrowUp' ? -1 : 1); ecs.ui.cursor = Math.max(0, Math.min(rows.length-1, ecs.ui.cursor)); const r = rows[ecs.ui.cursor]; if (ecs.ui.level === 0 && r?.kind === 'node') ecs.listCursor = r.nodeIdx; renderUI(); return; }
 
-  if (k === 'Tab') { e.preventDefault(); /* single column → no pane */ return; }
-
-  if (k === 'ArrowUp' || k === 'ArrowDown') {
-    e.preventDefault();
-    ecs.ui.cursor += (k === 'ArrowUp' ? -1 : 1);
-    ecs.ui.cursor = Math.max(0, Math.min(rows.length-1, ecs.ui.cursor));
-    // keep listCursor in sync when hovering nodes in root
-    const r = rows[ecs.ui.cursor];
-    if (ecs.ui.level === 0 && r?.kind === 'node') ecs.listCursor = r.nodeIdx;
-    renderUI();
-    return;
-  }
-
-  // ── Enter actions ───────────────────────────────────────────────────
   if (k === 'Enter') {
-    e.preventDefault();
-    if (!cur) return;
-
+    e.preventDefault(); if (!cur) return;
     if (ecs.ui.level === 0) {
-      if (cur.kind === 'node') {
-        ecs.listCursor = cur.nodeIdx;
-        ecs.ui.returnCursor = ecs.ui.cursor;
-        ecs.ui.returnNodeIdx = cur.nodeIdx;
-        ecs.ui.level = 1;
-        ecs.ui.cursor = 0; // rename row
-        renderUI();
-        return;
-      }
+      if (cur.kind === 'node') { ecs.listCursor = cur.nodeIdx; ecs.ui.returnCursor = ecs.ui.cursor; ecs.ui.returnNodeIdx = cur.nodeIdx; ecs.ui.level = 1; ecs.ui.cursor = 0; renderUI(); return; }
       if (cur.kind === 'add') { addNode(cur.addType); return; }
       if (cur.kind === 'action') { dispatchAction(cur.act, 1); return; }
       if (cur.kind === 'pngCycle') { exportPNG(state.exportScale); return; }
-      if (cur.kind === 'history') return; // Enter on historia does nothing
+      if (cur.kind === 'history') return;
       return;
     }
-
-    // level 1
     if (ecs.ui.level === 1) {
-      if (cur.kind === 'back') {
-        ecs.ui.level = 0;
-        ecs.ui.cursor = ecs.ui.returnCursor || 0;
-        renderUI();
-        return;
-      }
-      if (cur.kind === 'rename') {
-        // mimic old rename action
-        const n = ecs.nodes[ecs.listCursor];
-        const nn = prompt('Nazwa warstwy:', n?.name || '');
-        if (nn != null && n) { snapshot(); n.name = (nn+'').trim() || n.name; syncECS(false); }
-        renderUI();
-        return;
-      }
-      if (cur.kind === 'prop') {
-        const item = state.renderProps[cur.pidx];
-        if (!item) return;
-        // enter on action/bool toggles
-        const t = item.def?.type;
-        if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random') {
-          handleLogicAction(item, 1, true);
-          return;
-        }
-        // enter on list → cycle forward
-        if (t === 'list') { handleLogicAction(item, 1, false); return; }
-      }
+      if (cur.kind === 'back') { ecs.ui.level = 0; ecs.ui.cursor = ecs.ui.returnCursor || 0; renderUI(); return; }
+      if (cur.kind === 'rename') { const n = ecs.nodes[ecs.listCursor]; const nn = prompt('Nazwa warstwy:', n?.name || ''); if (nn != null && n) { snapshot(); n.name = (nn+'').trim() || n.name; syncECS(false); } renderUI(); return; }
+      if (cur.kind === 'prop') { const item = state.renderProps[cur.pidx]; if (!item) return; const t = item.def?.type; if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random') { handleLogicAction(item, 1, true); return; } if (t === 'list') { handleLogicAction(item, 1, false); return; } }
     }
     return;
   }
 
-  // ── Left/Right ────────────────────────────────────────────────────────
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
-    const dir = (k === 'ArrowRight') ? 1 : -1;
-    e.preventDefault();
-
-    // Historia row: left/right = step through history (any level)
+    const dir = (k === 'ArrowRight') ? 1 : -1; e.preventDefault();
     if (cur?.kind === 'history') { historyStep(dir); return; }
-
-    // Level 0: pngCycle arrows cycle scale
     if (ecs.ui.level === 0 && cur?.kind === 'pngCycle') { cyclePng(dir); return; }
-
-    // Level 0: cycle action values
-    if (ecs.ui.level === 0 && cur?.kind === 'action') {
-      dispatchAction(cur.act, dir);
-      return;
-    }
-    // Level 0: node rows — left/right toggle visibility
-    if (ecs.ui.level === 0 && cur?.kind === 'node') {
-      snapshot(); ecs.nodes[cur.nodeIdx].active = !ecs.nodes[cur.nodeIdx].active;
-      syncECS(true); renderUI(); return;
-    }
-
+    if (ecs.ui.level === 0 && cur?.kind === 'action') { dispatchAction(cur.act, dir); return; }
+    if (ecs.ui.level === 0 && cur?.kind === 'node') { snapshot(); ecs.nodes[cur.nodeIdx].active = !ecs.nodes[cur.nodeIdx].active; syncECS(true); renderUI(); return; }
     if (ecs.ui.level !== 1) return;
-
-    // Historia row in level 1
     if (cur?.kind === 'history') { historyStep(dir); return; }
-    // PNG cycle in level 1 (shouldn't be there but guard)
     if (cur?.kind === 'pngCycle') { cyclePng(dir); return; }
-
     if (!cur || cur.kind !== 'prop') return;
-
-    const item = state.renderProps[cur.pidx];
-    if (!item) return;
-
-    const t = item.def?.type;
-    if (t === 'action') return;
+    const item = state.renderProps[cur.pidx]; if (!item) return;
+    const t = item.def?.type; if (t === 'action') return;
     if (item.logic?.startsWith('toggle_') || t === 'bool') { handleLogicAction(item, 1, true); return; }
-    handleLogicAction(item, dir, false);
-    return;
+    handleLogicAction(item, dir, false); return;
   }
 
-  // ── Delete node ─────────────────────────────────────────────────────
-  if (k === 'Delete' || k === 'Backspace') {
-    if (ecs.ui.level === 0) { e.preventDefault(); deleteNode(ecs.listCursor); return; }
-  }
+  if (k === 'Delete' || k === 'Backspace') { if (ecs.ui.level === 0) { e.preventDefault(); deleteNode(ecs.listCursor); return; } }
 
-  // ── Level 0 single-key shortcuts ────────────────────────────────────
   if (ecs.ui.level === 0 && kRaw.length === 1) {
-    if (kRaw === '1') { addNode('tpx'); return; }
-    if (kRaw === '2') { addNode('xpt'); return; }
-    if (kRaw === '3') { addNode('stx'); return; }
-    const flatRows = state.uiFlat || [];
-    const hit = flatRows.find(r => r._key === kRaw);
-    if (hit?.kind === 'action') {
-      ecs.ui.cursor = flatRows.indexOf(hit);
-      dispatchAction(hit.act, 1);
-      return;
-    }
+    if (kRaw === '1') { addNode('tpx'); return; } if (kRaw === '2') { addNode('xpt'); return; } if (kRaw === '3') { addNode('stx'); return; }
+    const flatRows = state.uiFlat || []; const hit = flatRows.find(r => r._key === kRaw);
+    if (hit?.kind === 'action') { ecs.ui.cursor = flatRows.indexOf(hit); dispatchAction(hit.act, 1); return; }
     return;
   }
-
-  // ── Prop hotkeys (level 1 only) ─────────────────────────────────────
   if (ecs.ui.level === 1 && kRaw.length === 1) {
-    // find prop that lists this key
     const fi = state.renderProps.findIndex(p => (p.keys||[]).includes(kRaw));
     if (fi >= 0) {
-      ecs.ui.cursor = (state.uiFlat||[]).findIndex(r => r.kind==='prop' && r.pidx===fi);
-      if (ecs.ui.cursor < 0) ecs.ui.cursor = 0;
+      ecs.ui.cursor = (state.uiFlat||[]).findIndex(r => r.kind==='prop' && r.pidx===fi); if (ecs.ui.cursor < 0) ecs.ui.cursor = 0;
       const item = state.renderProps[fi];
-      // special logics
       if (item.logic === 'action_rename') { handleLogicAction(item, 1, true); return; }
       if (item.logic === 'action_random') { handleLogicAction(item, 1, true); return; }
-      const pd = item.def;
-      if (!pd) { renderUI(); return; }
-      const leftKey = pd.keys?.[0] === kRaw;
-      const dir = leftKey ? -1 : 1;
-      if (pd.type === 'action') handleLogicAction(item, 1, true);
-      else if (pd.type === 'bool') handleLogicAction(item, 1, true);
-      else handleLogicAction(item, dir, false);
-      return;
+      const pd = item.def; if (!pd) { renderUI(); return; }
+      const leftKey = pd.keys?.[0] === kRaw; const dir = leftKey ? -1 : 1;
+      if (pd.type === 'action') handleLogicAction(item, 1, true); else if (pd.type === 'bool') handleLogicAction(item, 1, true); else handleLogicAction(item, dir, false); return;
     }
   }
 });
 
-
-// HUD mouse events (delegation)
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
-
-  // Vis toggle on layer row icon
   const visEl = e.target.closest('[data-vis-idx]');
-  if (visEl) {
-    snapshot();
-    const ni = +visEl.dataset.visIdx;
-    ecs.listCursor = ni;
-    ecs.nodes[ni].active = !ecs.nodes[ni].active;
-    syncECS(true); renderUI(); return;
-  }
-
-  // PNG cycle row: click = cycle scale, shift+click = export
+  if (visEl) { snapshot(); const ni = +visEl.dataset.visIdx; ecs.listCursor = ni; ecs.nodes[ni].active = !ecs.nodes[ni].active; syncECS(true); renderUI(); return; }
   const pngRow = e.target.closest('[data-png]');
-  if (pngRow) {
-    if (e.shiftKey) { exportPNG(state.exportScale); }
-    else            { cyclePng(1); }
-    return;
-  }
-
-  // Point budget preset list
+  if (pngRow) { if (e.shiftKey) { exportPNG(state.exportScale); } else { cyclePng(1); } return; }
   const ptsl = e.target.closest('[data-ptsl]');
   if (ptsl) { execLeftItem({kind:'ptsList'}, 1, true); return; }
-
-  // Node row
   const layerRow = e.target.closest('.row[data-idx]');
   if (layerRow) {
-    const idx = +layerRow.dataset.idx;
-    const lnav = layerRow.dataset.lnav ? +layerRow.dataset.lnav : 0;
-    ecs.listCursor = idx;
-
-    if (ecs.ui.level === 0) {
-      // single click selects; second click enters detail
-      if (ecs.ui.cursor === lnav && ecs.ui.returnNodeIdx === idx) {
-        ecs.ui.returnCursor = lnav;
-        ecs.ui.returnNodeIdx = idx;
-        ecs.ui.level = 1;
-        ecs.ui.cursor = 0;
-      } else {
-        ecs.ui.cursor = lnav;
-        ecs.ui.returnNodeIdx = idx;
-      }
-      renderUI();
-      return;
-    }
+    const idx = +layerRow.dataset.idx; const lnav = layerRow.dataset.lnav ? +layerRow.dataset.lnav : 0; ecs.listCursor = idx;
+    if (ecs.ui.level === 0) { if (ecs.ui.cursor === lnav && ecs.ui.returnNodeIdx === idx) { ecs.ui.returnCursor = lnav; ecs.ui.returnNodeIdx = idx; ecs.ui.level = 1; ecs.ui.cursor = 0; } else { ecs.ui.cursor = lnav; ecs.ui.returnNodeIdx = idx; } renderUI(); return; }
     return;
   }
-
-  // Historia row click — step back/forward
   const histRow = e.target.closest('.row[data-hist]');
-  if (histRow) {
-    const rect = histRow.getBoundingClientRect();
-    historyStep(e.clientX < rect.left + rect.width / 2 ? -1 : 1);
-    return;
-  }
-
-  // Add node
+  if (histRow) { const rect = histRow.getBoundingClientRect(); historyStep(e.clientX < rect.left + rect.width / 2 ? -1 : 1); return; }
   const addRow = e.target.closest('[data-addtype]');
   if (addRow) { ecs.ui.level = 0; ecs.ui.cursor = +addRow.dataset.lnav || 0; addNode(addRow.dataset.addtype); return; }
-
-  // Action
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn) { dispatchAction(actionBtn.dataset.action, 1); return; }
-
-  // Prop row click
   const propRow = e.target.closest('.row[data-pidx]');
   if (propRow) {
-    if (ecs.ui.level !== 1) return;
-    const pidx = +propRow.dataset.pidx;
-    const item = state.renderProps[pidx];
-    if (!item) return;
-    // move cursor to clicked row
-    const lnav = propRow.dataset.lnav ? +propRow.dataset.lnav : 0;
-    ecs.ui.cursor = lnav;
-
-    // Back row
-    if (item.logic === 'action_back') {
-      ecs.ui.level = 0;
-      ecs.ui.cursor = ecs.ui.returnCursor || 0;
-      renderUI(); return;
-    }
-
-    const t = item.def?.type;
-    if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true);
-    else if (t === 'list') handleLogicAction(item, 1, false);
-    renderUI();
+    if (ecs.ui.level !== 1) return; const pidx = +propRow.dataset.pidx; const item = state.renderProps[pidx]; if (!item) return;
+    const lnav = propRow.dataset.lnav ? +propRow.dataset.lnav : 0; ecs.ui.cursor = lnav;
+    if (item.logic === 'action_back') { ecs.ui.level = 0; ecs.ui.cursor = ecs.ui.returnCursor || 0; renderUI(); return; }
+    const t = item.def?.type; if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true); else if (t === 'list') handleLogicAction(item, 1, false); renderUI();
   }
 });
 
 hud.addEventListener('wheel', e => {
-  // Historia row scroll
   const histRow = e.target.closest('.row[data-hist]');
-  if (histRow) {
-    e.preventDefault(); e.stopPropagation();
-    historyStep(e.deltaY > 0 ? -1 : 1);
-    return;
-  }
+  if (histRow) { e.preventDefault(); e.stopPropagation(); historyStep(e.deltaY > 0 ? -1 : 1); return; }
   const rotRow = e.target.closest('.row[data-action="rot"]');
-  if (rotRow) {
-    e.preventDefault(); e.stopPropagation();
-    state.sceneRot = ((state.sceneRot - (e.deltaY < 0 ? 1 : -1) + 360) % 360);
-    syncECS(false); renderUI(); return;
-  }
-  const row = e.target.closest('.row[data-pidx]');
-  if (!row) return;
-  if (ecs.ui.level !== 1) return;
-  e.preventDefault(); e.stopPropagation();
-  const pidx = +row.dataset.pidx;
-  const item = state.renderProps[pidx];
-  if (!item || !item.def?.step) return;
-  const lnav = row.dataset.lnav ? +row.dataset.lnav : ecs.ui.cursor;
-  ecs.ui.cursor = lnav;
-  // wheel always nudges numeric/stepped values; ignore actions
-  if (item.def.type === 'action') return;
-  handleLogicAction(item, e.deltaY<0?1:-1, false);
-}, { passive:false }
-);
+  if (rotRow) { e.preventDefault(); e.stopPropagation(); state.sceneRot = ((state.sceneRot - (e.deltaY < 0 ? 1 : -1) + 360) % 360); syncECS(false); renderUI(); return; }
+  const row = e.target.closest('.row[data-pidx]'); if (!row) return; if (ecs.ui.level !== 1) return; e.preventDefault(); e.stopPropagation();
+  const pidx = +row.dataset.pidx; const item = state.renderProps[pidx]; if (!item || !item.def?.step) return;
+  const lnav = row.dataset.lnav ? +row.dataset.lnav : ecs.ui.cursor; ecs.ui.cursor = lnav;
+  if (item.def.type === 'action') return; handleLogicAction(item, e.deltaY<0?1:-1, false);
+}, { passive:false });
 
-// Canvas interaction
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0;
-
 canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
   lastX = e.clientX; lastY = e.clientY;
-
-  if (e.button === 1) { // middle mouse → pan
-    isPanning = true;
-    canvas.style.cursor = 'grab';
-    e.preventDefault();
-    return;
-  }
-  if (e.button === 0) { // left → maybe drag node
-    const selNode = ecs.nodes[ecs.listCursor];
-    if (selNode && NODE_PROPS[selNode.type]?.includes('x')) { draggingNode = selNode; }
-  }
+  if (e.button === 1) { isPanning = true; canvas.style.cursor = 'grab'; e.preventDefault(); return; }
+  if (e.button === 0) { const selNode = ecs.nodes[ecs.listCursor]; if (selNode && NODE_PROPS[selNode.type]?.includes('x')) { draggingNode = selNode; } }
 });
-window.addEventListener("pointerup", e => {
-  draggingNode = null;
-  if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
-});
+window.addEventListener("pointerup", e => { draggingNode = null; if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; } });
 canvas.addEventListener("pointermove", e => {
-  if (isPanning) {
-    const asp = canvas.width / canvas.height;
-    state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
-    state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
-    lastX = e.clientX; lastY = e.clientY;
-    syncECS(false);
-    // overlay must follow camera during pan
-    drawInspect();
-    return;
-  }
-  if (draggingNode && e.buttons===1) {
-    const asp = canvas.width / canvas.height;
-    draggingNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX;
-    draggingNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY;
-    syncECS(true); buildRenderProps(); renderUI();
-  } else if (e.buttons===1 && !e.target.closest('.hud')) {
-    // left drag without node = nothing (middle mouse is pan now)
-  }
+  if (isPanning) { const asp = canvas.width / canvas.height; state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom); state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom); lastX = e.clientX; lastY = e.clientY; syncECS(false); drawInspect(); return; }
+  if (draggingNode && e.buttons===1) { const asp = canvas.width / canvas.height; draggingNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX; draggingNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY; syncECS(true); buildRenderProps(); renderUI(); }
   lastX = e.clientX; lastY = e.clientY;
 });
-canvas.addEventListener("wheel", e => {
-  if (e.target.closest('.hud')) return;
-  e.preventDefault();
-  state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
-  syncECS(false); renderUI();
-}, { passive:false });
+canvas.addEventListener("wheel", e => { if (e.target.closest('.hud')) return; e.preventDefault(); state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001))); syncECS(false); renderUI(); }, { passive:false });
 
-// ══════════════════════════════════════════════════════════════════════
-// PNG EXPORT
-// ══════════════════════════════════════════════════════════════════════
 async function exportPNG(scale) {
-  // Ensure present uniforms match current camera/bg even if we're currently idle
   updateUniforms(0);
-
-  const W = canvas.width, H = canvas.height;
-  const bytesPerRow = Math.ceil(W*4/256)*256;
+  const W = canvas.width, H = canvas.height; const bytesPerRow = Math.ceil(W*4/256)*256;
   const readBuf = device.createBuffer({ size:bytesPerRow*H, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ });
   const enc = device.createCommandEncoder();
-
-  // Export should match what user sees (including chosen background + mirror),
-  // so we render one present-pass into a temporary texture and read that.
-  const expTex = device.createTexture({
-    size:[Math.max(1,W), Math.max(1,H)],
-    format,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
-  });
+  const expTex = device.createTexture({ size:[Math.max(1,W), Math.max(1,H)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
   const expView = expTex.createView();
-  {
-    const pass = enc.beginRenderPass({
-      colorAttachments:[{ view: expView, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0} }]
-    });
-    pass.setPipeline(pPipe);
-    pass.setBindGroup(0, pBG);
-    pass.draw(3);
-    pass.end();
-  }
-
+  { const pass = enc.beginRenderPass({ colorAttachments:[{ view: expView, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0} }] }); pass.setPipeline(pPipe); pass.setBindGroup(0, pBG); pass.draw(3); pass.end(); }
   enc.copyTextureToBuffer({texture:expTex},{buffer:readBuf,bytesPerRow,rowsPerImage:H},{width:W,height:H});
-  device.queue.submit([enc.finish()]);
-  await readBuf.mapAsync(GPUMapMode.READ);
+  device.queue.submit([enc.finish()]); await readBuf.mapAsync(GPUMapMode.READ);
   const raw = new Uint8ClampedArray(readBuf.getMappedRange());
   const out = document.createElement('canvas'); out.width=W; out.height=H;
   const ctx2 = out.getContext('2d'); const img = ctx2.createImageData(W,H);
-  // WebGPU readback is top-left origin, but our on-screen presentation is flipped;
-  // write flipped rows so export matches the visible image.
-  for (let y=0;y<H;y++) {
-    const s = y * bytesPerRow;
-    const d = (H - 1 - y) * W * 4;
-    img.data.set(raw.subarray(s, s + W*4), d);
-  }
-  ctx2.putImageData(img,0,0); readBuf.unmap(); readBuf.destroy();
-  expTex.destroy();
-  let fc = out;
-  if (scale>1) {
-    fc = document.createElement('canvas'); fc.width=Math.round(W*scale); fc.height=Math.round(H*scale);
-    const fCtx=fc.getContext('2d'); fCtx.imageSmoothingEnabled=false; fCtx.drawImage(out,0,0,fc.width,fc.height);
-  }
-  fc.toBlob(blob => {
-    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download=`tempolux_x${scale}_${Date.now()}.png`; a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),10000);
-  },'image/png');
+  for (let y=0;y<H;y++) { const s = y * bytesPerRow; const d = (H - 1 - y) * W * 4; img.data.set(raw.subarray(s, s + W*4), d); }
+  ctx2.putImageData(img,0,0); readBuf.unmap(); readBuf.destroy(); expTex.destroy();
+  let fc = out; if (scale>1) { fc = document.createElement('canvas'); fc.width=Math.round(W*scale); fc.height=Math.round(H*scale); const fCtx=fc.getContext('2d'); fCtx.imageSmoothingEnabled=false; fCtx.drawImage(out,0,0,fc.width,fc.height); }
+  fc.toBlob(blob => { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`tempolux_x${scale}_${Date.now()}.png`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),10000); },'image/png');
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// GPU RESOURCE MANAGEMENT
-// reinitGPU(newMaxPts) — recompiles shaders, reallocates buffers
-// Called on startup and when user changes pts/channel preset
-// ══════════════════════════════════════════════════════════════════════
-let posBuf, cpuBitsBuf, cpuBitsArr;
-let cMod, rMod, pMod, cPipe;
-let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
-let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
-let accTex, accView;
-const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
-const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-const presUniBuf = device.createBuffer({size:48,   usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-let pBG;
-const uArr = new Float32Array(2048/4);
-const pArr = new Float32Array(12);
+async function exportHyper() {
+  const W = 512, H = 512, L = 64;
+  const bytesPerRow = Math.ceil((W * 4) / 256) * 256;
+  const size = bytesPerRow * H * L;
+  const readBuf = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+
+  const enc = device.createCommandEncoder();
+  enc.copyTextureToBuffer(
+    { texture: hyperTex },
+    { buffer: readBuf, bytesPerRow, rowsPerImage: H },
+    { width: W, height: H, depthOrArrayLayers: L }
+  );
+  device.queue.submit([enc.finish()]);
+
+  await readBuf.mapAsync(GPUMapMode.READ);
+  const raw = new Uint8ClampedArray(readBuf.getMappedRange());
+
+  const out = document.createElement('canvas');
+  out.width = W * 8; out.height = H * 8; // Grid 8x8 = 4096x4096
+  const ctx2 = out.getContext('2d');
+  
+  const isBGRA = format === 'bgra8unorm';
+  const latest = (state.hyperCursor - 1 + 64) % 64;
+
+  for (let i = 0; i < 64; i++) {
+    const layer = (latest + 64 - i) % 64;
+    const col = i % 8;
+    const row = Math.floor(i / 8);
+    const img = new ImageData(W, H);
+    const layerOffset = layer * bytesPerRow * H;
+
+    for (let y = 0; y < H; y++) {
+      const srcOff = layerOffset + y * bytesPerRow;
+      const dstOff = y * W * 4;
+      const rowData = raw.subarray(srcOff, srcOff + W * 4);
+      if (isBGRA) {
+        for(let p=0; p<W*4; p+=4) {
+          img.data[dstOff + p] = rowData[p+2];
+          img.data[dstOff + p+1] = rowData[p+1];
+          img.data[dstOff + p+2] = rowData[p];
+          img.data[dstOff + p+3] = rowData[p+3];
+        }
+      } else {
+        img.data.set(rowData, dstOff);
+      }
+    }
+    ctx2.putImageData(img, col * W, row * H);
+  }
+
+  readBuf.unmap(); readBuf.destroy();
+  out.toBlob(blob => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `tempolux_hyper_${Date.now()}.png`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }, 'image/png');
+}
 
 function recreateAcc() {
   if (accTex) accTex.destroy();
-  accTex = device.createTexture({size:[Math.max(1,canvas.width),Math.max(1,canvas.height)], format,
-    usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
-  accView = accTex.createView();
-  state.accClear = true;
+  accTex = device.createTexture({size:[Math.max(1,canvas.width),Math.max(1,canvas.height)], format, usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
+  accView = accTex.createView(); state.accClear = true;
 }
 
-function updatePres() {
-  pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0),
-    entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]});
-}
+function updatePres() { pBG = device.createBindGroup({layout:pPipe.getBindGroupLayout(0), entries:[{binding:0,resource:accSamp},{binding:1,resource:accView},{binding:2,resource:{buffer:presUniBuf}}]}); }
 
 function buildShaderPipelines() {
-  const MP  = MAX_PTS;
-  const MPU = Math.ceil(MAX_PTS / 32);
-
-  const structs = `
-struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>};
-struct Limit{d0:vec4<f32>,d1:vec4<f32>};
-struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,8>,tr:array<Trk,8>};
-fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
-fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}`;
-
-  const comp = structs + `
-@group(0) @binding(0) var<uniform> P:Glob;
-@group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>;
-@group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
-  let tIdx=id.y;let localWord=id.x;if(tIdx>=8u){return;}
-  let T=P.tr[tIdx];if(T.g.w<0.5){return;}
-  let mask=u32(T.h2.w);
-  let baseWord=u32(P.g2.w);let word=baseWord+localWord;
-  let steps=u32(T.g.z);let seed=u32(T.s.y);
-  let start_idx=word*steps;if(start_idx+steps>${MP}u){return;}
-  var p=T.b.zw;var head=T.h0.w;
-  if(u32(T.f.y)==0u){head+=(f32(word)/T.g.w)*6.2831853;}
-  var l=uhash(seed^(word*0x9e3779b9u))|1u;var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u)|1u;
-  let base=tIdx*${MP}u+start_idx;pos[base]=vec4<f32>(p,0.0,0.0);
-  var volt=0.0; var spin=0.0;
-  for(var i=1u;i<steps;i++){
-    var bit=0.0;
-    if(u32(T.s.x)==0u){bit=rnd(word,i,seed);}
-    else if(u32(T.s.x)==1u){bit=select(0.0,1.0,(i%3u)==0u);}
-    else if(u32(T.s.x)==2u){let b=l&1u;l=(l>>1u)^(0xB4BCD35Cu*b);let b2=g&1u;g=(g>>1u)^(0x7A5BC2E3u*b2);bit=f32((l^g)&1u);}
-    else if(u32(T.s.x)==3u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);}
-    else if(u32(T.s.x)==5u){bit=1.0;}else if(u32(T.s.x)==6u){bit=select(0.0,1.0,(i%2u)==0u);}
-    // type 7 = PI: also reads cpuBits (packed on CPU by PIGenerator, same slot as TPX)
-    else if(u32(T.s.x)==7u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);}
-    // type 8 = Harmonik: bit from sign of sin — each word is a harmonic (word+1 × fundamental)
-    else if(u32(T.s.x)==8u){let freq=6.2831853*f32(word+1u)/f32(max(1u,steps));bit=select(0.0,1.0,sin(f32(i)*freq)>=0.0);}
-    volt+=select(-1.0,1.0,bit>0.5);
-    let turn=select(-T.g.x,T.g.x,bit>0.5);
-    if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
-    for(var j=0u;j<8u;j++){
-      if((mask&(1u<<(j+8u)))!=0u){continue;}if(P.gr[j].z<0.5){continue;}
-      let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w;}
-    }
-    let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
-    for(var k=0u;k<8u;k++){
-      if((mask&(1u<<k))!=0u){continue;}
-      let L0=P.lm[k].d0;let L1=P.lm[k].d1;
-      let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
-      let center=L1.xy;let rel_old=old_p-center;var new_rel=p-center;var hit=false;
-      if(shp==2u){let d_old=length(rel_old);let d_new=length(new_rel);let R=L0.z;if((d_old-R)*(d_new-R)<0.0){hit=true;if(typ==1u){new_rel=(new_rel/max(0.0001,d_new))*(2.0*R-d_new);}}}
-      else{let W=L0.z;let H=L0.w;
-        var dx=new_rel.x-rel_old.x;if(abs(dx)<0.000001){dx=select(-0.000001,0.000001,dx>=0.0);}
-        var dy=new_rel.y-rel_old.y;if(abs(dy)<0.000001){dy=select(-0.000001,0.000001,dy>=0.0);}
-        if((rel_old.x-W)*(new_rel.x-W)<0.0){let t=(W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=2.0*W-new_rel.x;hit=true;}}
-        else if((rel_old.x+W)*(new_rel.x+W)<0.0){let t=(-W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=-2.0*W-new_rel.x;hit=true;}}
-        if((rel_old.y-H)*(new_rel.y-H)<0.0){let t=(H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=2.0*H-new_rel.y;hit=true;}}
-        else if((rel_old.y+H)*(new_rel.y+H)<0.0){let t=(-H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=-2.0*H-new_rel.y;hit=true;}}
-      }
-      if(hit){if(typ==2u){p=center;}else{p=center+new_rel;}}
-    }
-    pos[base+i]=vec4<f32>(p,bit,volt);
-  }
-}`;
-
-  const rend = structs + `
-@group(0) @binding(0) var<uniform> P:Glob;
-@group(0) @binding(1) var<storage,read> pos:array<vec4<f32>>;
-struct VOut{@builtin(position) p:vec4<f32>,@location(0) c:vec4<f32>};
-struct Inst{@builtin(instance_index) id:u32};
-fn hsl2rgb(h:f32,s:f32,l:f32)->vec3<f32>{let c=(1.0-abs(2.0*l-1.0))*s;let hp=h/60.0;let x=c*(1.0-abs(fract(hp*0.5)*2.0-1.0));var r=0.0;var g=0.0;var b=0.0;if(hp<1.0){r=c;g=x;}else if(hp<2.0){r=x;g=c;}else if(hp<3.0){g=c;b=x;}else if(hp<4.0){g=x;b=c;}else if(hp<5.0){r=x;b=c;}else{r=c;b=x;}let m=l-c*0.5;return vec3<f32>(r+m,g+m,b+m);}
-fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{
-  let st=max(1.0,sf);let v=clamp(volt/st,-1.0,1.0);let a=abs(v);let tW=f32(word)/max(1.0,T.g.w-1.0);
-  if(cm==0u){if(a<0.0005){return vec3<f32>(1.0);}let lw=0.31-a*0.31;return select(vec3<f32>(lw,lw,1.0),vec3<f32>(1.0,lw,lw),v>0.0);}
-  if(cm==1u){return clamp(vec3<f32>(0.5)+vec3<f32>(0.5)*cos(6.283185*(T.pc.xyz*(tW+bit*0.15)+T.pd.xyz)),vec3<f32>(0.0),vec3<f32>(1.0))*(0.85+0.25*bit);}
-  if(cm==2u){return vec3<f32>(1.0-a*0.78);}
-  if(cm==3u){return vec3<f32>(clamp((volt+st)*0.5,0.0,st)/st);}
-  if(cm==4u){return vec3<f32>(f32(u32(clamp((volt+st)*0.5,0.0,st))&1u));}
-  if(cm==5u){return hsl2rgb(tW*360.0,1.0,0.5);}
-  if(cm==6u){let ph=tW*6.2831853;return vec3<f32>(0.5+0.5*sin(ph),0.5+0.5*sin(ph+2.094),0.5+0.5*sin(ph+4.189));}
-  if(cm==7u){return vec3<f32>(select(0.0,1.0,bit>0.5));}if(cm==8u){return vec3<f32>(select(1.0,0.0,bit>0.5));}
-  let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit);
-}
-fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
-@vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
-  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
-  let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);
-  let drawnSeg=vid/2u;let end=vid%2u;var safeSeg=drawnSeg*stride;
-  if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);}
-  let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP);
-  let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;let p=pos[idx];
-  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
-  let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
-  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
-@vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
-  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
-  let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride;
-  if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
-  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
-  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
-  let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2);
-  let w=localIdx/max(1u,u32(T.g.z));
-  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
-@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
-
-  const pres = `
-@group(0) @binding(0) var s:sampler;@group(0) @binding(1) var t:texture_2d<f32>;
-struct Uni{mode:vec4<f32>,col:vec4<f32>,asp:vec4<f32>};@group(0) @binding(2) var<uniform> U:Uni;
-struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
-@vertex fn vs(@builtin(vertex_index) i:u32)->VOut{var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));return VOut(vec4<f32>(p[i],0.0,1.0),vec4<f32>(p[i]*0.5+0.5,0.0,0.0));}
-@fragment fn fs(in:VOut)->@location(0) vec4<f32>{
-  var uv=in.uv.xy;let mirr=u32(U.asp.y);
-  if(mirr==1u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);}
-  else if(mirr==2u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);}
-  else if(mirr==3u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);if(uv.x>uv.y){let tmp=uv.x;uv.x=uv.y;uv.y=tmp;}}
-  let fg=textureSample(t,s,uv);var bg=vec3<f32>(0.0);let m=u32(U.mode.x);
-  if(m==1u){bg=vec3<f32>(1.0);}
-  else if(m==3u){bg=U.col.xyz;}
-  if(m==2u){return fg;}return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);}`;
-
-  cMod = device.createShaderModule({code:comp});
-  rMod = device.createShaderModule({code:rend});
-  pMod = device.createShaderModule({code:pres});
+  const MP  = MAX_PTS; const MPU = Math.ceil(MAX_PTS / 32);
+  const structs = `struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>}; struct Limit{d0:vec4<f32>,d1:vec4<f32>}; struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,8>,tr:array<Trk,8>}; fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;} fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}`;
+  const comp = structs + `@group(0) @binding(0) var<uniform> P:Glob; @group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>; @group(0) @binding(2) var<storage,read> cpuBits:array<u32>; @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){ let tIdx=id.y;let localWord=id.x;if(tIdx>=8u){return;} let T=P.tr[tIdx];if(T.g.w<0.5){return;} let mask=u32(T.h2.w); let baseWord=u32(P.g2.w);let word=baseWord+localWord; let steps=u32(T.g.z);let seed=u32(T.s.y); let start_idx=word*steps;if(start_idx+steps>${MP}u){return;} var p=T.b.zw;var head=T.h0.w; if(u32(T.f.y)==0u){head+=(f32(word)/T.g.w)*6.2831853;} var l=uhash(seed^(word*0x9e3779b9u))|1u;var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u)|1u; let base=tIdx*${MP}u+start_idx;pos[base]=vec4<f32>(p,0.0,0.0); var volt=0.0; var spin=0.0; for(var i=1u;i<steps;i++){ var bit=0.0; if(u32(T.s.x)==0u){bit=rnd(word,i,seed);} else if(u32(T.s.x)==1u){bit=select(0.0,1.0,(i%3u)==0u);} else if(u32(T.s.x)==2u){let b=l&1u;l=(l>>1u)^(0xB4BCD35Cu*b);let b2=g&1u;g=(g>>1u)^(0x7A5BC2E3u*b2);bit=f32((l^g)&1u);} else if(u32(T.s.x)==3u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);} else if(u32(T.s.x)==5u){bit=1.0;}else if(u32(T.s.x)==6u){bit=select(0.0,1.0,(i%2u)==0u);} else if(u32(T.s.x)==7u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);} else if(u32(T.s.x)==8u){let freq=6.2831853*f32(word+1u)/f32(max(1u,steps));bit=select(0.0,1.0,sin(f32(i)*freq)>=0.0);} volt+=select(-1.0,1.0,bit>0.5); let turn=select(-T.g.x,T.g.x,bit>0.5); if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;} for(var j=0u;j<8u;j++){ if((mask&(1u<<(j+8u)))!=0u){continue;}if(P.gr[j].z<0.5){continue;} let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w;} } let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y; for(var k=0u;k<8u;k++){ if((mask&(1u<<k))!=0u){continue;} let L0=P.lm[k].d0;let L1=P.lm[k].d1; let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;} let center=L1.xy;let rel_old=old_p-center;var new_rel=p-center;var hit=false; if(shp==2u){let d_old=length(rel_old);let d_new=length(new_rel);let R=L0.z;if((d_old-R)*(d_new-R)<0.0){hit=true;if(typ==1u){new_rel=(new_rel/max(0.0001,d_new))*(2.0*R-d_new);}}} else{let W=L0.z;let H=L0.w; var dx=new_rel.x-rel_old.x;if(abs(dx)<0.000001){dx=select(-0.000001,0.000001,dx>=0.0);} var dy=new_rel.y-rel_old.y;if(abs(dy)<0.000001){dy=select(-0.000001,0.000001,dy>=0.0);} if((rel_old.x-W)*(new_rel.x-W)<0.0){let t=(W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=2.0*W-new_rel.x;hit=true;}} else if((rel_old.x+W)*(new_rel.x+W)<0.0){let t=(-W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=-2.0*W-new_rel.x;hit=true;}} if((rel_old.y-H)*(new_rel.y-H)<0.0){let t=(H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=2.0*H-new_rel.y;hit=true;}} else if((rel_old.y+H)*(new_rel.y+H)<0.0){let t=(-H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=-2.0*H-new_rel.y;hit=true;}} } if(hit){if(typ==2u){p=center;}else{p=center+new_rel;}} } pos[base+i]=vec4<f32>(p,bit,volt); } }`;
+  const rend = structs + `@group(0) @binding(0) var<uniform> P:Glob; @group(0) @binding(1) var<storage,read> pos:array<vec4<f32>>; struct VOut{@builtin(position) p:vec4<f32>,@location(0) c:vec4<f32>}; struct Inst{@builtin(instance_index) id:u32}; fn hsl2rgb(h:f32,s:f32,l:f32)->vec3<f32>{let c=(1.0-abs(2.0*l-1.0))*s;let hp=h/60.0;let x=c*(1.0-abs(fract(hp*0.5)*2.0-1.0));var r=0.0;var g=0.0;var b=0.0;if(hp<1.0){r=c;g=x;}else if(hp<2.0){r=x;g=c;}else if(hp<3.0){g=c;b=x;}else if(hp<4.0){g=x;b=c;}else if(hp<5.0){r=x;b=c;}else{r=c;b=x;}let m=l-c*0.5;return vec3<f32>(r+m,g+m,b+m);} fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{ let st=max(1.0,sf);let v=clamp(volt/st,-1.0,1.0);let a=abs(v);let tW=f32(word)/max(1.0,T.g.w-1.0); if(cm==0u){if(a<0.0005){return vec3<f32>(1.0);}let lw=0.31-a*0.31;return select(vec3<f32>(lw,lw,1.0),vec3<f32>(1.0,lw,lw),v>0.0);} if(cm==1u){return clamp(vec3<f32>(0.5)+vec3<f32>(0.5)*cos(6.283185*(T.pc.xyz*(tW+bit*0.15)+T.pd.xyz)),vec3<f32>(0.0),vec3<f32>(1.0))*(0.85+0.25*bit);} if(cm==2u){return vec3<f32>(1.0-a*0.78);} if(cm==3u){return vec3<f32>(clamp((volt+st)*0.5,0.0,st)/st);} if(cm==4u){return vec3<f32>(f32(u32(clamp((volt+st)*0.5,0.0,st))&1u));} if(cm==5u){return hsl2rgb(tW*360.0,1.0,0.5);} if(cm==6u){let ph=tW*6.2831853;return vec3<f32>(0.5+0.5*sin(ph),0.5+0.5*sin(ph+2.094),0.5+0.5*sin(ph+4.189));} if(cm==7u){return vec3<f32>(select(0.0,1.0,bit>0.5));}if(cm==8u){return vec3<f32>(select(1.0,0.0,bit>0.5));} let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit); } fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);} @vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{ let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));} let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u); let drawnSeg=vid/2u;let end=vid%2u;var safeSeg=drawnSeg*stride; if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);} let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP); let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;let p=pos[idx]; var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y; let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr); return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));} @vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{ let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));} let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride; if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);} let idx=i.id*${MP}u+localIdx;let p=pos[idx]; var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y; let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2); let w=localIdx/max(1u,u32(T.g.z)); return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));} @fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
+  const pres = `@group(0) @binding(0) var s:sampler;@group(0) @binding(1) var t:texture_2d<f32>; struct Uni{mode:vec4<f32>,col:vec4<f32>,asp:vec4<f32>};@group(0) @binding(2) var<uniform> U:Uni; struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>}; @vertex fn vs(@builtin(vertex_index) i:u32)->VOut{var p=array<vec2<f32>,3>(vec2<f32>(-1.0,-1.0),vec2<f32>(3.0,-1.0),vec2<f32>(-1.0,3.0));return VOut(vec4<f32>(p[i],0.0,1.0),vec4<f32>(p[i]*0.5+0.5,0.0,0.0));} @fragment fn fs(in:VOut)->@location(0) vec4<f32>{ var uv=in.uv.xy;let mirr=u32(U.asp.y); if(mirr==1u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);} else if(mirr==2u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);} else if(mirr==3u){uv.x=select(uv.x,1.0-uv.x,uv.x>0.5);uv.y=select(uv.y,1.0-uv.y,uv.y>0.5);if(uv.x>uv.y){let tmp=uv.x;uv.x=uv.y;uv.y=tmp;}} let fg=textureSample(t,s,uv);var bg=vec3<f32>(0.0);let m=u32(U.mode.x); if(m==1u){bg=vec3<f32>(1.0);} else if(m==3u){bg=U.col.xyz;} if(m==2u){return fg;}return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);}`;
+  
+  cMod = device.createShaderModule({code:comp}); rMod = device.createShaderModule({code:rend}); pMod = device.createShaderModule({code:pres});
   cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod,entryPoint:'main'}});
 
   function mkRP(isLines, isAdd) {
-    return device.createRenderPipeline({
-      layout:'auto',
-      vertex:{module:rMod, entryPoint:isLines?'vs_ln':'vs_pt'},
-      fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{
-        color:isAdd?{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
-        alpha:isAdd?{srcFactor:'one',dstFactor:'one',operation:'add'}:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
-      }}]},
-      primitive:{topology:isLines?'line-list':'point-list'}
-    });
+    return device.createRenderPipeline({ layout:'auto', vertex:{module:rMod, entryPoint:isLines?'vs_ln':'vs_pt'}, fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{ color:isAdd?{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'}, alpha:isAdd?{srcFactor:'one',dstFactor:'one',operation:'add'}:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'} }}]}, primitive:{topology:isLines?'line-list':'point-list'} });
   }
-  rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true);
-  rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true);
-  pPipe = device.createRenderPipeline({layout:'auto',
-    vertex:{module:pMod,entryPoint:'vs'},
-    fragment:{module:pMod,entryPoint:'fs',targets:[{format}]},
-    primitive:{topology:'triangle-list'}});
+  rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true); rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true);
+  pPipe = device.createRenderPipeline({layout:'auto', vertex:{module:pMod,entryPoint:'vs'}, fragment:{module:pMod,entryPoint:'fs',targets:[{format}]}, primitive:{topology:'triangle-list'}});
+
+  const hDisp = `
+@group(0) @binding(0) var s: sampler;
+@group(0) @binding(1) var t: texture_2d_array<f32>;
+struct Uni { data: vec4<f32> }; // x: mode, y: latest_idx, z: W, w: H
+@group(0) @binding(2) var<uniform> U: Uni;
+
+struct VOut { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> VOut {
+  var pos = array<vec2<f32>,3>(vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+  return VOut(vec4(pos[i], 0.0, 1.0), pos[i] * 0.5 + 0.5);
+}
+
+@fragment fn fs(in: VOut) -> @location(0) vec4<f32> {
+  let mode = u32(U.data.x);
+  let latest = u32(U.data.y);
+  let W = U.data.z;
+  let H = U.data.w;
+
+  var uv = in.uv;
+  if (W > H) { uv.x = (uv.x - 0.5) * (W / H) + 0.5; } 
+  else { uv.y = (uv.y - 0.5) * (H / W) + 0.5; }
+
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    return vec4(0.06, 0.06, 0.06, 1.0);
+  }
+
+  if (mode == 1u) { 
+    let cx = u32(floor(uv.x * 4.0));
+    let cy = u32(floor(uv.y * 4.0));
+    let offset = cx + cy * 4u;
+    let layer = (latest + 64u - offset) % 64u;
+    let cell_uv = fract(uv * 4.0);
+    if (cell_uv.x < 0.01 || cell_uv.x > 0.99 || cell_uv.y < 0.01 || cell_uv.y > 0.99) {
+      return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    return textureSample(t, s, cell_uv, layer);
+  } else { 
+    var result = textureSample(t, s, uv, latest);
+    for (var i = 1u; i < 16u; i++) {
+      let layer = (latest + 64u - i) % 64u;
+      result = max(result, textureSample(t, s, uv, layer)); 
+    }
+    return result;
+  }
+}`;
+  const hDispMod = device.createShaderModule({code: hDisp});
+  hDispPipe = device.createRenderPipeline({
+    layout: 'auto',
+    vertex: {module: hDispMod, entryPoint: 'vs'},
+    fragment: {module: hDispMod, entryPoint: 'fs', targets: [{format}]},
+    primitive: {topology: 'triangle-list'}
+  });
 }
 
 function buildBuffers() {
-  if (posBuf)     posBuf.destroy();
-  if (cpuBitsBuf) cpuBitsBuf.destroy();
-  posBuf     = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
+  if (posBuf) posBuf.destroy(); if (cpuBitsBuf) cpuBitsBuf.destroy();
+  posBuf = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
   cpuBitsBuf = device.createBuffer({size:8*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
+
+  if (hyperTex) hyperTex.destroy();
+  hyperTex = device.createTexture({
+    size: [512, 512, 64],
+    format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC
+  });
+  if (hDispUniBuf) hDispUniBuf.destroy();
+  hDispUniBuf = device.createBuffer({size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
 }
 
 function buildBindGroups() {
@@ -2108,119 +1042,72 @@ function buildBindGroups() {
   rBGL_Add   = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Add   = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  
+  hDispBG = device.createBindGroup({
+    layout: hDispPipe.getBindGroupLayout(0),
+    entries: [
+      {binding: 0, resource: accSamp}, 
+      {binding: 1, resource: hyperTex.createView({dimension: '2d-array'})},
+      {binding: 2, resource: {buffer: hDispUniBuf}}
+    ]
+  });
 }
 
 function reinitGPU(newMaxPts) {
   if (newMaxPts === MAX_PTS && GPU_INITIALIZED) return;
-  MAX_PTS = newMaxPts;
-  ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
-  buildShaderPipelines();
-  buildBuffers();
-  buildBindGroups();
-  recreateAcc();
-  updatePres();
-  GPU_INITIALIZED = true;
-  syncECS(true);
-  renderUI();
+  MAX_PTS = newMaxPts; ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
+  buildShaderPipelines(); buildBuffers(); buildBindGroups(); recreateAcc(); updatePres();
+  GPU_INITIALIZED = true; syncECS(true); renderUI();
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// UNIFORMS
-// ══════════════════════════════════════════════════════════════════════
 function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
-  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
-  uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
-  for (let i=0;i<8;i++) {
-    const g=engine.gravs[i];
-    uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
-  }
-  for (let i=0;i<8;i++) {
-    const l=engine.limits[i], o=48+i*8;
-    uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0;
-    uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
-  }
+  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord; uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
+  for (let i=0;i<8;i++) { const g=engine.gravs[i]; uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0; }
+  for (let i=0;i<8;i++) { const l=engine.limits[i], o=48+i*8; uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0; uArr[o+4]=l.x||0; uArr[o+5]=l.y||0; }
   for (let i=0;i<8;i++) {
     const e=engine.emitters[i], o=112+i*36;
-    uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
-    uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0;
-    uArr[o+8]=e.bits||0; uArr[o+9]=e.seed||0; uArr[o+10]=e.colMode||0; uArr[o+11]=e.alpha||0.5;
-    uArr[o+14]=e.x||0; uArr[o+15]=e.y||0; uArr[o+35]=e.mask||0;
-    if(e.palC){uArr[o+16]=e.palC[0];uArr[o+17]=e.palC[1];uArr[o+18]=e.palC[2];}
-    if(e.palD){uArr[o+20]=e.palD[0];uArr[o+21]=e.palD[1];uArr[o+22]=e.palD[2];}
+    uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0; uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0;
+    uArr[o+8]=e.bits||0; uArr[o+9]=e.seed||0; uArr[o+10]=e.colMode||0; uArr[o+11]=e.alpha||0.5; uArr[o+14]=e.x||0; uArr[o+15]=e.y||0; uArr[o+35]=e.mask||0;
+    if(e.palC){uArr[o+16]=e.palC[0];uArr[o+17]=e.palC[1];uArr[o+18]=e.palC[2];} if(e.palD){uArr[o+20]=e.palD[0];uArr[o+21]=e.palD[1];uArr[o+22]=e.palD[2];}
     if(e.h0){uArr[o+24]=e.h0[0];uArr[o+25]=e.h0[1];uArr[o+26]=e.h0[2];} uArr[o+27]=(e.head||0)*(Math.PI/180);
     if(e.h1){uArr[o+28]=e.h1[0];uArr[o+29]=e.h1[1];uArr[o+30]=e.h1[2];} uArr[o+31]=e.lod||1;
     if(e.h2){uArr[o+32]=e.h2[0];uArr[o+33]=e.h2[1];uArr[o+34]=e.h2[2];}
   }
-  pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom;
-  pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
-  pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror;
-  device.queue.writeBuffer(uniBuf,0,uArr);
-  device.queue.writeBuffer(presUniBuf,0,pArr);
+  pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom; pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2]; pArr[8]=canvas.width/canvas.height; pArr[9]=state.mirror;
+  device.queue.writeBuffer(uniBuf,0,uArr); device.queue.writeBuffer(presUniBuf,0,pArr);
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// MAIN LOOP
-// ══════════════════════════════════════════════════════════════════════
-buildRenderProps();
-reinitGPU(MAX_PTS); // first init
-snapshot(); // seed historia klatka 1
+buildRenderProps(); reinitGPU(MAX_PTS); snapshot();
 
 function loop() {
-  state.stats.frames++;
-  const now = Date.now();
+  state.stats.frames++; const now = Date.now();
   if (now - state.stats.lastTime >= 1000) {
-    state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = now;
-    let pts = 0;
+    state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = now; let pts = 0;
     for (let i=0;i<8;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
     state.stats.pts = pts;
-    // Patch currently/warn stats without full re-render
-    if (state.hudMode !== 0) {
-      const warn    = pts > maxBits() * 0.8;
-      const statRow = hud.querySelector('.stat-currently');
-      if (statRow) {
-        statRow.className = 'row row--stat stat-currently' + (warn ? ' warn' : '');
-        const valEl = statRow.querySelector('.row-val');
-        if (valEl) valEl.textContent = (Math.round(pts/1000)||0) + 'k';
-      }
-    }
+    if (state.hudMode !== 0) { const warn = pts > maxBits() * 0.8; const statRow = hud.querySelector('.stat-currently'); if (statRow) { statRow.className = 'row row--stat stat-currently' + (warn ? ' warn' : ''); const valEl = statRow.querySelector('.row-val'); if (valEl) valEl.textContent = (Math.round(pts/1000)||0) + 'k'; } }
   }
 
-  if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
-  else if (!pBG) updatePres();
+  if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; } else if (!pBG) updatePres();
 
-  let maxW = 0;
-  for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
-
-  const chunkWords = 2000;
-  let doCompute = false, drawCommands = [];
+  let maxW = 0; for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
+  const chunkWords = 2000; let doCompute = false, drawCommands = [];
 
   if (state.computing) {
     const wLeft = Math.max(0, Math.min(chunkWords, maxW - state.computeProgress));
     if (wLeft > 0) {
-      doCompute = true;
-      const bpE = Math.ceil(MAX_PTS/32);
-      for (let i=0;i<8;i++) {
-        const e=engine.emitters[i]; if(!e.active||(e.bits!==3&&e.bits!==7)) continue;
-        const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress));
-        const u32Used=Math.ceil(Math.min(wc*e.steps,MAX_PTS)/32);
-        cpuBitsArr.fill(0, i*bpE, i*bpE+u32Used);
-      }
+      doCompute = true; const bpE = Math.ceil(MAX_PTS/32);
+      for (let i=0;i<8;i++) { const e=engine.emitters[i]; if(!e.active||(e.bits!==3&&e.bits!==7)) continue; const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); const u32Used=Math.ceil(Math.min(wc*e.steps,MAX_PTS)/32); cpuBitsArr.fill(0, i*bpE, i*bpE+u32Used); }
       for (let i=0;i<8;i++) {
         const e=engine.emitters[i]; if(!e.active||(e.bits!==3&&e.bits!==7)||!state.tpxMachines[i]) continue;
-        const tpx=state.tpxMachines[i], wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress));
-        const off=i*Math.ceil(MAX_PTS/32);
-        for (let w=0;w<wc;w++) for (let s=0;s<e.steps;s++) {
-          const b=tpx.step(), bi=w*e.steps+s, wi=off+Math.floor(bi/32);
-          if(b) cpuBitsArr[wi] |= (1<<(bi%32));
-        }
+        const tpx=state.tpxMachines[i], wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); const off=i*Math.ceil(MAX_PTS/32);
+        for (let w=0;w<wc;w++) for (let s=0;s<e.steps;s++) { const b=tpx.step(), bi=w*e.steps+s, wi=off+Math.floor(bi/32); if(b) cpuBitsArr[wi] |= (1<<(bi%32)); }
       }
       device.queue.writeBuffer(cpuBitsBuf,0,cpuBitsArr);
       for (let i=0;i<8;i++) {
-        const e=engine.emitters[i]; if(!e.active) continue;
-        const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); if(wc<=0) continue;
-        const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
-        let firstV=0, countV=0;
+        const e=engine.emitters[i]; if(!e.active) continue; const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); if(wc<=0) continue;
+        const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0); let firstV=0, countV=0;
         if(isLines){if(e.lod>=10){firstV=state.computeProgress*2;countV=wc*2;}else{const sb=Math.floor(state.computeProgress*Math.max(0,e.steps-1)/stride),sa=Math.floor((state.computeProgress+wc)*Math.max(0,e.steps-1)/stride);firstV=sb*2;countV=(sa-sb)*2;}}
         else{if(e.lod>=10){firstV=state.computeProgress;countV=wc;}else{const pb=Math.floor(state.computeProgress*e.steps/stride),pa=Math.floor((state.computeProgress+wc)*e.steps/stride);firstV=pb;countV=pa-pb;}}
         if(countV>0) drawCommands.push({i,isLines,firstV,countV,blend:e.blend});
@@ -2228,12 +1115,9 @@ function loop() {
     } else { state.computing=false; }
   } else if (state.redrawAll) {
     for (let i=0;i<8;i++) {
-      const e=engine.emitters[i]; if(!e.active) continue;
-      const wc=Math.min(state.computeProgress,e.words); if(wc<=0) continue;
-      const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
-      let countV=0;
-      if(isLines){if(e.lod>=10)countV=wc*2;else countV=Math.floor(wc*Math.max(0,e.steps-1)/stride)*2;}
-      else{if(e.lod>=10)countV=wc;else countV=Math.floor(wc*e.steps/stride);}
+      const e=engine.emitters[i]; if(!e.active) continue; const wc=Math.min(state.computeProgress,e.words); if(wc<=0) continue;
+      const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0); let countV=0;
+      if(isLines){if(e.lod>=10)countV=wc*2;else countV=Math.floor(wc*Math.max(0,e.steps-1)/stride)*2;} else{if(e.lod>=10)countV=wc;else countV=Math.floor(wc*e.steps/stride);}
       if(countV>0) drawCommands.push({i,isLines,firstV:0,countV,blend:e.blend});
     }
     state.redrawAll=false; state.presentDirty=true;
@@ -2246,51 +1130,37 @@ function loop() {
     const enc = device.createCommandEncoder();
     if (needGPU) {
       if (doCompute) {
-        updateUniforms(state.computeProgress);
-        const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
-        const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
-        if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),8);
-        cp.end();
+        updateUniforms(state.computeProgress); const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
+        const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress)); if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),8); cp.end();
       } else if (drawCommands.length>0||state.accClear) { updateUniforms(0); }
       if (drawCommands.length>0||state.accClear) {
         const pass=enc.beginRenderPass({colorAttachments:[{view:accView,loadOp:state.accClear?'clear':'load',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
-        for (const cmd of drawCommands) {
-          const isAdd=(cmd.blend===1);
-          pass.setPipeline(cmd.isLines?(isAdd?rPipeL_Add:rPipeL_Alpha):(isAdd?rPipeP_Add:rPipeP_Alpha));
-          pass.setBindGroup(0,cmd.isLines?(isAdd?rBGL_Add:rBGL_Alpha):(isAdd?rBGP_Add:rBGP_Alpha));
-          pass.draw(cmd.countV,1,cmd.firstV,cmd.i);
-        }
+        for (const cmd of drawCommands) { const isAdd=(cmd.blend===1); pass.setPipeline(cmd.isLines?(isAdd?rPipeL_Add:rPipeL_Alpha):(isAdd?rPipeP_Add:rPipeP_Alpha)); pass.setBindGroup(0,cmd.isLines?(isAdd?rBGL_Add:rBGL_Alpha):(isAdd?rBGP_Add:rBGP_Alpha)); pass.draw(cmd.countV,1,cmd.firstV,cmd.i); }
         pass.end(); state.accClear=false;
       }
       if (doCompute) { state.computeProgress+=chunkWords; if(state.computeProgress>=maxW) state.computing=false; }
     }
-    const curTex = context.getCurrentTexture();
-    const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
-    
-pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 
-    // Hyper capture: copy the presented frame into a readback buffer (only when requested)
-    if (hyperReq) {
-      hyperReq = false;
-      const w = canvas.width, h = canvas.height;
-      const bytesPerRowUnpadded = w * 4;
-      const bytesPerRow = Math.ceil(bytesPerRowUnpadded / 256) * 256;
-      const readBuf = device.createBuffer({
-        size: bytesPerRow * h,
-        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
-      });
-      enc.copyTextureToBuffer(
-        { texture: curTex },
-        { buffer: readBuf, bytesPerRow, rowsPerImage: h },
-        { width: w, height: h, depthOrArrayLayers: 1 }
-      );
-      hyperReadbackQ.push({ buffer: readBuf, width: w, height: h, bytesPerRow });
+    if (state.hyperMode === 0) {
+      const pp = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
+      pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
+    } else {
+      hArr[0] = state.hyperMode; hArr[1] = (state.hyperCursor - 1 + 64) % 64; hArr[2] = canvas.width; hArr[3] = canvas.height;
+      device.queue.writeBuffer(hDispUniBuf, 0, hArr);
+      const pp = enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
+      pp.setPipeline(hDispPipe); pp.setBindGroup(0, hDispBG); pp.draw(3); pp.end();
     }
+
+    if (state.pendingCapture && !state.computing && !state.redrawAll) {
+      const capView = hyperTex.createView({ dimension: '2d', baseArrayLayer: state.hyperCursor, arrayLayerCount: 1 });
+      const capPass = enc.beginRenderPass({ colorAttachments:[{view: capView, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+      capPass.setPipeline(pPipe); capPass.setBindGroup(0, pBG); capPass.draw(3); capPass.end();
+      state.hyperCursor = (state.hyperCursor + 1) % 64; state.pendingCapture = false;
+    }
+
     device.queue.submit([enc.finish()]);
-    if (hyperReadbackQ.length) processHyperReadback();
     state.presentDirty=false;
   }
-
   requestAnimationFrame(loop);
 }
 loop();
