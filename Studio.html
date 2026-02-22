@@ -386,17 +386,25 @@ class PIGenerator {
 // ── User-configurable memory budget ───────────────────────────────────
 // Presets: 256k / 512k / 1M / 2M pts per channel
 // Changing this reinitializes the full GPU pipeline (shaders are recompiled).
-const PTS_PRESETS = [262144, 524288, 1048576, 2097152, 8388608];
-const PTS_LABELS  = ['256k', '512k', '1M', '2M', '8M'];
+const PTS_PRESETS = [262144, 524288, 1048576, 2097152];
+const PTS_LABELS  = ['256k', '512k', '1M', '2M'];
 let MAX_PTS = 1048576; // default 1M — safe for most machines
 let GPU_INITIALIZED = false;
 
-// ── Export quality presets ─────────────────────────────────────────────
-const QUALITY_LABELS   = ['LOW', 'REGULAR', 'HIGH', 'MONSTER'];
-const QUALITY_PNG_SCALE= [1, 2, 4, 8];
-const QUALITY_WEBM_RES = [512, 1024, 1024, 4096];
-const QUALITY_WEBM_FPS = [24, 60, 60, 60];
-const QUALITY_WEBM_BPS = [8_000_000, 16_000_000, 60_000_000, 200_000_000];
+// ── Hyper quality presets ──────────────────────────────────────────────
+// Memory budget ≈ const: 168*256*256 ≈ 11M pixels per preset
+// LOW:     24fps, 7s → N=168, SIZE=128  (intentionally pixelated/poly look)
+// REGULAR: 24fps, 7s → N=168, SIZE=256  (standard)
+// HIGH:    60fps, 7s → N=420, SIZE=192  (smoother, ~15M px ≤ budget)
+const HYPER_QUALITY_LABELS = ['LOW','REGULAR','HIGH'];
+const HYPER_N_LIST    = [168, 168, 420];
+const HYPER_SIZE_LIST = [128, 256, 192];
+const HYPER_FPS_LIST  = [24,  24,  60];
+const HYPER_BPS_LIST  = [5_000_000, 20_000_000, 60_000_000];
+const HYPER_PNG_OUT   = [1024, 2048, 4096]; // output size for grid/smear PNG
+
+// PNG export scales (independent of hyper quality)
+const PNG_SCALES = [1, 2, 4];
 
 const lists = {
   hyper: ['Grid', 'Smear'],
@@ -436,8 +444,8 @@ const RECOMPUTE_PROPS = new Set([
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['q','w'] },
   seed:    { lbl:'ziarno',   type:'action', keys:['e'] },
-  words:   { lbl:'fotony',   step:10, min:1, keys:['z','x'] },
-  steps:   { lbl:'kroki',    step:20, min:1, keys:['c','v'] },
+  words:   { lbl:'fotony',   step:10, min:1, keys:['j','k'] },
+  steps:   { lbl:'kroki',    step:20, min:1, keys:['g','v'] },
   stepLen: { lbl:'linia',    step:0.005, format:v=>v.toFixed(4), keys:['s','d'] },
   angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','f'] },
   twist:   { lbl:'twist',    type:'bool', keys:['t'] },
@@ -497,7 +505,9 @@ const state = {
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,   // step multiplier for prop nudges
-  exportQuality:1,  // 0=LOW 1=REGULAR 2=HIGH 3=MONSTER
+  hyperQuality:1,      // 0=LOW 1=REGULAR 2=HIGH
+  pngScale:1,          // 1x 2x 4x (index into PNG_SCALES)
+  hyperExportPct:null, // null=idle, 0-100=recording WebM
   hyperMode:0,
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
@@ -524,12 +534,29 @@ let   historyLock = false;
 // HYPER (mini-frames) — rolling last 64 frames, each normalized to 512×512
 // Used only for one-click "tempolulu" export (contact-sheet 512×512)
 // NOTE: No navigation / keybindings here.
-const HYPER_N = 512;
-const HYPER_SIZE = 256;
-const hyperFrames = new Array(HYPER_N).fill(null); // ImageBitmap|null
+// ── Hyper buffer (dynamic — resized on quality change) ─────────────────
+let HYPER_N    = HYPER_N_LIST[1];    // start at REGULAR
+let HYPER_SIZE = HYPER_SIZE_LIST[1];
+let hyperFrames = new Array(HYPER_N).fill(null); // ImageBitmap|null
 let hyperHead = -1;
 let hyperCount = 0;
 let hyperCapturePending = false;
+
+function reinitHyper(q) {
+  // Close all existing ImageBitmaps to free GPU memory
+  for (let i = 0; i < hyperFrames.length; i++) {
+    if (hyperFrames[i]?.close) hyperFrames[i].close();
+  }
+  HYPER_N    = HYPER_N_LIST[q];
+  HYPER_SIZE = HYPER_SIZE_LIST[q];
+  hyperFrames   = new Array(HYPER_N).fill(null);
+  hyperHead     = -1;
+  hyperCount    = 0;
+  hyperScaleCanvas.width  = HYPER_SIZE;
+  hyperScaleCanvas.height = HYPER_SIZE;
+  state.hyperQuality = q;
+  renderUI();
+}
 
 let hyperReq = false;
 const hyperReadbackQ = [];
@@ -595,8 +622,10 @@ async function processHyperReadback() {
   }
 }
 
-function exportHyperPNG(outSize = 4096) {
-  const mode = state.hyperMode; // 0=Grid, 1=Smear
+function exportHyperPNG(mode) {
+  if (mode === undefined) mode = state.hyperMode;
+  const outSize = HYPER_PNG_OUT[state.hyperQuality];
+  const N = HYPER_N;
   const out = document.createElement('canvas');
   out.width = outSize;
   out.height = outSize;
@@ -604,11 +633,11 @@ function exportHyperPNG(outSize = 4096) {
   ctx.clearRect(0,0,out.width,out.height);
 
   if (mode === 0) {
-    // GRID: 8×8 contact sheet (newest top-left)
-    const cols = 16, rows = 16;
-    const tile = Math.floor(outSize / cols); // 256 for 2048 sheet
-    for (let i = 0; i < HYPER_N; i++) {
-      const srcIdx = (hyperHead - i + HYPER_N) % HYPER_N;
+    // GRID: dynamic square grid fitting N frames (newest top-left)
+    const cols = Math.ceil(Math.sqrt(N));
+    const tile = Math.floor(outSize / cols);
+    for (let i = 0; i < N; i++) {
+      const srcIdx = (hyperHead - i + N) % N;
       const bmp = hyperFrames[srcIdx];
       if (!bmp) continue;
       const x = (i % cols) * tile;
@@ -616,28 +645,17 @@ function exportHyperPNG(outSize = 4096) {
       ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, x, y, tile, tile);
     }
   } else {
-      // SMEAR: long-exposure stack shifted left, newest on top
-      const N = HYPER_N;
-      const dx = outSize / Math.max(1, (N - 1)); // fills the width
-
-      // 1) rysujemy na transparent + tryb rozjaśniający (czarne nie "sumuje się")
+      // SMEAR: long-exposure stack, newest on top
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1 / Math.sqrt(N); // stałe, bez parametrów (dla 64 ~0.125)
-
-      // rysuj najstarsze -> najnowsze (kierunek zostaje taki sam)
+      ctx.globalAlpha = 1 / Math.sqrt(N);
       for (let age = N - 1; age >= 0; age--) {
-        const srcIdx = (hyperHead - age + HYPER_N) % HYPER_N;
+        const srcIdx = (hyperHead - age + N) % N;
         const bmp = hyperFrames[srcIdx];
         if (!bmp) continue;
-
         ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, outSize, outSize);
       }
-
-      // 2) przywróć normalny tryb
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
-
-      // 3) tło dopiero na końcu (nie wpływa na stack)
       ctx.globalCompositeOperation = 'destination-over';
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, outSize, outSize);
@@ -657,9 +675,10 @@ function exportHyperPNG(outSize = 4096) {
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
 
 async function exportHyperWebM() {
-  const q   = state.exportQuality;
-  const FPS = QUALITY_WEBM_FPS[q];
-  const SZ  = QUALITY_WEBM_RES[q];
+  if (state.hyperExportPct !== null) return; // already recording
+  const q   = state.hyperQuality;
+  const FPS = HYPER_FPS_LIST[q];
+  const SZ  = HYPER_SIZE;   // buffer frames are already captured at this size
   const W = SZ, H = SZ;
   const N = HYPER_N;
 
@@ -668,7 +687,7 @@ async function exportHyperWebM() {
     return;
   }
   if (hyperCount <= 0 || hyperHead < 0) {
-    alert('Brak klatek Hyper. Zrób kilka snapshotów, żeby nabić bufor.');
+    alert('Brak klatek Hyper. Nagraj kilka snapshotów żeby nabić bufor.');
     return;
   }
 
@@ -681,7 +700,7 @@ async function exportHyperWebM() {
     return;
   }
 
-  // Offscreen render canvas (source for MediaRecorder)
+  // Offscreen render canvas
   const out = document.createElement('canvas');
   out.width = W; out.height = H;
   const ctx = out.getContext('2d', { alpha: true });
@@ -690,7 +709,7 @@ async function exportHyperWebM() {
   const chunks = [];
   const rec = new MediaRecorder(stream, {
     mimeType: mime,
-    videoBitsPerSecond: QUALITY_WEBM_BPS[q]
+    videoBitsPerSecond: HYPER_BPS_LIST[q]
   });
 
   const done = new Promise((resolve, reject) => {
@@ -705,14 +724,23 @@ async function exportHyperWebM() {
   const count = Math.min(N, hyperCount);
 
   // Draw oldest -> newest (so time flows forward)
-  // ==== 8 second timeline with HOLD + SMEAR transitions ====
-
-  const DUR = 6;
-  const TOTAL = Math.round(DUR * FPS);   // 8s * 24fps = 192 frames
-  const TRANS = 2;                       // ile klatek smear między snapshotami
+  // ==== 7s timeline with HOLD + SMEAR transitions ====
+  const DUR = 7;
+  const TOTAL = Math.round(DUR * FPS);
+  const TRANS = 2;  // smear frames between snapshots
 
   const holdsBudget = TOTAL - (count - 1) * TRANS;
   const HOLD = Math.max(1, Math.floor(holdsBudget / count));
+
+  let framesRendered = 0;
+  const totalFrames  = count * HOLD + (count - 1) * TRANS;
+
+  function updateProgress() {
+    state.hyperExportPct = Math.round(framesRendered / Math.max(1, totalFrames) * 100);
+    // Patch the row live without full re-render
+    const el = document.querySelector('[data-hyperact="vid"] .row-val');
+    if (el) el.textContent = state.hyperExportPct + '%';
+  }
 
   function drawOne(bmp){
     ctx.clearRect(0, 0, W, H);
@@ -723,18 +751,17 @@ async function exportHyperWebM() {
 
   function drawSmear(a, b, t){
     ctx.clearRect(0, 0, W, H);
-
     ctx.globalCompositeOperation = 'lighter';
-
     ctx.globalAlpha = 1 - t;
     ctx.drawImage(a, 0, 0, a.width, a.height, 0, 0, W, H);
-
     ctx.globalAlpha = t;
     ctx.drawImage(b, 0, 0, b.width, b.height, 0, 0, W, H);
-
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
   }
+
+  state.hyperExportPct = 0;
+  renderUI();
 
   // build ordered index list (oldest -> newest)
   const idxs = [];
@@ -749,6 +776,7 @@ async function exportHyperWebM() {
     // HOLD frames
     for (let k = 0; k < HOLD; k++) {
       drawOne(a);
+      framesRendered++; updateProgress();
       await sleep(frameMs);
     }
 
@@ -759,6 +787,7 @@ async function exportHyperWebM() {
         for (let s = 1; s <= TRANS; s++) {
           const t = s / (TRANS + 1);
           drawSmear(a, b, t);
+          framesRendered++; updateProgress();
           await sleep(frameMs);
         }
       }
@@ -770,12 +799,15 @@ async function exportHyperWebM() {
   rec.stop();
   await done;
 
+  state.hyperExportPct = null;
+
   const blob = new Blob(chunks, { type: mime });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `tempolulu_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
   a.click();
   URL.revokeObjectURL(a.href);
+  renderUI();
 }
 
 function historySnap() {
@@ -830,13 +862,18 @@ function historyRestore(idx) {
 
 function historyStep(dir) { historyRestore(historyIdx + dir); }
 
-function cycleQuality(dir) {
-  state.exportQuality = (state.exportQuality + dir + QUALITY_LABELS.length) % QUALITY_LABELS.length;
+function cycleHyperQuality(dir) {
+  const next = (state.hyperQuality + dir + HYPER_QUALITY_LABELS.length) % HYPER_QUALITY_LABELS.length;
+  reinitHyper(next);   // clears buffer, updates HYPER_N/HYPER_SIZE, calls renderUI
+}
+
+function cyclePng(dir) {
+  state.pngScale = (state.pngScale + dir + PNG_SCALES.length) % PNG_SCALES.length;
   renderUI();
 }
 
 // Legacy shim used by some older paths
-function cyclePng(dir) { cycleQuality(dir); }
+function cycleQuality(dir) { cycleHyperQuality(dir); }
 
 function exportTpx() {
   const payload = {
@@ -1383,39 +1420,32 @@ function renderUI() {
     g.push({ kind:'ptsList', _key:'L', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     pushGroup(g);
 
-    // Export — single entry row opens level 2 submenu
-    const q = state.exportQuality;
-    pushGroup([{
-      kind:'action', act:'exportmenu', _key:null,
-      front: { type:'wide', text:'EXP' },
-      label: 'Eksport',
-      value: QUALITY_LABELS[q],
-      rawAttrs:`data-action="exportmenu" style="cursor:pointer"`
-    }]);
-  }
-
-  // Level 2 (export submenu)
-  if (ecs.ui.level === 2) {
-    const q = state.exportQuality;
-    const pngScale = QUALITY_PNG_SCALE[q];
-    const webmRes  = QUALITY_WEBM_RES[q];
-    const webmFps  = QUALITY_WEBM_FPS[q];
-
-    const expRows = [
-      { kind:'back',   front:{type:'key', text:'Esc'}, label:'Wróć',            value:'',                        rawAttrs:`style="cursor:pointer"` },
-      { kind:'expQual',front:{type:'wide',text:'↔'},   label:'Jakość',           value:QUALITY_LABELS[q],         rawAttrs:`data-expact="quality" style="cursor:pointer"` },
-      { kind:'expact', front:null,                      label:'PNG',              value:`${pngScale}x`,            rawAttrs:`data-expact="png" style="cursor:pointer"` },
-      { kind:'expact', front:null,                      label:'Hyper PNG',        value:'tempolulu',               rawAttrs:`data-expact="hyperpng" style="cursor:pointer"` },
-      { kind:'expact', front:{type:'wide',text:'↔'},   label:'Tryb Hyper',       value:lists.hyper[state.hyperMode], rawAttrs:`data-expact="hyperm" style="cursor:pointer"` },
-      { kind:'expact', front:null,                      label:'Hyper WebM',       value:`${webmRes} ${webmFps}fps`,rawAttrs:`data-expact="hypervid" style="cursor:pointer"` },
-      { kind:'expact', front:null,                      label:'Eksport .tpx',     value:'',                        rawAttrs:`data-expact="export" style="cursor:pointer"` },
-      { kind:'expact', front:null,                      label:'Import .tpx',      value:'',                        rawAttrs:`data-expact="import" style="cursor:pointer"` },
-    ];
-
-    // clamp exportCursor
-    ecs.ui.exportCursor = Math.max(0, Math.min(expRows.length - 1, ecs.ui.exportCursor));
-    // store for keyboard
-    state.uiExportFlat = expRows;
+    // Eksport inline — 5 rowów
+    const hq = state.hyperQuality;
+    const pctVal = state.hyperExportPct;
+    const vidVal = pctVal !== null ? `${pctVal}%` : `${HYPER_N}kl ${HYPER_FPS_LIST[hq]}fps`;
+    const expRows = [];
+    expRows.push({ kind:'action', act:'pngscale', _key:null,
+      front:{type:'wide', text:'←→'},
+      label:'Eksport PNG', value: PNG_SCALES[state.pngScale]+'x',
+      rawAttrs:`data-action="pngscale" style="cursor:pointer"` });
+    expRows.push({ kind:'action', act:'hyperq', _key:null,
+      front:{type:'wide', text:'←→'},
+      label:'HiperJakość', value: HYPER_QUALITY_LABELS[hq],
+      rawAttrs:`data-action="hyperq" style="cursor:pointer"` });
+    expRows.push({ kind:'action', act:'hyperpng_grid', _key:null,
+      front:null,
+      label:'HiperSiatka', value:'PNG',
+      rawAttrs:`data-action="hyperpng_grid" data-hyperact="grid" style="cursor:pointer"` });
+    expRows.push({ kind:'action', act:'hyperpng_smear', _key:null,
+      front:null,
+      label:'HiperDuch', value:'PNG',
+      rawAttrs:`data-action="hyperpng_smear" data-hyperact="smear" style="cursor:pointer"` });
+    expRows.push({ kind:'action', act:'hypervid', _key:null,
+      front:null,
+      label:'HiperNagranie', value: vidVal,
+      hl: pctVal !== null,
+      rawAttrs:`data-action="hypervid" data-hyperact="vid" style="cursor:pointer"` });
     pushGroup(expRows);
   }
 
@@ -1486,11 +1516,6 @@ function renderUI() {
     if (idx>=0) ecs.ui.cursor = idx;
     ecs.ui.focusNodeIdx = null;
   }
-  // Level 2: use exportCursor as the active index
-  if (ecs.ui.level === 2) {
-    ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.exportCursor));
-  }
-
   // clamp cursor
   ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.cursor));
   state.uiFlat = flat;
@@ -1504,17 +1529,13 @@ function renderUI() {
       const active = (fi === ecs.ui.cursor);
       if (r.kind==='back') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='expQual') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:true, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='expact') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='node') {
         ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
           front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='add') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
-        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid);
+        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='history') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
@@ -1695,16 +1716,16 @@ function drawInspect() {
 function dispatchAction(act, dir = 1) {
   if (act === 'export') { exportTpx(); return; }
   if (act === 'import') { importTpx(); return; }
-  if (act === 'exportmenu') {
-    ecs.ui.level = 2;
-    ecs.ui.returnCursor = ecs.ui.cursor;
-    ecs.ui.exportCursor = 0;
-    renderUI(); return;
-  }
-  if (act === 'hyperpng') { exportHyperPNG(QUALITY_WEBM_RES[state.exportQuality]); return; }
-  if (act === 'hyperm') { state.hyperMode = (state.hyperMode + (dir>0?1:-1) + lists.hyper.length) % lists.hyper.length; renderUI(); return; }
-  if (act === 'hypervid') { exportHyperWebM(); return; }
-  if (act === 'quality') { cycleQuality(dir); return; }
+  if (act === 'hyperpng_grid')  { exportHyperPNG(0); return; }
+  if (act === 'hyperpng_smear') { exportHyperPNG(1); return; }
+  if (act === 'hypervid')  { exportHyperWebM(); return; }
+  if (act === 'hyperq')    { cycleHyperQuality(dir); return; }
+  if (act === 'pngscale')  { cyclePng(dir); return; }
+  // legacy shims
+  if (act === 'exportmenu') { return; }
+  if (act === 'hyperpng')   { exportHyperPNG(state.hyperMode); return; }
+  if (act === 'hyperm')     { state.hyperMode = (state.hyperMode + (dir>0?1:-1) + lists.hyper.length) % lists.hyper.length; renderUI(); return; }
+  if (act === 'quality')    { cycleHyperQuality(dir); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
@@ -1755,17 +1776,13 @@ window.addEventListener("keydown", e => {
 
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  // Historia: z = back, x = forward — ONLY level 0 (at level 1, z/x are prop hotkeys: words/fotony)
-  if ((k === 'z' || k === 'Z') && ecs.ui.level === 0) { e.preventDefault(); historyStep(-1); return; }
-  if ((k === 'x' || k === 'X') && ecs.ui.level === 0) { e.preventDefault(); historyStep(1);  return; }
+  // Historia: z = back, c = forward — at all levels (z/c are not prop hotkeys)
+  if (k === 'z' || k === 'Z') { e.preventDefault(); historyStep(-1); return; }
+  if (k === 'c' || k === 'C') { e.preventDefault(); historyStep(1);  return; }
 
   // ── Navigation ──────────────────────────────────────────────────────
   if (k === 'Escape') {
-    if (ecs.ui.level === 2) {
-      ecs.ui.level = 0;
-      ecs.ui.cursor = ecs.ui.returnCursor || 0;
-      renderUI();
-    } else if (ecs.ui.level === 1) {
+    if (ecs.ui.level === 1) {
       ecs.ui.level = 0;
       ecs.ui.cursor = ecs.ui.returnCursor || 0;
       renderUI();
@@ -1773,18 +1790,12 @@ window.addEventListener("keydown", e => {
     return;
   }
 
-  if (k === 'Tab') { e.preventDefault(); /* single column → no pane */ return; }
+  if (k === 'Tab') { e.preventDefault(); return; }
 
   if (k === 'ArrowUp' || k === 'ArrowDown') {
     e.preventDefault();
-    if (ecs.ui.level === 2) {
-      ecs.ui.exportCursor += (k === 'ArrowUp' ? -1 : 1);
-      ecs.ui.exportCursor = Math.max(0, Math.min((state.uiExportFlat||[]).length-1, ecs.ui.exportCursor));
-      renderUI(); return;
-    }
     ecs.ui.cursor += (k === 'ArrowUp' ? -1 : 1);
     ecs.ui.cursor = Math.max(0, Math.min(rows.length-1, ecs.ui.cursor));
-    // keep listCursor in sync when hovering nodes in root
     const r = rows[ecs.ui.cursor];
     if (ecs.ui.level === 0 && r?.kind === 'node') ecs.listCursor = r.nodeIdx;
     renderUI();
@@ -1796,32 +1807,20 @@ window.addEventListener("keydown", e => {
     e.preventDefault();
     if (!cur) return;
 
-    // Level 2 (export submenu)
-    if (ecs.ui.level === 2) {
-      const expFlat = state.uiExportFlat || [];
-      const eRow = expFlat[ecs.ui.exportCursor];
-      if (!eRow) return;
-      if (eRow.kind === 'back') { ecs.ui.level = 0; ecs.ui.cursor = ecs.ui.returnCursor || 0; renderUI(); return; }
-      const act = eRow.rawAttrs?.match(/data-expact="([^"]+)"/)?.[1];
-      if (act === 'png') { exportPNG(); return; }
-      if (act) { dispatchAction(act, 1); return; }
-      return;
-    }
-
     if (ecs.ui.level === 0) {
       if (cur.kind === 'node') {
         ecs.listCursor = cur.nodeIdx;
         ecs.ui.returnCursor = ecs.ui.cursor;
         ecs.ui.returnNodeIdx = cur.nodeIdx;
         ecs.ui.level = 1;
-        ecs.ui.cursor = 0; // rename row
+        ecs.ui.cursor = 0;
         renderUI();
         return;
       }
       if (cur.kind === 'add') { addNode(cur.addType); return; }
       if (cur.kind === 'action') { dispatchAction(cur.act, 1); return; }
       if (cur.kind === 'ptsList') { execLeftItem({kind:'ptsList'}, 1, true); renderUI(); return; }
-      if (cur.kind === 'pngCycle') { exportPNG(state.exportScale); return; }
+      if (cur.kind === 'pngCycle') { exportPNG(); return; }
       if (cur.kind === 'history') return;
       return;
     }
@@ -1835,7 +1834,6 @@ window.addEventListener("keydown", e => {
         return;
       }
       if (cur.kind === 'rename') {
-        // mimic old rename action
         const n = ecs.nodes[ecs.listCursor];
         const nn = prompt('Nazwa warstwy:', n?.name || '');
         if (nn != null && n) { snapshot(); n.name = (nn+'').trim() || n.name; syncECS(false); }
@@ -1845,13 +1843,11 @@ window.addEventListener("keydown", e => {
       if (cur.kind === 'prop') {
         const item = state.renderProps[cur.pidx];
         if (!item) return;
-        // enter on action/bool toggles
         const t = item.def?.type;
         if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random') {
           handleLogicAction(item, 1, true);
           return;
         }
-        // enter on list → cycle forward
         if (t === 'list') { handleLogicAction(item, 1, false); return; }
       }
     }
@@ -1863,32 +1859,17 @@ window.addEventListener("keydown", e => {
     const dir = (k === 'ArrowRight') ? 1 : -1;
     e.preventDefault();
 
-    // Level 2: left/right on quality row cycles quality, on hyperm cycles mode
-    if (ecs.ui.level === 2) {
-      const expFlat = state.uiExportFlat || [];
-      const eRow = expFlat[ecs.ui.exportCursor];
-      if (!eRow) return;
-      const act = eRow.rawAttrs?.match(/data-expact="([^"]+)"/)?.[1];
-      if (act === 'quality') { cycleQuality(dir); return; }
-      if (act === 'hyperm') { dispatchAction('hyperm', dir); return; }
-      return;
-    }
-
-    // Historia row: left/right = step through history (any level)
+    // Historia row: left/right = step through history
     if (cur?.kind === 'history') { historyStep(dir); return; }
 
-    // Level 0: pngCycle arrows cycle scale
-    if (ecs.ui.level === 0 && cur?.kind === 'pngCycle') { cyclePng(dir); return; }
-
-    // Level 0: ptsList left/right cycles budget preset
-    if (ecs.ui.level === 0 && cur?.kind === 'ptsList') { execLeftItem({kind:'ptsList'}, dir, true); renderUI(); return; }
-
-    // Level 0: cycle action values
+    // Level 0: action rows that cycle (pngscale, hyperq, mirror, bg, rot, acc)
     if (ecs.ui.level === 0 && cur?.kind === 'action') {
       dispatchAction(cur.act, dir);
       return;
     }
-    // Level 0: node rows — left/right toggle visibility
+    // Level 0: ptsList
+    if (ecs.ui.level === 0 && cur?.kind === 'ptsList') { execLeftItem({kind:'ptsList'}, dir, true); renderUI(); return; }
+    // Level 0: node toggle visibility
     if (ecs.ui.level === 0 && cur?.kind === 'node') {
       snapshot(); ecs.nodes[cur.nodeIdx].active = !ecs.nodes[cur.nodeIdx].active;
       syncECS(true); renderUI(); return;
@@ -1896,16 +1877,9 @@ window.addEventListener("keydown", e => {
 
     if (ecs.ui.level !== 1) return;
 
-    // Historia row in level 1
-    if (cur?.kind === 'history') { historyStep(dir); return; }
-    // PNG cycle in level 1 (shouldn't be there but guard)
-    if (cur?.kind === 'pngCycle') { cyclePng(dir); return; }
-
     if (!cur || cur.kind !== 'prop') return;
-
     const item = state.renderProps[cur.pidx];
     if (!item) return;
-
     const t = item.def?.type;
     if (t === 'action') return;
     if (item.logic?.startsWith('toggle_') || t === 'bool') { handleLogicAction(item, 1, true); return; }
@@ -1967,18 +1941,6 @@ window.addEventListener("keydown", e => {
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
 
-  // Export submenu row click
-  const expActRow = e.target.closest('[data-expact]');
-  if (expActRow) {
-    const act = expActRow.dataset.expact;
-    const lnav = expActRow.dataset.lnav !== undefined ? +expActRow.dataset.lnav : ecs.ui.exportCursor;
-    ecs.ui.exportCursor = lnav;
-    if (act === 'quality') { cycleQuality(1); return; }
-    if (act === 'png') { exportPNG(); return; }
-    if (act === 'hyperm') { dispatchAction('hyperm', 1); return; }
-    dispatchAction(act, 1); return;
-  }
-
   // Vis toggle on layer row icon
   const visEl = e.target.closest('[data-vis-idx]');
   if (visEl) {
@@ -1992,7 +1954,7 @@ hud.addEventListener('pointerdown', e => {
   // PNG cycle row: click = cycle scale, shift+click = export
   const pngRow = e.target.closest('[data-png]');
   if (pngRow) {
-    if (e.shiftKey) { exportPNG(state.exportScale); }
+    if (e.shiftKey) { exportPNG(); }
     else            { cyclePng(1); }
     return;
   }
@@ -2184,7 +2146,7 @@ canvas.addEventListener("wheel", e => {
 // PNG EXPORT
 // ══════════════════════════════════════════════════════════════════════
 async function exportPNG(scale) {
-  if (scale === undefined) scale = QUALITY_PNG_SCALE[state.exportQuality];
+  if (scale === undefined) scale = PNG_SCALES[state.pngScale];
   // Ensure present uniforms match current camera/bg even if we're currently idle
   updateUniforms(0);
 
