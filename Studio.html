@@ -141,6 +141,14 @@
 .row--stat:hover .row-lbl { color:var(--txt-mid); }
 
 /* flash-row removed — flash messages handled via console/alert fallback */
+
+/* ── Stat footer (outside nav, always at bottom) ────────────────────── */
+.stat-footer { border-top:1px solid var(--border-dim); padding-top:2px; flex-shrink:0; }
+.col--single  { justify-content:space-between; }
+.col-scroll   { overflow-y:auto; flex:1; min-height:0; }
+
+/* ── Export submenu highlight ────────────────────────────────────────── */
+.row--export-entry .row-lbl { color:var(--txt-med); }
 </style>
 </head>
 <body>
@@ -251,7 +259,15 @@ resize();
 window.addEventListener("resize", resize);
 
 // ── WebGPU init ────────────────────────────────────────────────────────
+if (!navigator.gpu) {
+  alert("Twoja przeglądarka nie wspiera WebGPU. Użyj Chrome/Edge na komputerze.");
+  throw new Error("No WebGPU");
+}
 const adapter = await navigator.gpu.requestAdapter();
+if (!adapter) {
+  alert("Brak dostępnego adaptera WebGPU.");
+  throw new Error("No Adapter");
+}
 const device  = await adapter.requestDevice({ requiredLimits: {
   maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
   maxBufferSize: adapter.limits.maxBufferSize
@@ -383,6 +399,13 @@ const PTS_LABELS  = ['256k', '512k', '1M', '2M'];
 let MAX_PTS = 1048576; // default 1M — safe for most machines
 let GPU_INITIALIZED = false;
 
+// ── Export quality presets ─────────────────────────────────────────────
+const QUALITY_LABELS   = ['LOW', 'REGULAR', 'HIGH', 'MONSTER'];
+const QUALITY_PNG_SCALE= [1, 2, 4, 8];
+const QUALITY_WEBM_RES = [512, 1024, 2048, 4096];
+const QUALITY_WEBM_FPS = [24, 30, 60, 60];
+const QUALITY_WEBM_BPS = [8_000_000, 20_000_000, 60_000_000, 200_000_000];
+
 const lists = {
   hyper: ['Grid', 'Smear'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
@@ -460,7 +483,7 @@ const ecs = {
   // listCursor = selected node (node index)
   listCursor: 0,
   // unified UI navigation: one pane + one cursor
-  ui:{ level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null },
+  ui:{ level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null, exportCursor:0 },
   nodes: [
     { id:newId(), type:'tpx', active:true, name:'TPX 1',
       props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true,
@@ -482,7 +505,7 @@ const state = {
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,   // step multiplier for prop nudges
-  exportScale:1,
+  exportQuality:1,  // 0=LOW 1=REGULAR 2=HIGH 3=MONSTER
   hyperMode:0,
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
@@ -642,8 +665,10 @@ function exportHyperPNG(outSize = 4096) {
 function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
 
 async function exportHyperWebM() {
-  const FPS = 60;
-  const W = 1024, H = 1024;
+  const q   = state.exportQuality;
+  const FPS = QUALITY_WEBM_FPS[q];
+  const SZ  = QUALITY_WEBM_RES[q];
+  const W = SZ, H = SZ;
   const N = HYPER_N;
 
   if (!('MediaRecorder' in window)) {
@@ -673,7 +698,7 @@ async function exportHyperWebM() {
   const chunks = [];
   const rec = new MediaRecorder(stream, {
     mimeType: mime,
-    videoBitsPerSecond: 20_000_000
+    videoBitsPerSecond: QUALITY_WEBM_BPS[q]
   });
 
   const done = new Promise((resolve, reject) => {
@@ -813,12 +838,13 @@ function historyRestore(idx) {
 
 function historyStep(dir) { historyRestore(historyIdx + dir); }
 
-function cyclePng(dir) {
-  const scales = [1, 2, 4];
-  const idx = scales.indexOf(state.exportScale);
-  state.exportScale = scales[(idx + dir + scales.length) % scales.length];
+function cycleQuality(dir) {
+  state.exportQuality = (state.exportQuality + dir + QUALITY_LABELS.length) % QUALITY_LABELS.length;
   renderUI();
 }
+
+// Legacy shim used by some older paths
+function cyclePng(dir) { cycleQuality(dir); }
 
 function exportTpx() {
   const payload = {
@@ -1145,7 +1171,8 @@ function buildRenderProps() {
     }
   }
   // keep ui sane (clamped in renderUI)
-  if (!ecs.ui) ecs.ui = { level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null };
+  if (!ecs.ui) ecs.ui = { level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null, exportCursor:0 };
+  if (ecs.ui.exportCursor === undefined) ecs.ui.exportCursor = 0;
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1273,7 +1300,8 @@ function renderUI() {
 
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
-    return `<div class="${cls}" ${rawAttrs}>${frontHtml}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    const keysDiv = `<div class="row-keys">${frontHtml}</div>`;
+    return `<div class="${cls}" ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -1361,20 +1389,42 @@ function renderUI() {
     g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
     g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
     g.push({ kind:'ptsList', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
-    g.push({kind:'stat', label:'GPU', value: `${Math.round(MAX_PTS*8*16/1024/1024)}MB`, front:null, rawAttrs:''});
-    g.push({kind:'stat', label:'obecnie', value: formatPts(state.stats.pts), front:null,
-      rawAttrs:'', _cls:'stat-currently'});
-    g.push({kind:'stat', label:'maksymalnie', value: formatPts(maxBits()), front:null, rawAttrs:''});
     pushGroup(g);
-    // Export / Import (no keybindings)
-    pushGroup([
-      g.push({ kind:'pngCycle', front:null, label:'Png', value: state.exportScale+'x', rawAttrs:`data-png="${state.exportScale}" style="cursor:pointer"` }),
-      { kind:'action', act:'export', _key:null, front:null, label:'Eksport .tpx', value:'', rawAttrs:`data-action="export" style="cursor:pointer"` },
-      { kind:'action', act:'hyperpng', _key:null, front:null, label:'Eksport Hyper PNG', value:'tempolulu', rawAttrs:`data-action="hyperpng" style="cursor:pointer"` },
-      { kind:'action', act:'hyperm', _key:null, front:null, label:'Tryb Hyper', value: lists.hyper[state.hyperMode], rawAttrs:`data-action=\"hyperm\" style=\"cursor:pointer\"` },
-      { kind:'action', act:'hypervid', _key:null, front:null, label:'Eksport Hyper WebM', value:'512 24fps 64', rawAttrs:`data-action="hypervid" style="cursor:pointer"` },
-      { kind:'action', act:'import', _key:null, front:null, label:'Import .tpx',  value:'', rawAttrs:`data-action="import" style="cursor:pointer"` },
-    ]);
+
+    // Export — single entry row opens level 2 submenu
+    const q = state.exportQuality;
+    pushGroup([{
+      kind:'action', act:'exportmenu', _key:null,
+      front: { type:'wide', text:'EXP' },
+      label: 'Eksport',
+      value: QUALITY_LABELS[q],
+      rawAttrs:`data-action="exportmenu" style="cursor:pointer"`
+    }]);
+  }
+
+  // Level 2 (export submenu)
+  if (ecs.ui.level === 2) {
+    const q = state.exportQuality;
+    const pngScale = QUALITY_PNG_SCALE[q];
+    const webmRes  = QUALITY_WEBM_RES[q];
+    const webmFps  = QUALITY_WEBM_FPS[q];
+
+    const expRows = [
+      { kind:'back',   front:{type:'key', text:'Esc'}, label:'Wróć',            value:'',                        rawAttrs:`style="cursor:pointer"` },
+      { kind:'expQual',front:{type:'wide',text:'↔'},   label:'Jakość',           value:QUALITY_LABELS[q],         rawAttrs:`data-expact="quality" style="cursor:pointer"` },
+      { kind:'expact', front:null,                      label:'PNG',              value:`${pngScale}x`,            rawAttrs:`data-expact="png" style="cursor:pointer"` },
+      { kind:'expact', front:null,                      label:'Hyper PNG',        value:'tempolulu',               rawAttrs:`data-expact="hyperpng" style="cursor:pointer"` },
+      { kind:'expact', front:{type:'wide',text:'↔'},   label:'Tryb Hyper',       value:lists.hyper[state.hyperMode], rawAttrs:`data-expact="hyperm" style="cursor:pointer"` },
+      { kind:'expact', front:null,                      label:'Hyper WebM',       value:`${webmRes} ${webmFps}fps`,rawAttrs:`data-expact="hypervid" style="cursor:pointer"` },
+      { kind:'expact', front:null,                      label:'Eksport .tpx',     value:'',                        rawAttrs:`data-expact="export" style="cursor:pointer"` },
+      { kind:'expact', front:null,                      label:'Import .tpx',      value:'',                        rawAttrs:`data-expact="import" style="cursor:pointer"` },
+    ];
+
+    // clamp exportCursor
+    ecs.ui.exportCursor = Math.max(0, Math.min(expRows.length - 1, ecs.ui.exportCursor));
+    // store for keyboard
+    state.uiExportFlat = expRows;
+    pushGroup(expRows);
   }
 
   // Level 1 (node detail)
@@ -1444,6 +1494,10 @@ function renderUI() {
     if (idx>=0) ecs.ui.cursor = idx;
     ecs.ui.focusNodeIdx = null;
   }
+  // Level 2: use exportCursor as the active index
+  if (ecs.ui.level === 2) {
+    ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.exportCursor));
+  }
 
   // clamp cursor
   ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.cursor));
@@ -1458,6 +1512,10 @@ function renderUI() {
       const active = (fi === ecs.ui.cursor);
       if (r.kind==='back') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+      } else if (r.kind==='expQual') {
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:true, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+      } else if (r.kind==='expact') {
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='node') {
         ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
           front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
@@ -1471,22 +1529,35 @@ function renderUI() {
       } else if (r.kind==='pngCycle') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='ptsList') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
+        // stat rows skip fi increment — they are not navigable
         const statCls = r._cls || '';
         const statHtml = row({ active:false, stat:true, front:r.front, label:r.label, value:r.value||'' });
-        // inject extra class if needed
         ghtml += statCls ? statHtml.replace('row row--stat', `row row--stat ${statCls}`) : statHtml;
+        fi++; continue;
       }
       fi++;
     }
     html += `<div class="group">${ghtml}</div>`;
   }
 
-  hud.innerHTML = `<div class="col col--single">${html}</div>`;
+  // ── Stat footer (always at bottom, no nav) ───────────────────────────
+  const warn = state.stats.pts > maxBits() * 0.8;
+  const statFooterHtml = [
+    row({ stat:true, label:'GPU',         value:`${Math.round(MAX_PTS*8*16/1024/1024)}MB` }),
+    row({ stat:true, warn, label:'obecnie',    value:formatPts(state.stats.pts) }).replace('row row--stat', `row row--stat stat-currently${warn?' warn':''}`),
+    row({ stat:true, label:'maksymalnie', value:formatPts(maxBits()) }),
+  ].join('');
+
+  hud.innerHTML = `<div class="col col--single">
+    <div class="col-scroll">${html}</div>
+    <div class="stat-footer">${statFooterHtml}</div>
+  </div>`;
 
   drawInspect();
 }
@@ -1632,9 +1703,16 @@ function drawInspect() {
 function dispatchAction(act, dir = 1) {
   if (act === 'export') { exportTpx(); return; }
   if (act === 'import') { importTpx(); return; }
-  if (act === 'hyperpng') { exportHyperPNG(); return; }
+  if (act === 'exportmenu') {
+    ecs.ui.level = 2;
+    ecs.ui.returnCursor = ecs.ui.cursor;
+    ecs.ui.exportCursor = 0;
+    renderUI(); return;
+  }
+  if (act === 'hyperpng') { exportHyperPNG(QUALITY_WEBM_RES[state.exportQuality]); return; }
   if (act === 'hyperm') { state.hyperMode = (state.hyperMode + (dir>0?1:-1) + lists.hyper.length) % lists.hyper.length; renderUI(); return; }
   if (act === 'hypervid') { exportHyperWebM(); return; }
+  if (act === 'quality') { cycleQuality(dir); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
@@ -1691,7 +1769,11 @@ window.addEventListener("keydown", e => {
 
   // ── Navigation ──────────────────────────────────────────────────────
   if (k === 'Escape') {
-    if (ecs.ui.level === 1) {
+    if (ecs.ui.level === 2) {
+      ecs.ui.level = 0;
+      ecs.ui.cursor = ecs.ui.returnCursor || 0;
+      renderUI();
+    } else if (ecs.ui.level === 1) {
       ecs.ui.level = 0;
       ecs.ui.cursor = ecs.ui.returnCursor || 0;
       renderUI();
@@ -1703,6 +1785,11 @@ window.addEventListener("keydown", e => {
 
   if (k === 'ArrowUp' || k === 'ArrowDown') {
     e.preventDefault();
+    if (ecs.ui.level === 2) {
+      ecs.ui.exportCursor += (k === 'ArrowUp' ? -1 : 1);
+      ecs.ui.exportCursor = Math.max(0, Math.min((state.uiExportFlat||[]).length-1, ecs.ui.exportCursor));
+      renderUI(); return;
+    }
     ecs.ui.cursor += (k === 'ArrowUp' ? -1 : 1);
     ecs.ui.cursor = Math.max(0, Math.min(rows.length-1, ecs.ui.cursor));
     // keep listCursor in sync when hovering nodes in root
@@ -1716,6 +1803,18 @@ window.addEventListener("keydown", e => {
   if (k === 'Enter') {
     e.preventDefault();
     if (!cur) return;
+
+    // Level 2 (export submenu)
+    if (ecs.ui.level === 2) {
+      const expFlat = state.uiExportFlat || [];
+      const eRow = expFlat[ecs.ui.exportCursor];
+      if (!eRow) return;
+      if (eRow.kind === 'back') { ecs.ui.level = 0; ecs.ui.cursor = ecs.ui.returnCursor || 0; renderUI(); return; }
+      const act = eRow.rawAttrs?.match(/data-expact="([^"]+)"/)?.[1];
+      if (act === 'png') { exportPNG(); return; }
+      if (act) { dispatchAction(act, 1); return; }
+      return;
+    }
 
     if (ecs.ui.level === 0) {
       if (cur.kind === 'node') {
@@ -1770,6 +1869,17 @@ window.addEventListener("keydown", e => {
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
     const dir = (k === 'ArrowRight') ? 1 : -1;
     e.preventDefault();
+
+    // Level 2: left/right on quality row cycles quality, on hyperm cycles mode
+    if (ecs.ui.level === 2) {
+      const expFlat = state.uiExportFlat || [];
+      const eRow = expFlat[ecs.ui.exportCursor];
+      if (!eRow) return;
+      const act = eRow.rawAttrs?.match(/data-expact="([^"]+)"/)?.[1];
+      if (act === 'quality') { cycleQuality(dir); return; }
+      if (act === 'hyperm') { dispatchAction('hyperm', dir); return; }
+      return;
+    }
 
     // Historia row: left/right = step through history (any level)
     if (cur?.kind === 'history') { historyStep(dir); return; }
@@ -1854,6 +1964,18 @@ window.addEventListener("keydown", e => {
 // HUD mouse events (delegation)
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
+
+  // Export submenu row click
+  const expActRow = e.target.closest('[data-expact]');
+  if (expActRow) {
+    const act = expActRow.dataset.expact;
+    const lnav = expActRow.dataset.lnav !== undefined ? +expActRow.dataset.lnav : ecs.ui.exportCursor;
+    ecs.ui.exportCursor = lnav;
+    if (act === 'quality') { cycleQuality(1); return; }
+    if (act === 'png') { exportPNG(); return; }
+    if (act === 'hyperm') { dispatchAction('hyperm', 1); return; }
+    dispatchAction(act, 1); return;
+  }
 
   // Vis toggle on layer row icon
   const visEl = e.target.closest('[data-vis-idx]');
@@ -2025,6 +2147,7 @@ canvas.addEventListener("wheel", e => {
 // PNG EXPORT
 // ══════════════════════════════════════════════════════════════════════
 async function exportPNG(scale) {
+  if (scale === undefined) scale = QUALITY_PNG_SCALE[state.exportQuality];
   // Ensure present uniforms match current camera/bg even if we're currently idle
   updateUniforms(0);
 
@@ -2340,7 +2463,7 @@ function loop() {
       if (statRow) {
         statRow.className = 'row row--stat stat-currently' + (warn ? ' warn' : '');
         const valEl = statRow.querySelector('.row-val');
-        if (valEl) valEl.textContent = (Math.round(pts/1000)||0) + 'k';
+        if (valEl) valEl.textContent = formatPts(pts);
       }
     }
   }
