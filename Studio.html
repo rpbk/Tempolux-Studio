@@ -462,16 +462,16 @@ const ecs = {
   // unified UI navigation: one pane + one cursor
   ui:{ level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null },
   nodes: [
-    { id:newId(), type:'tpx', active:true, name:'Strumień A',
+    { id:newId(), type:'tpx', active:true, name:'TPX 1',
       props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true,
               resetH:false, x:-0.5, y:0, head:-90, drawMode:1, colMode:0, blend:1, alpha:0.28,
               lod:1, palSeed:2027799173, xptExcludes:[], gtzExcludes:[] } },
-    { id:newId(), type:'tpx', active:true, name:'Strumień B',
+    { id:newId(), type:'tpx', active:true, name:'TPX 2',
       props:{ bits:2, seed:999888777, words:240, steps:1200, stepLen:0.025, angle:45, twist:false,
               resetH:true, x:0.5, y:0, head:90, drawMode:1, colMode:2, blend:0, alpha:0.6,
               lod:1, palSeed:12345, xptExcludes:[], gtzExcludes:[] } },
-    { id:newId(), type:'xpt', active:true, name:'Anomalia', props:{ gravStr:0.4, x:-0.2, y:0 } },
-    { id:newId(), type:'stx', active:true, name:'Septix',   props:{ shape:1, ltype:1, limitA:0.2, limitB:0.2, x:0, y:0 } }
+    { id:newId(), type:'xpt', active:true, name:'XPT 1', props:{ gravStr:0.4, x:-0.2, y:0 } },
+    { id:newId(), type:'stx', active:true, name:'STX 1',   props:{ shape:1, ltype:1, limitA:0.2, limitB:0.2, x:0, y:0 } }
   ]
 };
 // Init TPX colors
@@ -639,6 +639,128 @@ function exportHyperPNG(outSize = 2048) {
   }, 'image/png');
 }
 
+function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
+
+async function exportHyperWebM() {
+  const FPS = 24;
+  const W = 512, H = 512;
+  const N = HYPER_N;
+
+  if (!('MediaRecorder' in window)) {
+    alert('Brak MediaRecorder w tej przeglądarce. Użyj Chrome/Edge.');
+    return;
+  }
+  if (hyperCount <= 0 || hyperHead < 0) {
+    alert('Brak klatek Hyper. Zrób kilka snapshotów, żeby nabić bufor.');
+    return;
+  }
+
+  // Pick best supported mime
+  let mime = 'video/webm;codecs=vp9';
+  if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
+  if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
+  if (!MediaRecorder.isTypeSupported(mime)) {
+    alert('Ten browser nie wspiera WebM MediaRecorder.');
+    return;
+  }
+
+  // Offscreen render canvas (source for MediaRecorder)
+  const out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  const ctx = out.getContext('2d', { alpha: true });
+
+  const stream = out.captureStream(FPS);
+  const chunks = [];
+  const rec = new MediaRecorder(stream, {
+    mimeType: mime,
+    videoBitsPerSecond: 6_000_000
+  });
+
+  const done = new Promise((resolve, reject) => {
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onerror = e => reject(e);
+    rec.onstop = () => resolve();
+  });
+
+  rec.start();
+
+  const frameMs = 1000 / FPS;
+  const count = Math.min(N, hyperCount);
+
+  // Draw oldest -> newest (so time flows forward)
+  // ==== 8 second timeline with HOLD + SMEAR transitions ====
+
+  const DUR = 6;
+  const TOTAL = Math.round(DUR * FPS);   // 8s * 24fps = 192 frames
+  const TRANS = 2;                       // ile klatek smear między snapshotami
+
+  const holdsBudget = TOTAL - (count - 1) * TRANS;
+  const HOLD = Math.max(1, Math.floor(holdsBudget / count));
+
+  function drawOne(bmp){
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, W, H);
+  }
+
+  function drawSmear(a, b, t){
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = 'lighter';
+
+    ctx.globalAlpha = 1 - t;
+    ctx.drawImage(a, 0, 0, a.width, a.height, 0, 0, W, H);
+
+    ctx.globalAlpha = t;
+    ctx.drawImage(b, 0, 0, b.width, b.height, 0, 0, W, H);
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // build ordered index list (oldest -> newest)
+  const idxs = [];
+  for (let age = count - 1; age >= 0; age--) {
+    idxs.push((hyperHead - age + HYPER_N) % HYPER_N);
+  }
+
+  for (let i = 0; i < idxs.length; i++) {
+    const a = hyperFrames[idxs[i]];
+    if (!a) continue;
+
+    // HOLD frames
+    for (let k = 0; k < HOLD; k++) {
+      drawOne(a);
+      await sleep(frameMs);
+    }
+
+    // SMEAR transition
+    if (i < idxs.length - 1) {
+      const b = hyperFrames[idxs[i + 1]];
+      if (b) {
+        for (let s = 1; s <= TRANS; s++) {
+          const t = s / (TRANS + 1);
+          drawSmear(a, b, t);
+          await sleep(frameMs);
+        }
+      }
+    }
+  }
+
+  // Hold last frame a hair so video doesn't end on a race
+  await sleep(120);
+  rec.stop();
+  await done;
+
+  const blob = new Blob(chunks, { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tempolulu_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 function historySnap() {
   return {
     nodes:       JSON.stringify(ecs.nodes),
@@ -778,15 +900,15 @@ function addNode(type) {
   let name  = TYPE_NAME[type] + ' ' + typeCount;
   let props = {};
   if (type === 'tpx') {
-    name  = 'Tempolux';
+    name  = '✻ Tempolux';
     props = { bits:0, seed:Date.now()>>>0, words:100, steps:500, stepLen:0.02, angle:0,
               twist:false, resetH:true, x:0, y:0, head:0, drawMode:1, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[], gtzExcludes:[] };
   } else if (type === 'xpt') {
-    name  = 'Xulopmet';
+    name  = '⦵ Xulopmet';
     props = { gravStr:0.5, x:0, y:0 };
   } else if (type === 'stx') {
-    name  = 'Septix';
+    name  = '⧇ Septix';
     props = { shape:1, ltype:1, limitA:0.5, limitB:0.5, x:0, y:0 };
   }
   const newNode = { id, type, active:true, name, props };
@@ -1156,7 +1278,7 @@ function renderUI() {
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
   const TYPE_ORDER = ['tpx','xpt','stx'];
-  const TYPE_LABEL = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
+  const TYPE_LABEL = { tpx:'✻', xpt:'⦵', stx:'⧇' };
 
   const groups = [];
   const flat = [];
@@ -1211,13 +1333,13 @@ function renderUI() {
     }]);
 
     pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj Tempolux`,
+      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj ✻ Tempolux`,
         value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
         rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj Xulopmet`,
+      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj ⦵ Xulopmet`,
         value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
         rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj Septix`,
+      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj ⧇ Septix`,
         value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
         rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
@@ -1250,6 +1372,7 @@ function renderUI() {
       { kind:'action', act:'export', _key:null, front:null, label:'Eksport .tpx', value:'', rawAttrs:`data-action="export" style="cursor:pointer"` },
       { kind:'action', act:'hyperpng', _key:null, front:null, label:'Eksport Hyper PNG', value:'tempolulu', rawAttrs:`data-action="hyperpng" style="cursor:pointer"` },
       { kind:'action', act:'hyperm', _key:null, front:null, label:'Tryb Hyper', value: lists.hyper[state.hyperMode], rawAttrs:`data-action=\"hyperm\" style=\"cursor:pointer\"` },
+      { kind:'action', act:'hypervid', _key:null, front:null, label:'Eksport Hyper WebM', value:'512 24fps 64', rawAttrs:`data-action="hypervid" style="cursor:pointer"` },
       { kind:'action', act:'import', _key:null, front:null, label:'Import .tpx',  value:'', rawAttrs:`data-action="import" style="cursor:pointer"` },
     ]);
   }
@@ -1511,6 +1634,7 @@ function dispatchAction(act, dir = 1) {
   if (act === 'import') { importTpx(); return; }
   if (act === 'hyperpng') { exportHyperPNG(); return; }
   if (act === 'hyperm') { state.hyperMode = (state.hyperMode + (dir>0?1:-1) + lists.hyper.length) % lists.hyper.length; renderUI(); return; }
+  if (act === 'hypervid') { exportHyperWebM(); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
