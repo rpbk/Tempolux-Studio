@@ -207,18 +207,12 @@ function cycleHyperQuality(dir) { state.hyperQuality = (state.hyperQuality + dir
 function cyclePng(dir) { state.pngScale = (state.pngScale + dir + PNG_SCALES.length) % PNG_SCALES.length; renderUI(); }
 
 // ── ON-DEMAND EXPORT CORE ─────────────────────────────────────────────
-// Asynchroniczne oczekiwanie aż GPU skończy liczyć ścieżki (state.computing = false)
-async function waitForCompute() {
+// Flaga nasłuchująca w głównej pętli GPU
+let captureResolve = null;
+
+function captureNextReadyFrame() {
   return new Promise(resolve => {
-    const check = () => {
-      // Musimy poczekać aż GPU przestanie liczyć, a potem dać mu 1-2 klatki na zrzut do accTex
-      if (!state.computing && !state.presentDirty) {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      } else {
-        requestAnimationFrame(check);
-      }
-    };
-    check();
+    captureResolve = resolve;
   });
 }
 
@@ -278,11 +272,8 @@ async function exportHyperPNG(mode) {
     // Odtwórz dany moment z historii i każ przeliczyć
     historyRestore(hIdx);
     
-    // Czekaj na GPU
-    await waitForCompute();
-
-    // Pobierz zawartość płótna WebGPU w wysokiej jakości
-    const bmp = await createImageBitmap(canvas);
+    // Czekaj na GPU i od razu chwyć pełną klatkę (z wnętrza pętli renderującej)
+    const bmp = await captureNextReadyFrame();
 
     // Rysuj na wynikowe płótno
     if (mode === 0) { // Grid
@@ -386,9 +377,8 @@ async function exportHyperWebM() {
   for (let i = 0; i < count; i++) {
     const hIdx = startIdx + i;
     historyRestore(hIdx);
-    await waitForCompute();
     
-    const currBmp = await createImageBitmap(canvas);
+    const currBmp = await captureNextReadyFrame();
 
     // Przejście z poprzednią klatką (Smear)
     if (prevBmp) {
@@ -989,11 +979,16 @@ function loop() {
     const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
     pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
     
-    // Zniknął chciwy system kradnący i alokujący klatki z GPU!
-    // Klatki wyciągamy teraz asynchronicznie za pomocą `createImageBitmap` w funkcjach eksportu.
-
     device.queue.submit([enc.finish()]);
     state.presentDirty=false;
+
+    // Asynchroniczny zrzut klatki dokładnie w momencie zakończenia obliczeń
+    // Zrzut MUSI nastąpić w obrębie tego samego RequestAnimationFrame
+    if (captureResolve && !state.computing) {
+      const resolveCapture = captureResolve;
+      captureResolve = null;
+      createImageBitmap(canvas).then(resolveCapture);
+    }
   }
 
   requestAnimationFrame(loop);
