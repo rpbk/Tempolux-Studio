@@ -258,7 +258,7 @@ const device  = await adapter.requestDevice({ requiredLimits: {
 }});
 const context = canvas.getContext("webgpu");
 const format  = navigator.gpu.getPreferredCanvasFormat();
-context.configure({ device, format, alphaMode: "premultiplied" });
+context.configure({ device, format, alphaMode: "premultiplied", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 
 // ── Utils ──────────────────────────────────────────────────────────────
 function mulberry32(a) {
@@ -514,39 +514,77 @@ let hyperHead = -1;
 let hyperCount = 0;
 let hyperCapturePending = false;
 
-async function captureHyperFrame() {
-  // Avoid piling up async captures on rapid UI interactions
+let hyperReq = false;
+const hyperReadbackQ = [];
+const hyperTmpCanvas = document.createElement('canvas');
+const hyperTmpCtx = hyperTmpCanvas.getContext('2d', { willReadFrequently: true });
+const hyperScaleCanvas = document.createElement('canvas');
+hyperScaleCanvas.width = HYPER_SIZE;
+hyperScaleCanvas.height = HYPER_SIZE;
+const hyperScaleCtx = hyperScaleCanvas.getContext('2d');
+
+function requestHyperCapture() {
+  // Throttle: only one outstanding request at a time (and don't pile up)
+  if (hyperReq) return;
+  hyperReq = true;
+}
+
+async function processHyperReadback() {
   if (hyperCapturePending) return;
+  const job = hyperReadbackQ.shift();
+  if (!job) return;
   hyperCapturePending = true;
   try {
-    // capture from the main visible canvas (post-present)
-    const bmp = await createImageBitmap(canvas, {
-      resizeWidth: HYPER_SIZE,
-      resizeHeight: HYPER_SIZE,
-      resizeQuality: 'high'
-    });
+    const { buffer, width, height, bytesPerRow } = job;
+    const unpadded = width * 4;
+
+    await buffer.mapAsync(GPUMapMode.READ);
+    const mapped = new Uint8Array(buffer.getMappedRange());
+
+    // WebGPU copy gives us rows padded to 256 bytes. Pack them tight.
+    const tight = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      tight.set(mapped.subarray(y * bytesPerRow, y * bytesPerRow + unpadded), y * unpadded);
+    }
+
+    buffer.unmap();
+    buffer.destroy();
+
+    // Put into a temp canvas, then scale to a fixed 512×512 "diskette frame"
+    hyperTmpCanvas.width = width;
+    hyperTmpCanvas.height = height;
+    const img = new ImageData(tight, width, height);
+    hyperTmpCtx.putImageData(img, 0, 0);
+
+    hyperScaleCtx.clearRect(0, 0, HYPER_SIZE, HYPER_SIZE);
+    hyperScaleCtx.drawImage(hyperTmpCanvas, 0, 0, width, height, 0, 0, HYPER_SIZE, HYPER_SIZE);
+
+    const bmp = await createImageBitmap(hyperScaleCanvas);
+
     hyperHead = (hyperHead + 1) % HYPER_N;
     const prev = hyperFrames[hyperHead];
     if (prev && prev.close) prev.close();
     hyperFrames[hyperHead] = bmp;
     hyperCount = Math.min(HYPER_N, hyperCount + 1);
   } catch (err) {
-    // Silent: createImageBitmap can fail on some setups (e.g. WebGPU canvas edge cases)
+    // If readback fails (unsupported / lost device), just skip.
   } finally {
     hyperCapturePending = false;
+    // Process next if queued
+    if (hyperReadbackQ.length) processHyperReadback();
   }
 }
 
-function exportHyperPNG() {
+function exportHyperPNG(outSize = 2048) {
   // Compose a 512×512 contact sheet (8×8), each tile is a downscaled 512×512 miniframe
   const out = document.createElement('canvas');
-  out.width = HYPER_SIZE;
-  out.height = HYPER_SIZE;
+  out.width = outSize;
+  out.height = outSize;
   const ctx = out.getContext('2d', { alpha:true });
   ctx.clearRect(0,0,out.width,out.height);
 
   const cols = 8, rows = 8;
-  const tile = Math.floor(HYPER_SIZE / cols); // 64
+  const tile = Math.floor(outSize / cols); // 256 for 2048 sheet
 
   // Newest first, row-major (top-left newest)
   for (let i = 0; i < HYPER_N; i++) {
@@ -587,8 +625,8 @@ function snapshot() {
   history[historyIdx] = historySnap();
 
   // Also capture a slim rolling visual frame (last 64) for "tempolulu" export.
-  // Fire-and-forget; internally throttled.
-  captureHyperFrame();
+  // Request a single GPU readback capture for the hyper ring.
+  requestHyperCapture();
 
   // Stara przyszłość NIE jest czyszczona — zostaje jako boczna galeria
   // Circular cap: gdy taśma za długa, wyrzucamy najstarsze
@@ -2226,9 +2264,30 @@ function loop() {
       }
       if (doCompute) { state.computeProgress+=chunkWords; if(state.computeProgress>=maxW) state.computing=false; }
     }
-    const pp=enc.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
-    pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
+    const curTex = context.getCurrentTexture();
+    const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
+    
+pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
+
+    // Hyper capture: copy the presented frame into a readback buffer (only when requested)
+    if (hyperReq) {
+      hyperReq = false;
+      const w = canvas.width, h = canvas.height;
+      const bytesPerRowUnpadded = w * 4;
+      const bytesPerRow = Math.ceil(bytesPerRowUnpadded / 256) * 256;
+      const readBuf = device.createBuffer({
+        size: bytesPerRow * h,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
+      });
+      enc.copyTextureToBuffer(
+        { texture: curTex },
+        { buffer: readBuf, bytesPerRow, rowsPerImage: h },
+        { width: w, height: h, depthOrArrayLayers: 1 }
+      );
+      hyperReadbackQ.push({ buffer: readBuf, width: w, height: h, bytesPerRow });
+    }
     device.queue.submit([enc.finish()]);
+    if (hyperReadbackQ.length) processHyperReadback();
     state.presentDirty=false;
   }
 
