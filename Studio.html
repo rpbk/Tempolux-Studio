@@ -568,9 +568,9 @@ function captureFrameGPU(forceTransBg = false) {
     buf.mapAsync(GPUMapMode.READ).then(() => {
       const mapped = new Uint8Array(buf.getMappedRange());
       const tight  = new Uint8ClampedArray(w * h * 4);
-      // Flip Y: GPU readback jest top-down ale shader ma xy.y=-xy.y
+      // Bez ręcznego flip Y - shader sam robi xy.y=-xy.y, readback już jest poprawny
       for (let y = 0; y < h; y++)
-        tight.set(mapped.subarray(y*bpr, y*bpr+bpr0), (h-1-y)*bpr0);
+        tight.set(mapped.subarray(y*bpr, y*bpr+bpr0), y*bpr0);
       buf.unmap(); buf.destroy();
       resolve(createImageBitmap(new ImageData(tight, w, h)));
     }).catch(err => { buf.destroy(); reject(err); });
