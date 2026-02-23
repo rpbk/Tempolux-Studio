@@ -24,6 +24,11 @@
   --key-zone-w: 36px; --val-zone-w: 60px;
   --kb-size: 16px; --row-h: 16px;
   --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
+
+  /* ── Amanda's category colors ──────────────────────────────────── */
+  --col-info:   #4a9eff;   /* i = import / informacyjny = niebieski  */
+  --col-export: #ff7c38;   /* e = export / eksport      = pomarańcz  */
+  --col-random: #00d4c8;   /* ¿ = rafał / random        = cyjan      */
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
@@ -110,6 +115,15 @@
   box-sizing:border-box; flex-shrink:0; line-height:1;
 }
 .row--active .kb--wide { border-color:rgba(255,255,255,.55); color:var(--txt-on); }
+
+/* Char-only slot: no border, just a coloured glyph in the second key position */
+.kb--char {
+  display:inline-flex; align-items:center; justify-content:center;
+  font-size:var(--font-xs); height:var(--kb-size); min-width:var(--kb-size);
+  padding:0 1px; box-sizing:border-box; flex-shrink:0; line-height:1;
+  border:none; background:transparent;
+  /* color set inline per row */
+}
 
 /* ── Props panel header row ──────────────────────────────────────────── */
 /* Same height as .row, distinct background, clickable to toggle focus */
@@ -1102,7 +1116,10 @@ function buildRenderProps() {
     rawAttrs: `data-pidx="1" style="cursor:pointer"`,
     hl: true
   });
-  state.renderProps.push({ logic:'action_random', lbl:'rafał', valStr:'¿', keys:['R'] });
+  state.renderProps.push({ logic:'action_random', lbl:'rafał', valStr:'', keys:['r'],
+    front:{ type:'key', text:'r', info:{ char:'¿', color:'var(--col-random)' } },
+    singleKey: true
+  });
   NODE_PROPS[n.type].forEach(pKey => {
     if (pKey.startsWith('_sep_')) {
       state.renderProps.push({ logic:'groupbreak' });
@@ -1256,7 +1273,15 @@ function renderUI() {
   hud.classList.remove('hidden');
 
   // ── Primitive builders ──────────────────────────────────────────────
-  function kb(text, cls) { return `<span class="kb${cls ? ' kb--'+cls : ''}">${text}</span>`; }
+  // kb: renders a key badge. Single letters always displayed UPPERCASE.
+  function kb(text, cls) {
+    const display = (text && text.length === 1) ? text.toUpperCase() : text;
+    return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
+  }
+  // kbChar: borderless coloured glyph for second slot (Amanda's color system)
+  function kbChar(char, color) {
+    return `<span class="kb--char" style="color:${color}">${char}</span>`;
+  }
   function thumbStyle(colors) {
     if (!colors?.h0) return 'background:#222';
     const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
@@ -1277,6 +1302,7 @@ function renderUI() {
     active = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
+    singleKey = false, isLayer = false,
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
@@ -1285,15 +1311,24 @@ function renderUI() {
     if (warn)   cls += ' warn';
 
     let frontHtml = '';
-    if (front?.type === 'key')   frontHtml = kb(front.text, front.ktype);
+    if (front?.type === 'key') {
+      frontHtml = kb(front.text, front.ktype);
+      // Second info slot: coloured char (Amanda's system) — no border
+      if (front.info) frontHtml += kbChar(front.info.char, front.info.color);
+    }
     if (front?.type === 'key2')  frontHtml = (front.texts||[]).map(t => kb(t)).join('');
     if (front?.type === 'thumb') frontHtml = front.html;
     if (front?.type === 'wide')  frontHtml = `<span class="kb kb--wide">${front.text}</span>`;
+    // 'char': info-only coloured glyph, no key badge (e.g. standalone 'i' or 'e')
+    if (front?.type === 'char')  frontHtml = kbChar(front.text, front.color);
+
+    // Data flags for external use / testing
+    const flagAttrs = (singleKey ? ' data-single-key="1"' : '') + (isLayer ? ' data-is-layer="1"' : '');
 
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
     const keysDiv = `<div class="row-keys">${frontHtml}</div>`;
-    return `<div class="${cls}" ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -1310,6 +1345,7 @@ function renderUI() {
     const front = (n.type==='tpx' && n.colors) ? { type:'thumb', html:tpxBadge(n) } : { type:'key', text:dId, ktype:n.type };
     return {
       kind:'node', nodeIdx,
+      isLayer: true,   // flag: this is a layer/node row
       front,
       label:n.name,
       value:TYPE_LABEL[n.type] || n.type,
@@ -1333,14 +1369,14 @@ function renderUI() {
     const histTotal = Math.max(history.length, 1);
     const histCur   = historyIdx + 1;
     pushGroup([{
-      kind:'action', act:'hud', _key:'H',
-      front:{type:'key', text:'H'},
+      kind:'action', act:'hud', _key:'h',
+      front:{type:'key', text:'h'},
       label:'howaj',
       value: 'TPXPTSTX',
       rawAttrs:`data-action="hud" style="cursor:pointer"`
     }, {
-      kind:'action', act:'grid', _key:'I',
-      front:{type:'key', text:'I'},
+      kind:'action', act:'grid', _key:'i',
+      front:{type:'key', text:'i'},
       label:'inwestygacja',
       value: state.showGrid ? 'TAK':'nie',
       rawAttrs:`data-action="grid" style="cursor:pointer"`
@@ -1377,48 +1413,50 @@ function renderUI() {
     g.push(actionRow({label:'rafał', key:'r', act:'random'}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
-    g.push(actionRow({label:'lustra', key:'L', act:'mirror', value: lists.mirror[state.mirror]}));
-    g.push(actionRow({label:'tło', key:'T', act:'bg', value: lists.bg[state.bgMode]}));
-    g.push(actionRow({label:'rama', key:'N', act:'rama', value: lists.rama[state.ramaMode]}));
-    g.push(actionRow({label:'obrót', key:'O', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    g.push({ kind:'ptsList', _key:'M', front:{type:'key', text:'M'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
+    g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
+    g.push(actionRow({label:'tło', key:'t', act:'bg', value: lists.bg[state.bgMode]}));
+    g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
+    g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
+    g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     pushGroup(g);
 
     // Eksport section
     const expPct = state.exportPct;
     const expRows = [];
     const nagKl = historyIdx + 1;
-    // import (i = blue category letter, no key badge)
+    // import — informacyjna litera 'i' (Amanda: niebieski), bez klawisza
     expRows.push({ kind:'action', act:'import', _key:'i', noLR:true,
-      front:{type:'wide', text:'i'},
+      front:{type:'char', text:'i', color:'var(--col-info)'},
       label:'import', value:'.TPX',
       rawAttrs:`data-action="import" style="cursor:pointer"` });
-    // eksport TPX (S key)
-    expRows.push({ kind:'action', act:'export', _key:'S', noLR:true,
-      front:{type:'key', text:'S'},
+    // eksport TPX — klawisz S + info 'e' (Amanda: pomarańcz)
+    expRows.push({ kind:'action', act:'export', _key:'s', noLR:true,
+      front:{type:'key', text:'s', info:{char:'e', color:'var(--col-export)'}},
+      singleKey:true,
       label:'eksport', value:'.TPX',
       rawAttrs:`data-action="export" style="cursor:pointer"` });
-    // obraz PNG (E key)
-    expRows.push({ kind:'action', act:'exportpng', _key:'E', noLR:true,
-      front:{type:'key', text:'E'},
+    // obraz PNG — klawisz E + info 'e' (Amanda: pomarańcz)
+    expRows.push({ kind:'action', act:'exportpng', _key:'e', noLR:true,
+      front:{type:'key', text:'e', info:{char:'e', color:'var(--col-export)'}},
+      singleKey:true,
       label:'obraz', value: expPct ?? '.PNG',
       hl: expPct !== null,
       rawAttrs:`data-action="exportpng" style="cursor:pointer"` });
-    // Klisza
+    // Klisza — info 'e' (Amanda: pomarańcz), bez klawisza
     expRows.push({ kind:'action', act:'klisza', _key:null, noLR:true,
-      front:{type:'wide', text:'e'},
+      front:{type:'char', text:'e', color:'var(--col-export)'},
       label:'klisza 8x8', value: expPct ?? '.PNG',
       hl: expPct !== null,
       rawAttrs:`data-action="klisza" data-expstatus style="cursor:pointer"` });
-    // Naświetlisza
+    // Naświetlisza — info 'e', bez klawisza
     expRows.push({ kind:'action', act:'naswietlisza', _key:null, noLR:true,
-      front:{type:'wide', text:'e'},
+      front:{type:'char', text:'e', color:'var(--col-export)'},
       label:'naświetlisza', value: expPct ?? '.PNG',
       hl: expPct !== null,
       rawAttrs:`data-action="naswietlisza" data-expstatus style="cursor:pointer"` });
-    // Wideo
+    // Wideo — info 'e', bez klawisza
     expRows.push({ kind:'action', act:'nagranie', _key:null, noLR:true,
-      front:{type:'wide', text:'e'},
+      front:{type:'char', text:'e', color:'var(--col-export)'},
       label:`wideo ${nagKl}`, value: expPct ?? '.WEBM',
       hl: expPct !== null,
       rawAttrs:`data-action="nagranie" data-expstatus style="cursor:pointer"` });
@@ -1450,9 +1488,12 @@ function renderUI() {
         continue;
       }
 
-      // Build front: badge > keys > empty
+      // Build front: explicit p.front > badge > keys > empty
       let front = null;
-      if (p.badge) {
+      if (p.front) {
+        // Explicitly defined front (carries secondInfo, colors, etc.)
+        front = p.front;
+      } else if (p.badge) {
         if (p.badge.type === 'tpx' && p.badge.colors) {
           front = { type:'thumb', html: `<span class="thumb" style="${thumbStyle(p.badge.colors)}"></span>` };
         } else {
@@ -1479,6 +1520,8 @@ function renderUI() {
         hl: !!p.hl,
         icon,
         iconAttrs,
+        singleKey: !!p.singleKey,
+        isLayer: !!(p.badge && p.badge.type),
         rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
       });
     }
@@ -1507,22 +1550,31 @@ function renderUI() {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='node') {
         ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
-          front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+          front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs,
+          isLayer:true,
+          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='add') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
         const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        // singleKey: propagate from row data if set
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn,
+          singleKey:!!r.singleKey,
+          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='history') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='pngCycle') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, icon:r.icon, iconAttrs:r.iconAttrs,
+          singleKey:!!r.singleKey, isLayer:!!r.isLayer,
+          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='ptsList') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl,
+          singleKey:!!r.singleKey, isLayer:!!r.isLayer,
+          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
         // stat rows skip fi increment — they are not navigable
         const statCls = r._cls || '';
@@ -1741,7 +1793,9 @@ function execLeftItem(item, dir = 0, force = false) {
 
 window.addEventListener("keydown", e => {
   const kRaw = e.key;
-  const k = (kRaw.length === 1) ? kRaw : kRaw;
+  // Normalize single characters to lowercase for matching.
+  // Display layer shows uppercase — matching layer uses lowercase.
+  const k = (kRaw.length === 1) ? kRaw.toLowerCase() : kRaw;
 
   // Ignore when typing in prompt (we don't use inputs, but keep future-proof)
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
@@ -1750,17 +1804,17 @@ window.addEventListener("keydown", e => {
   const cur = rows[ecs.ui.cursor];
 
   // ── Global shortcuts (always) ───────────────────────────────────────
-  if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  // Inwestygacja: I (uppercase) działa na wszystkich poziomach jak H
-  if (k === 'I') { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-  // Historia: z = wstecz, x = naprzód — i przesuwa kursor na wiersz historii
-  if (k === 'z' || k === 'Z') {
+  if (k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  // Inwestygacja: i (lowercase) = globalny skrót jak H
+  if (k === 'i') { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
+  // Historia: z = wstecz, x = naprzód
+  if (k === 'z') {
     e.preventDefault();
     const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
     if (hi >= 0) ecs.ui.cursor = hi;
     historyStep(-1); return;
   }
-  if (k === 'x' || k === 'X') {
+  if (k === 'x') {
     e.preventDefault();
     const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
     if (hi >= 0) ecs.ui.cursor = hi;
@@ -1881,13 +1935,14 @@ window.addEventListener("keydown", e => {
 
   // ── Level 0 single-key shortcuts ────────────────────────────────────
   if (ecs.ui.level === 0 && kRaw.length === 1) {
-    if (kRaw === '1') { addNode('tpx'); return; }
-    if (kRaw === '2') { addNode('xpt'); return; }
-    if (kRaw === '3') { addNode('stx'); return; }
-    if (kRaw === 'N' || kRaw === 'n') { cycleRama(1); return; }
-    if (kRaw === 'R' || kRaw === 'r') { randomizeAll(); return; }
+    if (k === '1') { addNode('tpx'); return; }
+    if (k === '2') { addNode('xpt'); return; }
+    if (k === '3') { addNode('stx'); return; }
+    if (k === 'n') { cycleRama(1); return; }
+    if (k === 'r') { randomizeAll(); return; }
     const flatRows = state.uiFlat || [];
-    const hit = flatRows.find(r => r._key === kRaw);
+    // Case-insensitive: _key stored lowercase, k is lowercase
+    const hit = flatRows.find(r => r._key === k);
     if (hit?.kind === 'action') {
       ecs.ui.cursor = flatRows.indexOf(hit);
       dispatchAction(hit.act, 1);
@@ -1904,8 +1959,8 @@ window.addEventListener("keydown", e => {
 
   // ── Prop hotkeys (level 1 only) ─────────────────────────────────────
   if (ecs.ui.level === 1 && kRaw.length === 1) {
-    // find prop that lists this key
-    const fi = state.renderProps.findIndex(p => (p.keys||[]).includes(kRaw));
+    // find prop that lists this key (PROP_DEF stores lowercase; k is lowercase)
+    const fi = state.renderProps.findIndex(p => (p.keys||[]).includes(k));
     if (fi >= 0) {
       ecs.ui.cursor = (state.uiFlat||[]).findIndex(r => (r.kind==='prop' || r.kind==='rename') && r.pidx===fi);
       if (ecs.ui.cursor < 0) ecs.ui.cursor = 0;
@@ -1915,7 +1970,7 @@ window.addEventListener("keydown", e => {
       if (item.logic === 'action_random') { handleLogicAction(item, 1, true); return; }
       const pd = item.def;
       if (!pd) { renderUI(); return; }
-      const leftKey = pd.keys?.[0] === kRaw;
+      const leftKey = pd.keys?.[0] === k;
       const dir = leftKey ? -1 : 1;
       if (pd.type === 'action') handleLogicAction(item, 1, true);
       else if (pd.type === 'bool') handleLogicAction(item, 1, true);
