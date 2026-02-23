@@ -437,28 +437,28 @@ const RECOMPUTE_PROPS = new Set([
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['q','w'] },
   seed:    { lbl:'ziarno',   type:'action', keys:['e'] },
-  words:   { lbl:'fotony',   step:10, min:1, keys:['j','k'] },
-  steps:   { lbl:'kroki',    step:20, min:1, keys:['g','v'] },
-  stepLen: { lbl:'linia',    step:0.005, format:v=>v.toFixed(4), keys:['s','d'] },
-  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','f'] },
-  twist:   { lbl:'twist',    type:'bool', keys:['t'] },
-  resetH:  { lbl:'rekąt',    type:'bool', keys:['r'] },
-  x:       { lbl:'poz X',    step:0.05, format:v=>v.toFixed(3), keys:[] },
-  y:       { lbl:'poz Y',    step:0.05, format:v=>v.toFixed(3), keys:[] },
-  head:    { lbl:'obrót',    step:1, format:v=>v.toFixed(1)+'°', keys:[] },
-  drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['u'] },
-  colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['i'] },
-  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['o'] },
-  alpha:   { lbl:'przez',    step:0.05, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
+  words:   { lbl:'luxy',      step:10, min:1, keys:['c','v'] },
+  steps:   { lbl:'tempa',    step:20, min:1, keys:['f','g'] },
+  stepLen: { lbl:'krok',     step:0.005, format:v=>v.toFixed(4), keys:['s','w'] },
+  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','d'] },
+  twist:   { lbl:'skręt',    type:'bool', keys:['q'] },
+  resetH:  { lbl:'rekąt',    type:'bool', keys:['y'] },
+  x:       { lbl:'poz X',    step:0.05, format:v=>v.toFixed(3), keys:['6','7'] },
+  y:       { lbl:'poz Y',    step:0.05, format:v=>v.toFixed(3), keys:['8','9'] },
+  head:    { lbl:'obrót',    step:1, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
+  drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['e'] },
+  colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['k'] },
+  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['b'] },
+  alpha:   { lbl:'przezrok', step:0.05, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
-  shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['i'] },
-  ltype:   { lbl:'typ',      type:'list', opts:lists.ltype, keys:['k'] },
+  shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['c'] },
+  ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
   // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
-  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] }, // legacy, not in NODE_PROPS
-  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['g','h'] },
-  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['b','y'] },
-  gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['n','m'] }
+  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
+  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['f','g'] },
+  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['t','y'] },
+  gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['s','w'] }
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
@@ -1097,19 +1097,12 @@ function buildRenderProps() {
       rawAttrs:`data-hist="1" style="cursor:pointer"`, _histRow: true
     });
   }
-  // Header row 1: Pokaż (visibility toggle, no keybind)
-  state.renderProps.push({ logic:'toggle_visible', lbl:'Pokaż', valStr:(ecs.nodes[ecs.listCursor]?.active ? 'TAK' : 'nie'),
-    keys:[], hl: !!ecs.nodes[ecs.listCursor]?.active,
-    rawAttrs:`data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`
-  });
-  // Row: Nazwa (rename)
-  state.renderProps.push({ logic:'action_rename', lbl:'Nazwa', valStr:n.name, keys:['\\'],
-    icon: (n.active ? '◉' : '◎'),
-    iconAttrs: `data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`,
-    rawAttrs: `data-pidx="2" style="cursor:pointer"`,
+  // Row: imię (rename) — bez ikony aktywności
+  state.renderProps.push({ logic:'action_rename', lbl:'imię', valStr:n.name, keys:['\\'],
+    rawAttrs: `data-pidx="1" style="cursor:pointer"`,
     hl: true
   });
-  state.renderProps.push({ logic:'action_random', lbl:'Wylosuj', valStr:'', keys:["'"] });
+  state.renderProps.push({ logic:'action_random', lbl:'rafał', valStr:'¿', keys:['R'] });
   NODE_PROPS[n.type].forEach(pKey => {
     if (pKey.startsWith('_sep_')) {
       state.renderProps.push({ logic:'groupbreak' });
@@ -1342,31 +1335,31 @@ function renderUI() {
     pushGroup([{
       kind:'action', act:'hud', _key:'H',
       front:{type:'key', text:'H'},
-      label:'Howaj',
-      value:'TPXPT',
+      label:'howaj',
+      value: 'TPXPTSTX',
       rawAttrs:`data-action="hud" style="cursor:pointer"`
     }, {
-      kind:'action', act:'grid', _key:'i',
-      front:{type:'key', text:'i'},
-      label:'Inwestygacja',
+      kind:'action', act:'grid', _key:'I',
+      front:{type:'key', text:'I'},
+      label:'inwestygacja',
       value: state.showGrid ? 'TAK':'nie',
       rawAttrs:`data-action="grid" style="cursor:pointer"`
     }, {
       kind:'history', _key:null,
       front:{type:'key2', texts:['z','x']},
-      label:'Historia',
+      label:'historia',
       value: `${histCur}/${histTotal}`,
       rawAttrs:`data-hist="1" style="cursor:pointer"`
     }]);
 
     pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj ✻ Tempolux`,
+      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`✻ tpx`,
         value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
         rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj ⦵ Xulopmet`,
+      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`⦵ xpt`,
         value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
         rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj ⧇ Septix`,
+      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`⧇ stx`,
         value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
         rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
@@ -1381,50 +1374,52 @@ function renderUI() {
 
     // globals
     const g = [];
-    g.push(actionRow({label:'Radom', key:"'", act:'random'}));
-    g.push(actionRow({label:'Akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
-    g.push(actionRow({label:'Wyczyść', key:'0', act:'clear'}));
-    g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
-    g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
-    g.push(actionRow({label:'Rama', key:'R', act:'rama', value: lists.rama[state.ramaMode]}));
-    g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    g.push({ kind:'ptsList', _key:'L', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
+    g.push(actionRow({label:'rafał', key:'r', act:'random'}));
+    g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
+    g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
+    g.push(actionRow({label:'lustra', key:'L', act:'mirror', value: lists.mirror[state.mirror]}));
+    g.push(actionRow({label:'tło', key:'T', act:'bg', value: lists.bg[state.bgMode]}));
+    g.push(actionRow({label:'rama', key:'N', act:'rama', value: lists.rama[state.ramaMode]}));
+    g.push(actionRow({label:'obrót', key:'O', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
+    g.push({ kind:'ptsList', _key:'M', front:{type:'key', text:'M'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     pushGroup(g);
 
     // Eksport section
     const expPct = state.exportPct;
     const expRows = [];
-    // TPX session save/load
-    expRows.push({ kind:'action', act:'export', _key:null, noLR:true,
-      front:{type:'wide', text:'→'},
-      label:'Zapisz TPX', value:'',
-      rawAttrs:`data-action="export" style="cursor:pointer"` });
-    expRows.push({ kind:'action', act:'import', _key:null, noLR:true,
-      front:{type:'wide', text:'←'},
-      label:'Wczytaj TPX', value:'',
+    const nagKl = historyIdx + 1;
+    // import (i = blue category letter, no key badge)
+    expRows.push({ kind:'action', act:'import', _key:'i', noLR:true,
+      front:{type:'wide', text:'i'},
+      label:'import', value:'.TPX',
       rawAttrs:`data-action="import" style="cursor:pointer"` });
-    // PNG bieżącej klatki
-    expRows.push({ kind:'action', act:'exportpng', _key:null, noLR:true,
-      front:{type:'wide', text:'→'},
-      label:'Eksport PNG', value: expPct ?? '',
+    // eksport TPX (S key)
+    expRows.push({ kind:'action', act:'export', _key:'S', noLR:true,
+      front:{type:'key', text:'S'},
+      label:'eksport', value:'.TPX',
+      rawAttrs:`data-action="export" style="cursor:pointer"` });
+    // obraz PNG (E key)
+    expRows.push({ kind:'action', act:'exportpng', _key:'E', noLR:true,
+      front:{type:'key', text:'E'},
+      label:'obraz', value: expPct ?? '.PNG',
       hl: expPct !== null,
       rawAttrs:`data-action="exportpng" style="cursor:pointer"` });
     // Klisza
     expRows.push({ kind:'action', act:'klisza', _key:null, noLR:true,
-      front:{type:'wide', text:'→'},
-      label:'Klisza', value: expPct ?? '64kl 8×8',
+      front:{type:'wide', text:'e'},
+      label:'klisza 8x8', value: expPct ?? '.PNG',
       hl: expPct !== null,
       rawAttrs:`data-action="klisza" data-expstatus style="cursor:pointer"` });
     // Naświetlisza
     expRows.push({ kind:'action', act:'naswietlisza', _key:null, noLR:true,
-      front:{type:'wide', text:'→'},
-      label:'Naświetlisza', value: expPct ?? '64kl',
+      front:{type:'wide', text:'e'},
+      label:'naświetlisza', value: expPct ?? '.PNG',
       hl: expPct !== null,
       rawAttrs:`data-action="naswietlisza" data-expstatus style="cursor:pointer"` });
-    // HiperNagranie
+    // Wideo
     expRows.push({ kind:'action', act:'nagranie', _key:null, noLR:true,
-      front:{type:'wide', text:'→'},
-      label:'HiperNagranie', value: expPct ?? `${historyIdx+1}kl`,
+      front:{type:'wide', text:'e'},
+      label:`wideo ${nagKl}`, value: expPct ?? '.WEBM',
       hl: expPct !== null,
       rawAttrs:`data-action="nagranie" data-expstatus style="cursor:pointer"` });
     pushGroup(expRows);
@@ -1756,6 +1751,8 @@ window.addEventListener("keydown", e => {
 
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  // Inwestygacja: I (uppercase) działa na wszystkich poziomach jak H
+  if (k === 'I') { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
   // Historia: z = wstecz, x = naprzód — i przesuwa kursor na wiersz historii
   if (k === 'z' || k === 'Z') {
     e.preventDefault();
@@ -1887,7 +1884,8 @@ window.addEventListener("keydown", e => {
     if (kRaw === '1') { addNode('tpx'); return; }
     if (kRaw === '2') { addNode('xpt'); return; }
     if (kRaw === '3') { addNode('stx'); return; }
-    if (kRaw === 'R' || kRaw === 'r') { cycleRama(1); return; }
+    if (kRaw === 'N' || kRaw === 'n') { cycleRama(1); return; }
+    if (kRaw === 'R' || kRaw === 'r') { randomizeAll(); return; }
     const flatRows = state.uiFlat || [];
     const hit = flatRows.find(r => r._key === kRaw);
     if (hit?.kind === 'action') {
@@ -1926,7 +1924,6 @@ window.addEventListener("keydown", e => {
     }
   }
 });
-
 
 // HUD mouse events (delegation)
 hud.addEventListener('pointerdown', e => {
@@ -2055,20 +2052,7 @@ hud.addEventListener('wheel', e => {
     execLeftItem({kind:'ptsList'}, e.deltaY > 0 ? -1 : 1, true);
     return;
   }
-  // Level 1: prop rows — step, list, bool all scrollable
-  const row = e.target.closest('.row[data-pidx]');
-  if (!row || ecs.ui.level !== 1) return;
-  e.preventDefault(); e.stopPropagation();
-  const pidx = +row.dataset.pidx;
-  const item = state.renderProps[pidx];
-  if (!item) return;
-  const lnav = row.dataset.lnav !== undefined ? +row.dataset.lnav : ecs.ui.cursor;
-  ecs.ui.cursor = lnav;
-  const def = item.def;
-  if (!def || def.type === 'action') return;
-  if (def.type === 'bool') { handleLogicAction(item, 1, true); return; }
-  if (def.type === 'list') { handleLogicAction(item, e.deltaY > 0 ? -1 : 1, false); return; }
-  if (def.step)             handleLogicAction(item, e.deltaY < 0 ? 1 : -1, false);
+  // Level 1: prop scroll wyłączony (tylko klawisze)
 }, { passive:false });
 
 // Canvas interaction
