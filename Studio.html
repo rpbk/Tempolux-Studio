@@ -568,9 +568,17 @@ function captureFrameGPU(forceTransBg = false) {
     buf.mapAsync(GPUMapMode.READ).then(() => {
       const mapped = new Uint8Array(buf.getMappedRange());
       const tight  = new Uint8ClampedArray(w * h * 4);
-      // Bez ręcznego flip Y - shader sam robi xy.y=-xy.y, readback już jest poprawny
-      for (let y = 0; y < h; y++)
-        tight.set(mapped.subarray(y*bpr, y*bpr+bpr0), y*bpr0);
+      const isBGRA = (format === 'bgra8unorm');
+      for (let y = 0; y < h; y++) {
+        const src = y * bpr, dst = y * bpr0;
+        for (let x = 0; x < w; x++) {
+          const s = src + x*4, d = dst + x*4;
+          tight[d+0] = isBGRA ? mapped[s+2] : mapped[s+0]; // R
+          tight[d+1] = mapped[s+1];                         // G
+          tight[d+2] = isBGRA ? mapped[s+0] : mapped[s+2]; // B
+          tight[d+3] = mapped[s+3];                         // A
+        }
+      }
       buf.unmap(); buf.destroy();
       resolve(createImageBitmap(new ImageData(tight, w, h)));
     }).catch(err => { buf.destroy(); reject(err); });
