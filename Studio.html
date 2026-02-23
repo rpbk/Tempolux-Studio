@@ -1748,9 +1748,19 @@ window.addEventListener("keydown", e => {
 
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  // Historia: z = wstecz, x = naprzód
-  if (k === 'z' || k === 'Z') { e.preventDefault(); historyStep(-1); return; }
-  if (k === 'x' || k === 'X') { e.preventDefault(); historyStep(1);  return; }
+  // Historia: z = wstecz, x = naprzód — i przesuwa kursor na wiersz historii
+  if (k === 'z' || k === 'Z') {
+    e.preventDefault();
+    const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
+    if (hi >= 0) ecs.ui.cursor = hi;
+    historyStep(-1); return;
+  }
+  if (k === 'x' || k === 'X') {
+    e.preventDefault();
+    const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
+    if (hi >= 0) ecs.ui.cursor = hi;
+    historyStep(1);  return;
+  }
 
   // ── Navigation ──────────────────────────────────────────────────────
   if (k === 'Escape') {
