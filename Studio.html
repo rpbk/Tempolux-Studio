@@ -2316,8 +2316,10 @@ hud.addEventListener('pointerdown', e => {
 
 // Canvas interaction
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0;
+let _touchOnCanvas = false; // blokuje syntetyczne pointer events gdy touch aktywny
 
 canvas.addEventListener("pointerdown", e => {
+  if (_touchOnCanvas) return; // touch events obsługują to same
   if (e.target.closest('.hud')) return;
   lastX = e.clientX; lastY = e.clientY;
 
@@ -2363,6 +2365,99 @@ canvas.addEventListener("wheel", e => {
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
   syncECS(false); renderUI();
 }, { passive:false });
+
+// ══════════════════════════════════════════════════════════════════════
+// MOBILE TOUCH GESTURES
+// canvas: 1 palec = pan, 2 palce = pinch-zoom + pan
+// hud prop rows: slide lewo/prawo = scrub wartości
+// ══════════════════════════════════════════════════════════════════════
+{
+  let tc = { active: false, lastX: 0, lastY: 0,
+             pinching: false, lastDist: 0, lastMidX: 0, lastMidY: 0 };
+
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault(); // blokuje też domyślny pointer synthetic
+    _touchOnCanvas = true;
+    if (e.touches.length === 1) {
+      tc.active = true; tc.pinching = false;
+      tc.lastX = e.touches[0].clientX;
+      tc.lastY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+      tc.active = false; tc.pinching = true;
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      tc.lastDist = Math.hypot(dx, dy);
+      tc.lastMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      tc.lastMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    const asp = canvas.width / canvas.height;
+    if (tc.active && e.touches.length === 1) {
+      const cx = e.touches[0].clientX, cy = e.touches[0].clientY;
+      state.panX += (cx - tc.lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
+      state.panY -= (cy - tc.lastY) * 2 / (canvas.clientHeight * state.zoom);
+      tc.lastX = cx; tc.lastY = cy;
+      syncECS(false); drawInspect();
+    } else if (tc.pinching && e.touches.length === 2) {
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      const dist = Math.hypot(dx, dy);
+      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      if (tc.lastDist > 0) {
+        const ratio = dist / tc.lastDist;
+        state.zoom = Math.max(0.01, Math.min(20000, state.zoom * ratio));
+      }
+      // pan ze środka pincha
+      state.panX += (midX - tc.lastMidX) * 2 * asp / (canvas.clientWidth * state.zoom);
+      state.panY -= (midY - tc.lastMidY) * 2 / (canvas.clientHeight * state.zoom);
+      tc.lastDist = dist; tc.lastMidX = midX; tc.lastMidY = midY;
+      syncECS(false); drawInspect();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', e => {
+    if (e.touches.length < 2) tc.pinching = false;
+    if (e.touches.length === 0) { tc.active = false; _touchOnCanvas = false; }
+  }, { passive: true });
+
+  // HUD scrubbing — slide palcem lewo/prawo po row zmienia wartość
+  const SCRUB_PX = 24; // pikseli na jeden krok wartości
+  let scrub = { active: false, pidx: -1, startX: 0 };
+
+  hud.addEventListener('touchstart', e => {
+    scrub.active = false;
+    const propRow = e.target.closest('.row[data-pidx]');
+    if (propRow && ecs.ui.level === 1) {
+      scrub.active = true;
+      scrub.pidx = +propRow.dataset.pidx;
+      scrub.startX = e.touches[0].clientX;
+      // przesuń kursor UI na ten row
+      const lnav = propRow.dataset.lnav ? +propRow.dataset.lnav : 0;
+      ecs.ui.cursor = lnav;
+      renderUI();
+    }
+  }, { passive: true });
+
+  hud.addEventListener('touchmove', e => {
+    if (!scrub.active) return;
+    const dx = e.touches[0].clientX - scrub.startX;
+    const steps = Math.trunc(dx / SCRUB_PX);
+    if (steps !== 0) {
+      scrub.startX += steps * SCRUB_PX;
+      const item = state.renderProps[scrub.pidx];
+      if (item) {
+        const dir = steps > 0 ? 1 : -1;
+        for (let i = 0; i < Math.abs(steps); i++) handleLogicAction(item, dir, false);
+      }
+    }
+  }, { passive: true });
+
+  hud.addEventListener('touchend', () => { scrub.active = false; }, { passive: true });
+}
 
 // ══════════════════════════════════════════════════════════════════════
 // GPU RESOURCE MANAGEMENT
