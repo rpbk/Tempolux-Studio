@@ -7,159 +7,54 @@
 <style>
   html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
   canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
-  .hud{
-  position:fixed; left:12px; top:12px; right:auto; bottom:auto;
-  font-size:var(--font-size); line-height:1.4;
-  user-select:none; pointer-events:auto;
-  display:flex;
-  width:var(--panel-w);
-  background:var(--bg-panel);
-  border:1px solid var(--border);
-  border-radius:6px;
-  overflow:hidden;
-  max-height:calc(100vh - 24px);
-  box-shadow:0 10px 40px rgba(0,0,0,0.8);
-  backdrop-filter: blur(4px);
-  padding:8px 0;
-}
+  .hud { position:fixed; left:12px; top:12px; right:auto; bottom:auto; font-size:var(--font-size); line-height:1.4; user-select:none; pointer-events:auto; display:flex; border:1px solid var(--border); border-radius:4px; overflow:hidden; max-height:calc(100vh - 24px); box-shadow:0 10px 30px rgba(0,0,0,.35); }
   .hud.hidden { opacity:0; pointer-events:none; }
 
 :root {
-  --u: 4px;
-  --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  --font-size: 14px;
-  --font-xs: 12px;
-  --font-sm: 14px;
-
-  --bg: #050505;
-  --bg-panel: rgba(0, 0, 0, 0.85);
+  --u: 4px; --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-size: 14px; --font-xs: 14px; --font-sm: 14px;
+  --bg: #050505; --bg-panel: rgba(0,0,0,0.82);
   --bg-ph: #141414;
-
-  --border: #181818;
-  --border-dim: #222;
-  --border-kb: #2a2a2a;
-
-  --txt-ghost: #222;
-  --txt-dim: #444;
-  --txt-mute: #555;
-  --txt-low: #666;
-  --txt-mid: #777;
-  --txt-base: #999;
-  --txt-med: #bbb;
-  --txt-high: #ddd;
-  --txt-on: #fff;
-  --txt-val: #888;
-  --txt-val-hl: #ddd;
-
-  /* HUD sizing */
-  --panel-w: 320px;
-  --key-zone-w: 60px;
-  --val-zone-w: 72px;
-  --row-h: 24px;
-  --kb-size: 16px;
-
-  /* spacing */
-  --gap: calc(var(--u) * 1);
-  --pad: calc(var(--u) * 2);
-  --pad-lg: calc(var(--u) * 3);
-
-  /* Amanda category colors */
-  --col-info:   #4a9eff;   /* i */
-  --col-export: #ff7c38;   /* e */
-  --col-random: #00d4c8;   /* ¿ */
-
-  /* Type identity colors */
-  --col-tpx: #ef4444;
-  --col-xpt: #38b6ff;
-  --col-stx: #f0c040;
+  --bg-active: #ef3333; --border: #181818; --border-dim: #222; --border-kb: #2a2a2a;
+  --txt-ghost: #222; --txt-dim: #444; --txt-mute: #555; --txt-low: #666;
+  --txt-mid: #777; --txt-base: #999; --txt-med: #bbb; --txt-high: #ddd;
+  --txt-on: #fff; --txt-val: #888; --txt-val-hl: #ddd;
+  /* single-column HUD width */
+  --panel-w: 340px;
+  --key-zone-w: 36px; --val-zone-w: 60px;
+  --kb-size: 16px; --row-h: 16px;
+  --gap: calc(var(--u) * 1); --pad: calc(var(--u) * 2); --pad-lg: calc(var(--u) * 3);
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
-.col{
-  display:flex;
-  flex-direction:column;
-  background:transparent;
-  padding:0 16px;
-  gap:0;
-  width:100%;
-}
+.col { display:flex; flex-direction:column; background:var(--bg-panel); padding:var(--pad); gap:0; }
 /* .col--list and .col--props removed — single column only */
-.col--single{ width:100%; }
+.col--single{ width:var(--panel-w); }
 
 /* ── Groups (row blocks) ──────────────────────────────────────────── */
 .group{display:flex;flex-direction:column;padding-bottom:var(--row-h);}
 
 /* ── Universal Row ───────────────────────────────────────────────────── */
 /* Every interactive element uses .row — fixed height, flex, no layout shift on hover */
-.row{
+.row {
   display:flex; align-items:center;
   height:var(--row-h); min-height:var(--row-h);
   cursor:default; flex-shrink:0;
+  /* No transition — transitions cause the "flippy" effect */
 }
 
 /* Hover: colour-only, zero layout change */
 .row:hover:not(.row--active):not(.row--muted) { background:rgba(255,255,255,0.05); }
-.row:hover:not(.row--active):not(.row--muted) .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-.row:hover:not(.row--active):not(.row--muted) .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row:hover:not(.row--active):not(.row--muted) .row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:11px;
-  display:flex; align-items:center; justify-content:center;
-}
+.row:hover:not(.row--active):not(.row--muted) .row-lbl  { color:var(--txt-high); }
+.row:hover:not(.row--active):not(.row--muted) .row-val  { color:var(--txt-med); }
+.row:hover:not(.row--active):not(.row--muted) .row-icon { color:var(--txt-high); }
 
 /* aktywny = keyboard cursor position: subtle white outline + fill */
 .row--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
-.row--active .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-.row--active .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row--active .row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:11px;
-  display:flex; align-items:center; justify-content:center;
-}
-.row--active .kb{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:var(--kb-size);
-  padding:0 4px;
-  border-radius:2px;
-  line-height:1;
-  text-transform:uppercase;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
+.row--active .row-lbl  { color:var(--txt-on); }
+.row--active .row-val  { color:var(--txt-high); }
+.row--active .row-icon { color:var(--txt-on); }
+.row--active .kb       { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
 
 /* sel = selected node (listCursor, not keyboard cursor): blue dashed outline */
 /* row--sel removed — selection state is no longer indicated visually */
@@ -167,222 +62,99 @@
 
 /* ── Row slots ───────────────────────────────────────────────────────── */
 /* FRONT: fixed key zone */
-.row-keys{
-  width:var(--key-zone-w);
-  display:flex; gap:3px; align-items:center;
-  flex-shrink:0;
+.row-keys {
+  display:flex; gap:2px; align-items:center;
+  width:var(--key-zone-w); flex-shrink:0;
+  padding-left:var(--pad);
 }
 /* MIDDLE: stretchy label */
-.row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
+.row-lbl {
+  flex:1; color:var(--txt-mid);
+  padding-left:var(--gap);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
 }
 /* VALUE: right-aligned, fixed width */
-.row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
+.row-val {
+  min-width:var(--val-zone-w); text-align:right;
+  color:var(--txt-val); padding-right:var(--gap);
+  white-space:nowrap; flex-shrink:0;
 }
 .row-val--hl { color:var(--txt-val-hl); }
 /* END ICON: optional status/action glyph, rightmost */
-.row-icon{
+.row-icon {
   width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:11px;
+  color:var(--txt-mid); cursor:pointer;
+  padding-right:4px; font-size:11px;
   display:flex; align-items:center; justify-content:center;
 }
 
 /* ── Key badges ──────────────────────────────────────────────────────── */
-.kb{
+.kb {
   display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:var(--kb-size);
-  padding:0 4px;
-  border-radius:2px;
-  line-height:1;
-  text-transform:uppercase;
-  box-sizing:border-box;
-  flex-shrink:0;
+  border:1px solid var(--border-kb); color:var(--txt-low);
+  font-size:var(--font-xs); height:var(--kb-size); min-width:var(--kb-size);
+  padding:0 2px; box-sizing:border-box; flex-shrink:0; line-height:1;
 }
 .kb--tpx,.kb--xpt,.kb--stx           { border-color:var(--border-dim); color:var(--txt-base); }
 .row--active .kb--tpx,
 .row--active .kb--xpt,
 .row--active .kb--stx                 { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
-.kb--thumb{
-  width:var(--kb-size);
-  height:var(--kb-size);
-  border-radius:2px;
-  border:1px solid var(--border-kb);
-  padding:0;
-}
-.row--active .kb--thumb{
-  width:var(--kb-size);
-  height:var(--kb-size);
-  border-radius:2px;
-  border:1px solid var(--border-kb);
-  padding:0;
-}
+.kb--thumb                            { width:var(--kb-size); height:var(--kb-size); border-color:var(--border-kb); padding:0; }
+.row--active .kb--thumb               { border-color:var(--txt-on); }
 /* Wide key fills the whole key zone */
-.kb--wide{
+.kb--wide {
   display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-dim);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  width:var(--key-zone-w);
-  border-radius:2px;
-  box-sizing:border-box;
-  flex-shrink:0;
-  line-height:1;
-  text-transform:uppercase;
+  border:1px solid var(--border-dim); color:var(--txt-base);
+  font-size:var(--font-xs); height:var(--kb-size);
+  width:calc(var(--key-zone-w) - var(--pad) - 2px);
+  box-sizing:border-box; flex-shrink:0; line-height:1;
 }
-.row--active .kb--wide{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-dim);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  width:var(--key-zone-w);
-  border-radius:2px;
-  box-sizing:border-box;
-  flex-shrink:0;
-  line-height:1;
-  text-transform:uppercase;
-}
-
-/* Char-only slot: no border, just a coloured glyph in the second key position */
-.kb--char{
-  display:inline-flex; align-items:center; justify-content:center;
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:14px;
-  line-height:1;
-  font-weight:bold;
-  border:none;
-  background:transparent;
-  padding:0;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
+.row--active .kb--wide { border-color:rgba(255,255,255,.55); color:var(--txt-on); }
 
 /* ── Props panel header row ──────────────────────────────────────────── */
 /* Same height as .row, distinct background, clickable to toggle focus */
-.ph{
+.ph {
   display:flex; align-items:center;
   height:var(--row-h); min-height:var(--row-h);
   flex-shrink:0; cursor:pointer;
   background:var(--bg-ph);
   border-bottom:1px solid var(--border);
-  margin:6px 0;
-  padding:0 0;
+  margin-bottom:1px;
 }
 .ph:hover:not(.ph--active) { background:rgba(255,255,255,0.06); }
 .ph--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
-.ph--active .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-.ph--active .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.ph--active .row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:11px;
-  display:flex; align-items:center; justify-content:center;
-}
-.ph--active .kb{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:var(--kb-size);
-  padding:0 4px;
-  border-radius:2px;
-  line-height:1;
-  text-transform:uppercase;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
+.ph--active .row-lbl  { color:var(--txt-on); }
+.ph--active .row-val  { color:var(--txt-on); }
+.ph--active .row-icon { color:var(--txt-on); }
+.ph--active .kb       { border-color:rgba(255,255,255,.55); color:var(--txt-on); }
 
 /* ── Separator (group visual gap) ────────────────────────────────────── */
 .row-sep { height:var(--row-h); flex-shrink:0; border-top:none; opacity:0; }
 
 /* ── Stats rows (bottom of left column) ─────────────────────────────── */
 .row--stat { cursor:default; }
-.row--stat .row-keys{
-  width:var(--key-zone-w);
-  display:flex; gap:3px; align-items:center;
-  flex-shrink:0;
-}
-.row--stat .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-.row--stat .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row--stat.warn .row-keys{
-  width:var(--key-zone-w);
-  display:flex; gap:3px; align-items:center;
-  flex-shrink:0;
-}
-.row--stat.warn .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row--stat:hover .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
+.row--stat .row-keys { color:var(--txt-dim); }
+.row--stat .row-lbl  { color:var(--txt-mute); }
+.row--stat .row-val  { color:var(--txt-dim); font-size:var(--font-xs); }
+.row--stat.warn .row-keys { color:#ef3333; }
+.row--stat.warn .row-val  { color:#ef3333; }
+.row--stat:hover .row-lbl { color:var(--txt-mid); }
 
 /* flash-row removed — flash messages handled via console/alert fallback */
 
 /* ── Stat footer (outside nav, always at bottom) ────────────────────── */
 .stat-footer { border-top:1px solid var(--border-dim); padding-top:2px; flex-shrink:0; }
-.col--single{ width:100%; }
-.col-scroll{ overflow-y:auto; flex:1; min-height:0; }
+.col--single  { justify-content:space-between; }
+.col-scroll   { overflow-y:auto; flex:1; min-height:0; }
 
 /* ── Export submenu highlight ────────────────────────────────────────── */
-.row--export-entry .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
+.row--export-entry .row-lbl { color:var(--txt-med); }
+
+/* ── Custom Scrollbar ────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-dim); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--txt-mute); }
 </style>
 </head>
 <body>
@@ -671,28 +443,28 @@ const RECOMPUTE_PROPS = new Set([
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['4','5'] },
   seed:    { lbl:'ziarno',   type:'action', keys:['.'] },
-  words:   { lbl:'luxy',      step:10, min:1, keys:['c','v'] },
-  steps:   { lbl:'tempa',    step:20, min:1, keys:['f','g'] },
-  stepLen: { lbl:'krok',     step:0.005, format:v=>v.toFixed(4), keys:['s','w'] },
-  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','d'] },
-  twist:   { lbl:'skręt',    type:'bool', keys:['q'] },
-  resetH:  { lbl:'rekąt',    type:'bool', keys:['y'] },
-  x:       { lbl:'poz X',    step:0.05, format:v=>v.toFixed(3), keys:['6','7'] },
-  y:       { lbl:'poz Y',    step:0.05, format:v=>v.toFixed(3), keys:['8','9'] },
-  head:    { lbl:'obrót',    step:1, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
-  drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['e'] },
-  colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['k'] },
-  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['b'] },
-  alpha:   { lbl:'przezrok', step:0.05, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
+  words:   { lbl:'fotony',   step:10, min:1, keys:['j','k'] },
+  steps:   { lbl:'kroki',    step:20, min:1, keys:['g','v'] },
+  stepLen: { lbl:'linia',    step:0.005, format:v=>v.toFixed(4), keys:['s','d'] },
+  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','f'] },
+  twist:   { lbl:'twist',    type:'bool', keys:['t'] },
+  resetH:  { lbl:'rekąt',    type:'bool', keys:['r'] },
+  x:       { lbl:'poz X',    step:0.05, format:v=>v.toFixed(3), keys:[] },
+  y:       { lbl:'poz Y',    step:0.05, format:v=>v.toFixed(3), keys:[] },
+  head:    { lbl:'obrót',    step:1, format:v=>v.toFixed(1)+'°', keys:[] },
+  drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['u'] },
+  colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['i'] },
+  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['o'] },
+  alpha:   { lbl:'przez',    step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
-  shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['c'] },
-  ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
+  shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['i'] },
+  ltype:   { lbl:'typ',      type:'list', opts:lists.ltype, keys:['k'] },
   // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
-  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
-  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['f','g'] },
-  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['t','y'] },
-  gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['s','w'] }
+  limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['g','h'] }, // legacy, not in NODE_PROPS
+  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['g','h'] },
+  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['b','y'] },
+  gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['n','m'] }
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
@@ -825,6 +597,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false) {
   const total = Math.min(N, historyIdx + 1);
   if (total === 0) return [];
   const savedIdx = historyIdx;
+  const liveSnap = historySnap(); // Zapisz aktualny "niezacommitowany" stan
   const startIdx = Math.max(0, historyIdx - total + 1);
   const frames = [];
   try {
@@ -835,7 +608,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false) {
       if (onProgress) onProgress(frames.length, total);
     }
   } finally {
-    historyRestore(savedIdx);
+    applySnap(liveSnap, savedIdx); // Przywróć stan
   }
   return frames;
 }
@@ -979,6 +752,7 @@ async function exportNagranie() {
   rec.start();
 
   const savedIdx = historyIdx;
+  const liveSnap = historySnap(); // Zapisz aktualny stan
   try {
     for (let i = 0; i <= savedIdx; i++) {
       historyRestore(i);
@@ -992,13 +766,13 @@ async function exportNagranie() {
     await sleep(1000);
   } catch(err) {
     rec.stop(); await recDone.catch(()=>{});
-    historyRestore(savedIdx);
+    applySnap(liveSnap, savedIdx); // Przywróć stan na błąd
     setExportStatus(null);
     alert('Błąd nagrania: ' + err.message);
     return;
   }
 
-  historyRestore(savedIdx);
+  applySnap(liveSnap, savedIdx); // Przywróć stan na sukces
   rec.stop();
   await recDone;
   setExportStatus(null);
@@ -1037,11 +811,9 @@ function snapshot() {
   }
 }
 
-function historyRestore(idx) {
-  if (idx < 0 || idx >= history.length || !history[idx]) return;
+function applySnap(snap, newIdx) {
   historyLock = true;
-  historyIdx = idx;
-  const snap = history[idx];
+  if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
@@ -1056,6 +828,11 @@ function historyRestore(idx) {
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
   syncECS(true); buildRenderProps(); renderUI();
   historyLock = false;
+}
+
+function historyRestore(idx) {
+  if (idx < 0 || idx >= history.length || !history[idx]) return;
+  applySnap(history[idx], idx);
 }
 
 function historyStep(dir) { historyRestore(historyIdx + dir); }
@@ -1331,15 +1108,19 @@ function buildRenderProps() {
       rawAttrs:`data-hist="1" style="cursor:pointer"`, _histRow: true
     });
   }
-  // Row: imię (rename) — bez ikony aktywności
-  state.renderProps.push({ logic:'action_rename', lbl:'imię', valStr:n.name, keys:['\\'],
-    rawAttrs: `data-pidx="1" style="cursor:pointer"`,
+  // Header row 1: Pokaż (visibility toggle, no keybind)
+  state.renderProps.push({ logic:'toggle_visible', lbl:'Pokaż', valStr:(ecs.nodes[ecs.listCursor]?.active ? 'TAK' : 'nie'),
+    keys:[], hl: !!ecs.nodes[ecs.listCursor]?.active,
+    rawAttrs:`data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`
+  });
+  // Row: Nazwa (rename)
+  state.renderProps.push({ logic:'action_rename', lbl:'Nazwa', valStr:n.name, keys:['\\'],
+    icon: (n.active ? '◉' : '◎'),
+    iconAttrs: `data-vis-idx="${ecs.listCursor}" style="cursor:pointer"`,
+    rawAttrs: `data-pidx="2" style="cursor:pointer"`,
     hl: true
   });
-  state.renderProps.push({ logic:'action_random', lbl:'rafał', valStr:'', keys:['r'],
-    front:{ type:'key', text:'r', info:{ char:'¿', color:'var(--col-random)' } },
-    singleKey: true
-  });
+  state.renderProps.push({ logic:'action_random', lbl:'Wylosuj', valStr:'', keys:["'"] });
   NODE_PROPS[n.type].forEach(pKey => {
     if (pKey.startsWith('_sep_')) {
       state.renderProps.push({ logic:'groupbreak' });
@@ -1493,15 +1274,7 @@ function renderUI() {
   hud.classList.remove('hidden');
 
   // ── Primitive builders ──────────────────────────────────────────────
-  // kb: renders a key badge. Single letters always displayed UPPERCASE.
-  function kb(text, cls) {
-    const display = (text && text.length === 1) ? text.toUpperCase() : text;
-    return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
-  }
-  // kbChar: borderless coloured glyph for second slot (Amanda's color system)
-  function kbChar(char, color) {
-    return `<span class="kb--char" style="color:${color}">${char}</span>`;
-  }
+  function kb(text, cls) { return `<span class="kb${cls ? ' kb--'+cls : ''}">${text}</span>`; }
   function thumbStyle(colors) {
     if (!colors?.h0) return 'background:#222';
     const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
@@ -1522,7 +1295,6 @@ function renderUI() {
     active = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
-    singleKey = false, isLayer = false,
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
@@ -1531,24 +1303,15 @@ function renderUI() {
     if (warn)   cls += ' warn';
 
     let frontHtml = '';
-    if (front?.type === 'key') {
-      frontHtml = kb(front.text, front.ktype);
-      // Second info slot: coloured char (Amanda's system) — no border
-      if (front.info) frontHtml += kbChar(front.info.char, front.info.color);
-    }
+    if (front?.type === 'key')   frontHtml = kb(front.text, front.ktype);
     if (front?.type === 'key2')  frontHtml = (front.texts||[]).map(t => kb(t)).join('');
     if (front?.type === 'thumb') frontHtml = front.html;
     if (front?.type === 'wide')  frontHtml = `<span class="kb kb--wide">${front.text}</span>`;
-    // 'char': info-only coloured glyph, no key badge (e.g. standalone 'i' or 'e')
-    if (front?.type === 'char')  frontHtml = kbChar(front.text, front.color);
-
-    // Data flags for external use / testing
-    const flagAttrs = (singleKey ? ' data-single-key="1"' : '') + (isLayer ? ' data-is-layer="1"' : '');
 
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
     const keysDiv = `<div class="row-keys">${frontHtml}</div>`;
-    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    return `<div class="${cls}" ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -1559,46 +1322,26 @@ function renderUI() {
   const flat = [];
   const pushGroup = rows => { groups.push(rows); for (const r of rows) flat.push(r); };
 
-  // Amanda's type colors for second-slot glyph
-  const TYPE_COL   = { tpx:'var(--col-tpx)', xpt:'var(--col-xpt)', stx:'var(--col-stx)' };
-  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵', stx:'⧇' };
-
   function nodeRow(nodeIdx) {
     const n = ecs.nodes[nodeIdx];
     const dId = getDisplayId(n);
-    const typeGlyph = TYPE_GLYPH[n.type];
-    const typeColor = TYPE_COL[n.type];
-
-    // Front key zone: thumb (TPX) or numbered badge + colored type glyph in second slot
-    // TPX: gradient thumb (already encodes color), no second slot needed — type in value
-    // XPT/STX: numbered badge + colored type glyph in second slot
-    const front = (n.type==='tpx' && n.colors)
-      ? { type:'thumb', html:tpxBadge(n) }
-      : { type:'key', text:dId, ktype:n.type, info:{ char:typeGlyph, color:typeColor } };
-
-    // Value: colored type glyph (right side) — replaces the plain unicode char
-    const valueHtml = `<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`;
-
+    const front = (n.type==='tpx' && n.colors) ? { type:'thumb', html:tpxBadge(n) } : { type:'key', text:dId, ktype:n.type };
     return {
       kind:'node', nodeIdx,
-      isLayer: true,
       front,
       label:n.name,
-      value: valueHtml,
-      _valueIsHtml: true,
+      value:TYPE_LABEL[n.type] || n.type,
       icon:(n.active ? '●' : '○'),
       iconAttrs:`data-vis-idx="${nodeIdx}" style="cursor:pointer"`,
       rawAttrs:`data-idx="${nodeIdx}" style="cursor:pointer"`
     };
   }
 
-  function actionRow({label, key, act, value='', info=null, singleKey=false}) {
-    const front = key ? {type:'key', text:key, ...(info ? {info} : {})} : null;
+  function actionRow({label, key, act, value=''}) {
     return {
       kind:'action', act, _key: key,
-      front,
+      front: key ? {type:'key', text:key} : null,
       label, value,
-      singleKey: singleKey || !!info,
       rawAttrs:`data-action="${act}" style="cursor:pointer"`
     };
   }
@@ -1608,36 +1351,33 @@ function renderUI() {
     const histTotal = Math.max(history.length, 1);
     const histCur   = historyIdx + 1;
     pushGroup([{
-      kind:'action', act:'hud', _key:'h',
-      front:{type:'key', text:'h'},
-      label:'howaj',
-      value: 'TPXPTSTX',
+      kind:'action', act:'hud', _key:'H',
+      front:{type:'key', text:'H'},
+      label:'Howaj',
+      value:'TPXPT',
       rawAttrs:`data-action="hud" style="cursor:pointer"`
     }, {
       kind:'action', act:'grid', _key:'i',
       front:{type:'key', text:'i'},
-      label:'inwestygacja',
+      label:'Inwestygacja',
       value: state.showGrid ? 'TAK':'nie',
       rawAttrs:`data-action="grid" style="cursor:pointer"`
     }, {
       kind:'history', _key:null,
       front:{type:'key2', texts:['z','x']},
-      label:'historia',
+      label:'Historia',
       value: `${histCur}/${histTotal}`,
       rawAttrs:`data-hist="1" style="cursor:pointer"`
     }]);
 
     pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1', info:{char:'✻', color:'var(--col-tpx)'}}, label:`tpx`,
-        singleKey:true,
+      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`dodaj ✻ Tempolux`,
         value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
         rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2', info:{char:'⦵', color:'var(--col-xpt)'}}, label:`xpt`,
-        singleKey:true,
+      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`dodaj ⦵ Xulopmet`,
         value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
         rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3', info:{char:'⧇', color:'var(--col-stx)'}}, label:`stx`,
-        singleKey:true,
+      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`dodaj ⧇ Septix`,
         value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
         rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
@@ -1652,54 +1392,50 @@ function renderUI() {
 
     // globals
     const g = [];
-    g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
-    g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
-    g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
-    g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
-    g.push(actionRow({label:'tło', key:'t', act:'bg', value: lists.bg[state.bgMode]}));
-    g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
-    g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
+    g.push(actionRow({label:'Radom', key:"'", act:'random'}));
+    g.push(actionRow({label:'Akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
+    g.push(actionRow({label:'Wyczyść', key:'0', act:'clear'}));
+    g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
+    g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
+    g.push(actionRow({label:'Rama', key:'R', act:'rama', value: lists.rama[state.ramaMode]}));
+    g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
+    g.push({ kind:'ptsList', _key:'L', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     pushGroup(g);
 
     // Eksport section
     const expPct = state.exportPct;
     const expRows = [];
-    const nagKl = historyIdx + 1;
-    // import — informacyjna litera 'i' (Amanda: niebieski), bez klawisza
-    expRows.push({ kind:'action', act:'import', _key:'i', noLR:true,
-      front:{type:'char', text:'i', color:'var(--col-info)'},
-      label:'import', value:'.TPX',
-      rawAttrs:`data-action="import" style="cursor:pointer"` });
-    // eksport TPX — klawisz S + info 'e' (Amanda: pomarańcz)
-    expRows.push({ kind:'action', act:'export', _key:'s', noLR:true,
-      front:{type:'key', text:'s', info:{char:'e', color:'var(--col-export)'}},
-      singleKey:true,
-      label:'eksport', value:'.TPX',
+    // TPX session save/load
+    expRows.push({ kind:'action', act:'export', _key:null, noLR:true,
+      front:{type:'wide', text:'→'},
+      label:'Zapisz TPX', value:'',
       rawAttrs:`data-action="export" style="cursor:pointer"` });
-    // obraz PNG — klawisz E + info 'e' (Amanda: pomarańcz)
-    expRows.push({ kind:'action', act:'exportpng', _key:'e', noLR:true,
-      front:{type:'key', text:'e', info:{char:'e', color:'var(--col-export)'}},
-      singleKey:true,
-      label:'obraz', value: expPct ?? '.PNG',
+    expRows.push({ kind:'action', act:'import', _key:null, noLR:true,
+      front:{type:'wide', text:'←'},
+      label:'Wczytaj TPX', value:'',
+      rawAttrs:`data-action="import" style="cursor:pointer"` });
+    // PNG bieżącej klatki
+    expRows.push({ kind:'action', act:'exportpng', _key:null, noLR:true,
+      front:{type:'wide', text:'→'},
+      label:'Eksport PNG', value: expPct ?? '',
       hl: expPct !== null,
       rawAttrs:`data-action="exportpng" style="cursor:pointer"` });
-    // Klisza — info 'e' (Amanda: pomarańcz), bez klawisza
+    // Klisza
     expRows.push({ kind:'action', act:'klisza', _key:null, noLR:true,
-      front:{type:'char', text:'e', color:'var(--col-export)'},
-      label:'klisza 8x8', value: expPct ?? '.PNG',
+      front:{type:'wide', text:'→'},
+      label:'Klisza', value: expPct ?? '64kl 8×8',
       hl: expPct !== null,
       rawAttrs:`data-action="klisza" data-expstatus style="cursor:pointer"` });
-    // Naświetlisza — info 'e', bez klawisza
+    // Naświetlisza
     expRows.push({ kind:'action', act:'naswietlisza', _key:null, noLR:true,
-      front:{type:'char', text:'e', color:'var(--col-export)'},
-      label:'naświetlisza', value: expPct ?? '.PNG',
+      front:{type:'wide', text:'→'},
+      label:'Naświetlisza', value: expPct ?? '64kl',
       hl: expPct !== null,
       rawAttrs:`data-action="naswietlisza" data-expstatus style="cursor:pointer"` });
-    // Wideo — info 'e', bez klawisza
+    // HiperNagranie
     expRows.push({ kind:'action', act:'nagranie', _key:null, noLR:true,
-      front:{type:'char', text:'e', color:'var(--col-export)'},
-      label:`wideo ${nagKl}`, value: expPct ?? '.WEBM',
+      front:{type:'wide', text:'→'},
+      label:'HiperNagranie', value: expPct ?? `${historyIdx+1}kl`,
       hl: expPct !== null,
       rawAttrs:`data-action="nagranie" data-expstatus style="cursor:pointer"` });
     pushGroup(expRows);
@@ -1730,12 +1466,9 @@ function renderUI() {
         continue;
       }
 
-      // Build front: explicit p.front > badge > keys > empty
+      // Build front: badge > keys > empty
       let front = null;
-      if (p.front) {
-        // Explicitly defined front (carries secondInfo, colors, etc.)
-        front = p.front;
-      } else if (p.badge) {
+      if (p.badge) {
         if (p.badge.type === 'tpx' && p.badge.colors) {
           front = { type:'thumb', html: `<span class="thumb" style="${thumbStyle(p.badge.colors)}"></span>` };
         } else {
@@ -1762,8 +1495,6 @@ function renderUI() {
         hl: !!p.hl,
         icon,
         iconAttrs,
-        singleKey: !!p.singleKey,
-        isLayer: !!(p.badge && p.badge.type),
         rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
       });
     }
@@ -1791,33 +1522,23 @@ function renderUI() {
       if (r.kind==='back') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='node') {
-        const nodeVal = r._valueIsHtml ? r.value : (r.value||'');
         ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
-          front:r.front, label:r.label, value:nodeVal, icon:r.icon, iconAttrs:r.iconAttrs,
-          isLayer:true,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+          front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='add') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', singleKey:!!r.singleKey, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
         const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
-        // singleKey: propagate from row data if set
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn,
-          singleKey:!!r.singleKey,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='history') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='pngCycle') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='rename') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, icon:r.icon, iconAttrs:r.iconAttrs,
-          singleKey:!!r.singleKey, isLayer:!!r.isLayer,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, icon:r.icon, iconAttrs:r.iconAttrs, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='ptsList') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl,
-          singleKey:!!r.singleKey, isLayer:!!r.isLayer,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
         // stat rows skip fi increment — they are not navigable
         const statCls = r._cls || '';
@@ -2036,9 +1757,7 @@ function execLeftItem(item, dir = 0, force = false) {
 
 window.addEventListener("keydown", e => {
   const kRaw = e.key;
-  // Normalize single characters to lowercase for matching.
-  // Display layer shows uppercase — matching layer uses lowercase.
-  const k = (kRaw.length === 1) ? kRaw.toLowerCase() : kRaw;
+  const k = (kRaw.length === 1) ? kRaw : kRaw;
 
   // Ignore when typing in prompt (we don't use inputs, but keep future-proof)
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
@@ -2047,17 +1766,15 @@ window.addEventListener("keydown", e => {
   const cur = rows[ecs.ui.cursor];
 
   // ── Global shortcuts (always) ───────────────────────────────────────
-  if (k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  // Inwestygacja: i (lowercase) = globalny skrót jak H
-  if (k === 'i') { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-  // Historia: z = wstecz, x = naprzód
-  if (k === 'z') {
+  if (k === 'H' || k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  // Historia: z = wstecz, x = naprzód — i przesuwa kursor na wiersz historii
+  if (k === 'z' || k === 'Z') {
     e.preventDefault();
     const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
     if (hi >= 0) ecs.ui.cursor = hi;
     historyStep(-1); return;
   }
-  if (k === 'x') {
+  if (k === 'x' || k === 'X') {
     e.preventDefault();
     const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
     if (hi >= 0) ecs.ui.cursor = hi;
@@ -2178,14 +1895,12 @@ window.addEventListener("keydown", e => {
 
   // ── Level 0 single-key shortcuts ────────────────────────────────────
   if (ecs.ui.level === 0 && kRaw.length === 1) {
-    if (k === '1') { addNode('tpx'); return; }
-    if (k === '2') { addNode('xpt'); return; }
-    if (k === '3') { addNode('stx'); return; }
-    if (k === 'n') { cycleRama(1); return; }
-    if (k === 'r') { randomizeAll(); return; }
+    if (kRaw === '1') { addNode('tpx'); return; }
+    if (kRaw === '2') { addNode('xpt'); return; }
+    if (kRaw === '3') { addNode('stx'); return; }
+    if (kRaw === 'R' || kRaw === 'r') { cycleRama(1); return; }
     const flatRows = state.uiFlat || [];
-    // Case-insensitive: _key stored lowercase, k is lowercase
-    const hit = flatRows.find(r => r._key === k);
+    const hit = flatRows.find(r => r._key === kRaw);
     if (hit?.kind === 'action') {
       ecs.ui.cursor = flatRows.indexOf(hit);
       dispatchAction(hit.act, 1);
@@ -2202,8 +1917,8 @@ window.addEventListener("keydown", e => {
 
   // ── Prop hotkeys (level 1 only) ─────────────────────────────────────
   if (ecs.ui.level === 1 && kRaw.length === 1) {
-    // find prop that lists this key (PROP_DEF stores lowercase; k is lowercase)
-    const fi = state.renderProps.findIndex(p => (p.keys||[]).includes(k));
+    // find prop that lists this key
+    const fi = state.renderProps.findIndex(p => (p.keys||[]).includes(kRaw));
     if (fi >= 0) {
       ecs.ui.cursor = (state.uiFlat||[]).findIndex(r => (r.kind==='prop' || r.kind==='rename') && r.pidx===fi);
       if (ecs.ui.cursor < 0) ecs.ui.cursor = 0;
@@ -2213,7 +1928,7 @@ window.addEventListener("keydown", e => {
       if (item.logic === 'action_random') { handleLogicAction(item, 1, true); return; }
       const pd = item.def;
       if (!pd) { renderUI(); return; }
-      const leftKey = pd.keys?.[0] === k;
+      const leftKey = pd.keys?.[0] === kRaw;
       const dir = leftKey ? -1 : 1;
       if (pd.type === 'action') handleLogicAction(item, 1, true);
       else if (pd.type === 'bool') handleLogicAction(item, 1, true);
@@ -2222,6 +1937,7 @@ window.addEventListener("keydown", e => {
     }
   }
 });
+
 
 // HUD mouse events (delegation)
 hud.addEventListener('pointerdown', e => {
@@ -2322,36 +2038,6 @@ hud.addEventListener('pointerdown', e => {
     renderUI();
   }
 });
-
-hud.addEventListener('wheel', e => {
-  // Historia row scroll
-  const histRow = e.target.closest('.row[data-hist]');
-  if (histRow) {
-    e.preventDefault(); e.stopPropagation();
-    historyStep(e.deltaY > 0 ? -1 : 1);
-    return;
-  }
-  // Level 0: action rows (mirror, bg, rot, acc — all list/cycle behaviours)
-  const actionRow0 = e.target.closest('.row[data-action]');
-  if (actionRow0 && ecs.ui.level === 0) {
-    e.preventDefault(); e.stopPropagation();
-    const act = actionRow0.dataset.action;
-    const lnav = actionRow0.dataset.lnav !== undefined ? +actionRow0.dataset.lnav : ecs.ui.cursor;
-    ecs.ui.cursor = lnav;
-    dispatchAction(act, e.deltaY > 0 ? -1 : 1);
-    return;
-  }
-  // Level 0: ptsList scroll cycles budget
-  const ptslRow = e.target.closest('[data-ptsl]');
-  if (ptslRow && ecs.ui.level === 0) {
-    e.preventDefault(); e.stopPropagation();
-    const lnav = ptslRow.dataset.lnav !== undefined ? +ptslRow.dataset.lnav : ecs.ui.cursor;
-    ecs.ui.cursor = lnav;
-    execLeftItem({kind:'ptsList'}, e.deltaY > 0 ? -1 : 1, true);
-    return;
-  }
-  // Level 1: prop scroll wyłączony (tylko klawisze)
-}, { passive:false });
 
 // Canvas interaction
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0;
