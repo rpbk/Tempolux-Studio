@@ -5,25 +5,25 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Tempolux Studio v4</title>
 <style>
-  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; font-family:var(--font); }
-  canvas { width:100vw; height:100vh; display:block; cursor:crosshair; }
-  .hud{
-  position:fixed; left:12px; top:12px; right:auto; bottom:auto;
-  font-size:var(--font-size); line-height:1.4;
-  user-select:none; pointer-events:auto;
-  display:flex;
-  width:var(--panel-w);
-  background:var(--bg-panel);
-  border:1px solid var(--border);
-  border-radius:6px;
-  overflow:hidden;
-  max-height:calc(100vh - 24px);
-  box-shadow:0 10px 40px rgba(0,0,0,0.8);
-  backdrop-filter: blur(4px);
-  padding:8px 0;
-}
-  .hud.hidden { opacity:0; pointer-events:none; }
+/* ═══════════════════════════════════════════════════════════════════════
+ * TEMPOLUX STUDIO — CSS
+ * ───────────────────────────────────────────────────────────────────────
+ *  1.  TOKENS          :root — design variables
+ *  2.  RESET           html, body, canvas
+ *  3.  HUD SHELL       .hud, .hud.hidden
+ *  4.  LAYOUT          .col, .col--single, .col-scroll, .group
+ *  5.  ROW BASE        .row — height, flex, cursor
+ *  6.  ROW STATES      :hover, --active, --muted
+ *  7.  ROW SLOTS       .row-keys, .row-lbl, .row-val, .row-icon
+ *  8.  KEY BADGES      .kb, .kb--, .kb--wide, .kb--char, .thumb
+ *  9.  PANEL HEADER    .ph, .ph--active
+ * 10.  SEPARATOR       .row-sep
+ * 11.  STAT ROWS       .row--stat, .stat-footer
+ * 12.  EXPORT ENTRY    .row--export-entry
+ * 13.  SCROLLBAR       ::-webkit-scrollbar
+ * ═══════════════════════════════════════════════════════════════════════ */
 
+/* ── 1. TOKENS ───────────────────────────────────────────────────────── */
 :root {
   --u: 4px;
   --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -32,12 +32,12 @@
   --font-sm: 14px;
 
   --bg: #050505;
-  --bg-panel: rgba(0, 0, 0, 0.66);
+  --bg-panel: rgba(0,0,0,0.80);
   --bg-ph: #141414;
 
   --border: #181818;
   --border-dim: #222;
-  --border-kb: #2a2a2a;
+  --border-kb: rgba(255,255,255,0.16);
 
   --txt-ghost: #222;
   --txt-dim: #444;
@@ -48,418 +48,146 @@
   --txt-med: #bbb;
   --txt-high: #ddd;
   --txt-on: #fff;
-  --txt-val: #888;
-  --txt-val-hl: #ddd;
+  --txt-val: rgba(255,255,255,0.45);
+  --txt-val-hl: rgba(255,255,255,0.80);
 
   /* HUD sizing */
   --panel-w: 320px;
-  --key-zone-w: 60px;
-  --val-zone-w: 72px;
-  --row-h: 20px;
-  --kb-size: 16px;
+  --key-zone-w: 48px;
+  --val-zone-w: 88px;
+  --row-h: 24px;
+  --kb-size: 22px;
 
   /* spacing */
   --gap: calc(var(--u) * 1);
   --pad: calc(var(--u) * 2);
   --pad-lg: calc(var(--u) * 3);
 
-  /* Amanda category colors */
-  --col-info:   #4a9eff;   /* i */
-  --col-export: #ff7c38;   /* e */
-  --col-random: #00d4c8;   /* ¿ */
+  /* category colors */
+  --col-info:   #4a9eff;
+  --col-export: #ff7c38;
+  --col-random: #00d4c8;
 
-  /* Type identity colors */
+  /* type identity */
   --col-tpx: #ef4444;
   --col-xpt: #38b6ff;
   --col-stx: #f0c040;
 }
 
-/* ── Layout ──────────────────────────────────────────────────────────── */
-.col{
-  display:flex;
-  flex-direction:column;
-  background:transparent;
-  padding:0 8px;
-  gap:0;
-  width:100%;
-}
-/* .col--list and .col--props removed — single column only */
-.col--single{ width:100%; }
+/* ── 2. RESET ────────────────────────────────────────────────────────── */
+html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
+canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 
-/* ── Groups (row blocks) ──────────────────────────────────────────── */
-.group{display:flex;flex-direction:column;padding-bottom:var(--row-h);}
+/* ── 3. HUD SHELL ────────────────────────────────────────────────────── */
+.hud {
+  position: fixed; left: 4px; top: 4px;
+  font-size: var(--font-size); line-height: 1.4;
+  user-select: none; pointer-events: auto;
+  display: flex;
+  border-radius: 4px;
+  overflow: hidden;
+  padding: 4px;
+  max-height: calc(100vh - 24px);
+}
+.hud.hidden { opacity: 0; pointer-events: none; }
 
-/* ── Universal Row ───────────────────────────────────────────────────── */
-/* Every interactive element uses .row — fixed height, flex, no layout shift on hover */
-.row{
-  display:flex; align-items:center;
-  height:var(--row-h); min-height:var(--row-h);
-  cursor:default; flex-shrink:0;
-}
+/* ── 4. LAYOUT ───────────────────────────────────────────────────────── */
+.col { display: flex; flex-direction: column; background: transparent; padding: 0px; gap: 0; width: 100%; }
+.col--single { width: 100%; }
+.col-scroll { overflow-y: auto; flex: 1; min-height: 0; }
+.group { display: flex; flex-direction: column; padding-bottom: 8px; }
 
-/* Hover: colour-only, zero layout change */
-.row:hover:not(.row--active):not(.row--muted) { background:rgba(255,255,255,0.05); }
-.row:hover:not(.row--active):not(.row--muted) .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:2px;
-}
-.row:hover:not(.row--active):not(.row--muted) .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:1em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row:hover:not(.row--active):not(.row--muted) .row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:12px;
-  display:flex; align-items:center; justify-content:center;
-}
+/* ── 5. ROW BASE ─────────────────────────────────────────────────────── */
+.row { display: flex; align-items: center; height: var(--row-h); min-height: var(--row-h); cursor: default; flex-shrink: 0; 
+  backdrop-filter: blur(2px);}
 
-/* aktywny = keyboard cursor position: subtle white outline + fill */
-.row--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
-.row--active .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:2px;
-}
-.row--active .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:1em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row--active .row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:12px;
-  display:flex; align-items:center; justify-content:center;
-}
-.row--active .kb{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:var(--kb-size);
-  padding:0 0px;
-  border-radius:2px;
-  line-height:1;
-  text-transform:uppercase;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
+/* ── 6. ROW STATES ───────────────────────────────────────────────────── */
+.row:hover:not(.row--active):not(.row--muted) { background: rgba(255,255,255,0.1); }
+.row--active { background: rgba(0,0,0,1.0); outline: 1px solid rgba(255,255,255,1); outline-offset: -1px; border-radius: 4px; }
+.row--muted { opacity: 0.28; }
 
-/* sel = selected node (listCursor, not keyboard cursor): blue dashed outline */
-/* row--sel removed — selection state is no longer indicated visually */
-.row--muted { opacity:0.28; }
-
-/* ── Row slots ───────────────────────────────────────────────────────── */
-/* FRONT: fixed key zone */
-.row-keys{
-  width:var(--key-zone-w);
-  display:flex; gap:3px; align-items:center;
-  flex-shrink:0;
-}
-/* MIDDLE: stretchy label */
-.row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:0px;
-}
-/* VALUE: right-aligned, fixed width */
-.row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:1em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row-val--hl { color:var(--txt-val-hl); }
-/* END ICON: optional status/action glyph, rightmost */
-.row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:12px;
-  display:flex; align-items:center; justify-content:center;
-}
-
-/* ── Key badges ──────────────────────────────────────────────────────── */
-.kb{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:var(--kb-size);
-  padding:0 4px;
-  border-radius:2px;
-  line-height:1;
-  text-transform:uppercase;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
-.kb--tpx,.kb--xpt,.kb--stx           { border-color:var(--border-dim); color:var(--txt-base); }
+/* Active state color overrides — layout inherited from slots below */
+.row--active .row-lbl  { color: rgba(255,255,255,0.92); }
+.row--active .row-val  { color: rgba(255,255,255,0.80); }
+.row--active .row-icon { color: var(--txt-mid); }
+.row--active .kb { border-color: rgba(255,255,255,0.55); color: rgba(255,255,255,0.92); }
 .row--active .kb--tpx,
 .row--active .kb--xpt,
-.row--active .kb--stx                 { border-color:rgba(255,255,255,0.5); color:var(--txt-on); }
-.kb--thumb{
-  width:var(--kb-size);
-  height:var(--kb-size);
-  border-radius:2px;
-  border:1px solid var(--border-kb);
-  padding:0;
-}
-.row--active .kb--thumb{
-  width:var(--kb-size);
-  height:var(--kb-size);
-  border-radius:2px;
-  border:1px solid var(--border-kb);
-  padding:0;
-}
-/* Wide key fills the whole key zone */
-.kb--wide{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-dim);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  width:var(--key-zone-w);
-  border-radius:2px;
-  box-sizing:border-box;
-  flex-shrink:0;
-  line-height:1;
-  text-transform:uppercase;
-}
-.row--active .kb--wide{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-dim);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  width:var(--key-zone-w);
-  border-radius:2px;
-  box-sizing:border-box;
-  flex-shrink:0;
-  line-height:1;
-  text-transform:uppercase;
-}
+.row--active .kb--stx { border-color: rgba(255,255,255,0.5); color: var(--txt-on); }
 
-/* Char-only slot: no border, just a coloured glyph in the second key position */
-.kb--char{
-  display:inline-flex; align-items:center; justify-content:center;
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:14px;
-  line-height:1;
-  font-weight:bold;
-  border:none;
-  background:transparent;
-  padding:0;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
+/* ── 7. ROW SLOTS ────────────────────────────────────────────────────── */
+.row-keys { width: var(--key-zone-w); display: flex; gap: 0px; align-items: center; flex-shrink: 0;}
+.row-lbl { flex: 1; color: rgba(255,255,255,0.60); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
+.row-val { min-width: var(--val-zone-w); text-align: right; color: var(--txt-val); font-size: 1em; white-space: nowrap; flex-shrink: 0; }
+.row-val--hl { color: var(--txt-val-hl); }
+.row-icon { width: 20px; flex-shrink: 0; text-align: center; color: var(--txt-mid); cursor: pointer; padding-left: 8px; padding-right: 0; font-size: 12px; opacity: 0.95; display: flex; align-items: center; justify-content: center; }
+.row-lbl u { text-underline-offset: 3px; text-decoration-thickness: 2px; }
 
-/* ── Props panel header row ──────────────────────────────────────────── */
-/* Same height as .row, distinct background, clickable to toggle focus */
-.ph{
-  display:flex; align-items:center;
-  height:var(--row-h); min-height:var(--row-h);
-  flex-shrink:0; cursor:pointer;
-  background:var(--bg-ph);
-  border-bottom:1px solid var(--border);
-  margin:0px 0;
-  padding:0 0;
-}
-.ph:hover:not(.ph--active) { background:rgba(255,255,255,0.06); }
-.ph--active { background:rgba(255,255,255,0.07); outline:1px solid rgba(255,255,255,0.35); outline-offset:-1px; }
-.ph--active .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-.ph--active .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:1em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.ph--active .row-icon{
-  width:20px; flex-shrink:0; text-align:center;
-  color:var(--txt-mid);
-  cursor:pointer;
-  padding-left:8px;
-  font-size:12px;
-  display:flex; align-items:center; justify-content:center;
-}
-.ph--active .kb{
-  display:inline-flex; align-items:center; justify-content:center;
-  border:1px solid var(--border-kb);
-  color:var(--txt-base);
-  font-size:12px;
-  height:var(--kb-size);
-  min-width:var(--kb-size);
-  padding:0 4px;
-  border-radius:2px;
-  line-height:1;
-  text-transform:uppercase;
-  box-sizing:border-box;
-  flex-shrink:0;
-}
-
-/* ── Separator (group visual gap) ────────────────────────────────────── */
-.row-sep { height:var(--row-h); flex-shrink:0; border-top:none; opacity:0; }
-
-/* ── Stats rows (bottom of left column) ─────────────────────────────── */
-.row--stat { cursor:default; }
-.row--stat .row-keys{
-  width:var(--key-zone-w);
-  display:flex; gap:3px; align-items:center;
-  flex-shrink:0;
-}
-.row--stat .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-.row--stat .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row--stat.warn .row-keys{
-  width:var(--key-zone-w);
-  display:flex; gap:3px; align-items:center;
-  flex-shrink:0;
-}
-.row--stat.warn .row-val{
-  min-width:var(--val-zone-w);
-  text-align:right;
-  color:var(--txt-val);
-  font-size:0.9em;
-  white-space:nowrap;
-  flex-shrink:0;
-}
-.row--stat:hover .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-
-/* flash-row removed — flash messages handled via console/alert fallback */
-
-/* ── Stat footer (outside nav, always at bottom) ────────────────────── */
-.stat-footer { border-top:1px solid var(--border-dim); padding-top:2px; flex-shrink:0; }
-.col--single{ width:100%; }
-.col-scroll{ overflow-y:auto; flex:1; min-height:0; }
-
-/* ── Export submenu highlight ────────────────────────────────────────── */
-.row--export-entry .row-lbl{
-  flex:1;
-  color:var(--txt-base);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  padding-left:4px;
-}
-
-/* ────────────────────────────────────────────────────────────────
-   Amanda layout pass (CSS-only) — keep JS untouched
-   Targets the exact spacing/geometry from Amanda's screens.
-   (Overrides above styles without touching functionality.)
-──────────────────────────────────────────────────────────────── */
-
-:root{
-  --panel-w: 320px;
-  --row-h: 28px;
-  --key-zone-w: 64px;
-  --val-zone-w: 88px;
-  --kb-size: 22px;
-}
-
-.hud{
-  width: var(--panel-w);
-  padding: 10px 0;
-  border-radius: 10px;
-  border-color: rgba(255,255,255,0.14);
-  background: rgba(0,0,0,0.80);
-  box-shadow: 0 14px 60px rgba(0,0,0,0.85);
-}
-
-.col{ padding: 0 14px; }
-.group{ padding-bottom: 8px; }
-
-.row{ height: var(--row-h); min-height: var(--row-h); }
-.row:hover:not(.row--active):not(.row--muted){ background: rgba(255,255,255,0.04); }
-.row--active{ background: rgba(255,255,255,0.06); outline-color: rgba(255,255,255,0.30); }
-
-.row-keys{ width: var(--key-zone-w); gap: 6px; padding-left: 0; }
-.row-lbl{ padding-left: 2px; color: rgba(255,255,255,0.60); }
-.row--active .row-lbl{ color: rgba(255,255,255,0.92); }
-
-.row-val{ min-width: var(--val-zone-w); padding-right: 0; font-size: 1em; color: rgba(255,255,255,0.45); }
-.row--active .row-val{ color: rgba(255,255,255,0.80); }
-
-.row-icon{ width: 20px; padding-right: 0; padding-left: 8px; font-size: 12px; opacity: 0.95; }
-
-.kb{
-  height: var(--kb-size);
-  min-width: var(--kb-size);
-  padding: 0 6px;
-  border-radius: 6px;
-  border-color: rgba(255,255,255,0.16);
-  background: rgba(0,0,0,0.35);
+/* ── 8. KEY BADGES ───────────────────────────────────────────────────── */
+.kb {
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-kb);
+  background: rgba(0,0,0,1.0);
   color: rgba(255,255,255,0.70);
   font-size: 12px;
-  letter-spacing: 0.02em;
+  height: var(--kb-size); min-width: var(--kb-size);
+  padding: 0 4px;
+  border-radius: 4px; line-height: 1;
+  text-transform: uppercase; letter-spacing: 0.02em;
+  box-sizing: border-box; flex-shrink: 0;
 }
-.row--active .kb{ border-color: rgba(255,255,255,0.55); color: rgba(255,255,255,0.92); }
+.kb--tpx, .kb--xpt, .kb--stx { border-color: var(--border-dim); color: var(--txt-base); font-size: 9px}
+.kb--xpt {color: var(--col-xpt)}
+.kb--stx {color: var(--col-stx)}
 
-.kb-char, .kb--char{
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  height: var(--kb-size);
-  min-width: 16px;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.thumb{
-  width: var(--kb-size);
-  height: var(--kb-size);
-  border-radius: 6px;
-  border-width: 1px;
-  box-sizing: border-box;
-  background-clip: padding-box;
+/* Wide key: fills entire key zone */
+.kb--wide {
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-dim); color: var(--txt-base);
+  font-size: 12px; height: var(--kb-size); width: var(--key-zone-w);
+  border-radius: 2px; box-sizing: border-box; flex-shrink: 0;
+  line-height: 1; text-transform: uppercase;
 }
 
-.row-lbl u{ text-underline-offset: 3px; text-decoration-thickness: 2px; }
+/* Char-only: no border, coloured glyph */
+.kb--char, .kb-char {
+  display: inline-flex; align-items: center; justify-content: flex-end;
+  font-size: 12px; height: var(--kb-size); min-width: 16px;
+  line-height: 1; font-weight: 700;
+  border: none; background: transparent;
+  padding: 0; box-sizing: border-box; flex-grow: 1;
+  padding-right: 8px;
+}
 
+/* Thumbnail / colour badge */
+.kb--thumb, .thumb {
+  width: var(--kb-size); height: var(--kb-size);
+  border-radius: 32px; border: 0px solid var(--border-kb);
+  padding: 0; box-sizing: border-box; background-clip: padding-box;
+}
 
-/* ── Custom Scrollbar ────────────────────────────────────────────────── */
+/* ── 9. PANEL HEADER ─────────────────────────────────────────────────── */
+.ph { display: flex; align-items: center; height: var(--row-h); min-height: var(--row-h); flex-shrink: 0; cursor: pointer; background: var(--bg-ph); border-bottom: 1px solid var(--border); padding: 0; }
+.ph:hover:not(.ph--active) { background: rgba(255,255,255,0.06); }
+.ph--active { background: rgba(255,255,255,0.07); outline: 1px solid rgba(255,255,255,0.35); outline-offset: -1px; }
+.ph--active .row-lbl  { color: var(--txt-base); padding-left: 4px; }
+.ph--active .row-val  { color: var(--txt-val); }
+.ph--active .row-icon { color: var(--txt-mid); }
+.ph--active .kb { border-color: var(--border-kb); color: var(--txt-base); }
+
+/* ── 10. SEPARATOR ───────────────────────────────────────────────────── */
+.row-sep { height: var(--row-h); flex-shrink: 0; opacity: 0; }
+
+/* ── 11. STAT ROWS ───────────────────────────────────────────────────── */
+.row--stat { cursor: default; }
+.row--stat .row-lbl { color: var(--txt-base); padding-left: 4px; }
+.row--stat .row-val { font-size: 1em; }
+.stat-footer { border-top: 1px solid var(--border-dim); padding-top: 2px; flex-shrink: 0; }
+
+/* ── 12. EXPORT ENTRY ────────────────────────────────────────────────── */
+.row--export-entry .row-lbl { color: var(--txt-base); padding-left: 4px; }
+
+/* ── 13. SCROLLBAR ───────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-dim); border-radius: 3px; }
@@ -473,12 +201,12 @@
 
 <script type="module">
 /* ═══════════════════════════════════════════════════════════════════════
- * TEMPOLUX STUDIO v4 — SPEC TRACE
+ TEMPOLUX TXS888PL 1.0 v12a — SPEC TRACE
  * ═══════════════════════════════════════════════════════════════════════
  *
  * TYPY WARSTW:
  *   TPX  (Tempolux) = światło  = bitgen + emitter + material w jednym
- *   XPT  (Xulompet) = dziura   = grawiton / punkt przyciągania
+ *   XPT  (Xulopmet) = dziura   = grawiton / punkt przyciągania
  *   STX  (Septix)   = septix   = granica / kształt odbicia lub pochłaniania
  *
  * SHADER:
@@ -499,7 +227,7 @@
  *   Efekt: render shader i present shader razem dają poprawny obraz
  *         (dwa flipy się niwelują) — overlay i GPU są zgodne
  *   UWAGA EKSPORT: copyTextureToBuffer czyta raw accTex bez flipa present shadera
- *         → eksport jest pionowo odbity względem ekranu (znany bug, nie ruszać)
+ *         → eksport jest pionowo odbity względem ekranu (znany, nie ruszać)
  *
  * PIPELINE DIRTY FLAGS:
  *   computing       — trwa chunked compute (2000 words/frame)
@@ -536,26 +264,56 @@
  *   words auto-clamp do floor(MAX_PTS / steps) — bez crashy
  *   zmiana presetu pts reinicjalizuje shadery + bufory (reinitGPU)
  *   footer: X/8 │ Yk pts │ max Zk/em + ~MB dla aktywnego presetu
+ *         + zoom, x, y widoku (panX/panY w jednostkach świata)
  *
  * NAWIGACJA UI:
- *   ↑↓      — poruszanie po liście / wierszach propów
- *   Enter   — lista→props / akcja
- *   Esc     — props→lista
- *   ←→      — zmiana wartości
- *   Scroll na wierszu — zmiana wartości
+ *   ↑↓         — poruszanie po liście / wierszach propów
+ *   Enter      — lista→props / akcja
+ *   Esc        — props→lista
+ *   ←→         — zmiana wartości
  *   Middle drag — pan
  *   Left drag (poza HUD) — przesuwa node (jeśli ma x,y)
- *   Scroll  — zoom
- *   Ctrl+Z  — undo (50 kroków)
- *   1/2/3   — dodaj TPX/XPT/STX
- *   Del     — usuń node
- *   H       — toggle HUD
- *   '       — randomizuj node
+ *   Scroll     — zoom
+ *   Z/X        — cofnij/naprzód w historii (do HISTORY_MAX=1991 klatek)
+ *   ,          — snapshot (dodaj klatkę do historii)
+ *   1/2/3      — dodaj TPX/XPT/STX (numerowane 1–8)
+ *   Del        — usuń node
+ *   H          — toggle HUD (mobile: zawsze widoczny przycisk "pokaż")
+ *   R          — randomizuj wszystkie węzły
+ *   '          — randomizuj aktywny node
+ *   I          — siatka inwestygacji on/off
+ *   S/E        — eksport .TPX / .PNG
+ *
+ * EKSPORT:
+ *   .TPX        — sesja: czytelny tekst + RAW JSON za separatorem (import czyta tylko RAW)
+ *   .PNG obraz  — bieżąca klatka full-res
+ *   klisza 8×8  — 64 klatki historii → siatka 2048×2048px
+ *   naświetlisza— 64 klatki lighter blend → pełna rozdzielczość
+ *   wideo .WEBM — cała historia, 24fps, MediaRecorder VP9/VP8
+ *                 thumbnail wideo = ostatnia klatka historii
+ *   Nazwy plików zawierają sceneTag T{t}X{x}S{s} i datę, np. nagranie_T2X1S1_2026-02-23.webm
+ *   Wszystkie eksporty robią snapshot() na wejściu → bieżąca klatka zawsze w historii
+ *
+ * INWESTYGACJA (overlay):
+ *   Adaptacyjna siatka — step dobiera się do zoom (20–100px między liniami)
+ *   Etykiety z precyzją dopasowaną do MAJOR (0→4 miejsc po przecinku)
+ *   Osie X (niebieski) / Y (czerwony) / origin (biały punkt)
+ *   Węzły: ✻ TPX (krzyżyk + strzałka kierunku head), ⦵ XPT (kółko + crosshair),
+ *          ⧇ STX (przerywana granica kształtu) — glify zawsze widoczne,
+ *          bold + nazwa przy zaznaczonym
+ *
+ * THUMBNAILS TPX (badge):
+ *   Gradient h0→h1→h2 odzwierciedla tryb koloru (colMode):
+ *   0=Napięcie (niebieski→biały→czerwony), 1=Paleta (seed), 2=Szarość,
+ *   3=Młotek (czerwony→amber), 4=Zebra (B/W/B), 5=Kwas (zielony→magenta),
+ *   6=Kwant (indygo→cyan), 7=Bit (ciemny→jasny), 8=BitInv (jasny→ciemny),
+ *   9=Hue (stabilny kolor streamu z LUT)
+ *   Border orange = blend Add; glyph ─/· ; jasność = alpha
  *
  * INVARIANTY:
  *   max 8 aktywnych TPX / XPT / STX (hard GPU limit, guard w addNode)
- *   TPX badge: gradient palety / border orange przy blend=Add / glyph ─ lub · / jasność = alpha
- *
+ *   Klik w prop-row → cursor re-sync po buildRenderProps (brak utraty focusu)
+ *   stream.getTracks().stop() po zakończeniu nagrania (brak ghost tracków)
  * ═══════════════════════════════════════════════════════════════════════ */
 
 const canvas = document.getElementById("c");
@@ -701,8 +459,8 @@ class PIGenerator {
 // ── User-configurable memory budget ───────────────────────────────────
 // Presets: 256k / 512k / 1M / 2M pts per channel
 // Changing this reinitializes the full GPU pipeline (shaders are recompiled).
-const PTS_PRESETS = [262144, 524288, 1048576, 2097152];
-const PTS_LABELS  = ['256k', '512k', '1M', '2M'];
+const PTS_PRESETS = [262144, 524288, 1048576, 2097152, 8388608];
+const PTS_LABELS  = ['256k', '512k', '1M', '2M', '8M'];
 let MAX_PTS = 1048576; // default 1M — safe for most machines
 let GPU_INITIALIZED = false;
 
@@ -752,28 +510,28 @@ const RECOMPUTE_PROPS = new Set([
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['4','5'] },
   seed:    { lbl:'ziarno',   type:'action', keys:['.'] },
-  words:   { lbl:'luxy',      step:10, min:1, keys:['c','v'] },
-  steps:   { lbl:'tempa',    step:20, min:1, keys:['f','g'] },
-  stepLen: { lbl:'krok',     step:0.005, format:v=>v.toFixed(4), keys:['s','w'] },
+  words:   { lbl:'tempa',      step:1, min:1, keys:['c','v'] },
+  steps:   { lbl:'luxy',    step:10, min:1, keys:['f','g'] },
+  stepLen: { lbl:'krok',     step:0.001, format:v=>v.toFixed(4), keys:['s','w'] },
   angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','d'] },
   twist:   { lbl:'skręt',    type:'bool', keys:['q'] },
   resetH:  { lbl:'rekąt',    type:'bool', keys:['y'] },
-  x:       { lbl:'poz X',    step:0.05, format:v=>v.toFixed(3), keys:['6','7'] },
-  y:       { lbl:'poz Y',    step:0.05, format:v=>v.toFixed(3), keys:['8','9'] },
-  head:    { lbl:'obrót',    step:1, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
+  x:       { lbl:'poz X',    step:0.01, format:v=>v.toFixed(3), keys:['6','7'] },
+  y:       { lbl:'poz Y',    step:0.01, format:v=>v.toFixed(3), keys:['8','9'] },
+  head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
   drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['e'] },
   colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['k'] },
   blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['b'] },
-  alpha:   { lbl:'przezrok', step:0.05, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
+  alpha:   { lbl:'przezrok', step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['c'] },
   ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
   // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
-  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['f','g'] },
-  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:2, format:v=>v.toFixed(2), keys:['t','y'] },
-  gravStr: { lbl:'siła',     step:0.05, format:v=>v.toFixed(3), keys:['s','w'] }
+  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
+  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
+  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','w'] }
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
@@ -793,23 +551,29 @@ const ecs = {
   // unified UI navigation: one pane + one cursor
   ui:{ level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null, exportCursor:0 },
   nodes: [
-    { id:newId(), type:'tpx', active:true, name:'TPX 1',
-      props:{ bits:3, seed:2023631538, words:240, steps:1200, stepLen:0.035, angle:228, twist:true,
-              resetH:false, x:-0.5, y:0, head:-90, drawMode:1, colMode:0, blend:1, alpha:0.28,
-              lod:1, palSeed:2027799173, xptExcludes:[], gtzExcludes:[] } },
-    { id:newId(), type:'tpx', active:true, name:'TPX 2',
-      props:{ bits:2, seed:999888777, words:240, steps:1200, stepLen:0.025, angle:45, twist:false,
-              resetH:true, x:0.5, y:0, head:90, drawMode:1, colMode:2, blend:0, alpha:0.6,
-              lod:1, palSeed:12345, xptExcludes:[], gtzExcludes:[] } },
-    { id:newId(), type:'xpt', active:true, name:'XPT 1', props:{ gravStr:0.4, x:-0.2, y:0 } },
-    { id:newId(), type:'stx', active:true, name:'STX 1',   props:{ shape:1, ltype:1, limitA:0.2, limitB:0.2, x:0, y:0 } }
+    { id:newId(), type:'tpx', active:true, name:'Światło',
+      props:{ bits:3, seed:1836311903, words:420, steps:1440, stepLen:0.018,
+              angle:137.5, twist:true, resetH:false,
+              x:-0.28, y:0.12, head:0,
+              drawMode:0, colMode:0, blend:1, alpha:0.22,
+              lod:1, palSeed:1618033988, xptExcludes:[], gtzExcludes:[] } },
+    { id:newId(), type:'tpx', active:true, name:'Cień',
+      props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.011,
+              angle:317.5, twist:true, resetH:true,
+              x:0.31, y:-0.08, head:180,
+              drawMode:1, colMode:9, blend:0, alpha:0.38,
+              lod:1, palSeed:2718281828, xptExcludes:[], gtzExcludes:[] } },
+    { id:newId(), type:'xpt', active:true, name:'Czas',
+      props:{ gravStr:0.38, x:0.04, y:0.02 } },
+    { id:newId(), type:'stx', active:true, name:'Granica',
+      props:{ shape:2, ltype:1, limitA:0.72, limitB:0.72, x:0, y:0 } }
   ]
 };
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
 
 const state = {
-  panX:0, panY:0, zoom:0.8, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
+  panX:-0.0420, panY:-0.0184, zoom:3.9624, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -831,7 +595,7 @@ const engine = {
 // HISTORIA — taśma snapshotów, historyIdx = "teraz"
 // z/x = wstecz/naprzód; pan/zoom w snapie ale nie wyzwalają push
 // ══════════════════════════════════════════════════════════════════════
-const HISTORY_MAX = 3600;
+const HISTORY_MAX = 1991;
 const history = [];
 let   historyIdx = -1;
 let   historyLock = false;
@@ -933,7 +697,7 @@ function exportPNG() {
     out.toBlob(blob => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `tpx_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+      a.download = `tpx_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
       a.click(); URL.revokeObjectURL(a.href);
     }, 'image/png');
   });
@@ -943,6 +707,7 @@ function exportPNG() {
 async function exportKlisza() {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
+  snapshot(); // commit current live state into history before export
   state.exportPct = '0%'; renderUI();
 
   let frames;
@@ -977,7 +742,7 @@ async function exportKlisza() {
     setExportStatus(null);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `klisza_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+    a.download = `klisza_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
     a.click(); URL.revokeObjectURL(a.href);
   }, 'image/png');
 }
@@ -986,6 +751,7 @@ async function exportKlisza() {
 async function exportNaswietlisza() {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
+  snapshot(); // commit current live state into history before export
   state.exportPct = '0%'; renderUI();
 
   let frames;
@@ -1020,7 +786,7 @@ async function exportNaswietlisza() {
     setExportStatus(null);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `naswietlisza_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+    a.download = `naswietlisza_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
     a.click(); URL.revokeObjectURL(a.href);
   }, 'image/png');
 }
@@ -1030,6 +796,7 @@ async function exportNagranie() {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
   if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
+  snapshot(); // commit current live state into history before export
 
   let mime = 'video/webm;codecs=vp9';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
@@ -1039,7 +806,7 @@ async function exportNagranie() {
   const W = canvas.width, H = canvas.height;
   const FPS = NAGRANIE_FPS;
   const frameMs = 1000 / FPS;
-  const bitrate = Math.round((W * H) / (1920 * 1080) * 120_000_000);
+  const bitrate = Math.round((W * H) / (1920 * 1080) * 160_000_000);
   const totalFrames = historyIdx + 1;
 
   setExportStatus('0/' + totalFrames); renderUI();
@@ -1072,9 +839,13 @@ async function exportNagranie() {
     }
     // Ostatnia klatka trzymana przez 1s
     setExportStatus('end...');
-    await sleep(1000);
   } catch(err) {
-    rec.stop(); await recDone.catch(()=>{});
+    // Wróć na ostatnią klatkę — żeby thumbnail wideo w systemie plików był z końca
+    historyRestore(savedIdx);
+    await new Promise(r => setTimeout(r, 80));
+    rec.stop(); 
+    stream.getTracks().forEach(t => t.stop());
+    await recDone.catch(()=>{});
     applySnap(liveSnap, savedIdx); // Przywróć stan na błąd
     setExportStatus(null);
     alert('Błąd nagrania: ' + err.message);
@@ -1153,28 +924,85 @@ function cycleRama(dir) {
 }
 
 function exportTpx() {
-  const payload = {
-    version: 1,
-    history: history.slice(0, historyIdx + 1),  // only up to "now"
-    historyIdx,
+  const lines = [];
+  lines.push('TEMPOLUX SESSION');
+  lines.push('================');
+  lines.push(`historia: ${historyIdx + 1} klatek`);
+  lines.push('');
+
+  const snapToLines = (snap, idx) => {
+    const s = snap;
+    const out = [];
+    out.push(`=== KLATKA ${idx + 1} ===`);
+    out.push(`[scena]`);
+    out.push(`tło: ${lists.bg[s.bgMode] ?? s.bgMode}`);
+    out.push(`mirror: ${lists.mirror[s.mirror] ?? s.mirror}`);
+    out.push(`zoom: ${s.zoom}`);
+    out.push(`panX: ${s.panX}  panY: ${s.panY}`);
+    out.push(`obrót: ${s.sceneRot}`);
+    out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
+    out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
+    out.push('');
+
+    const nodes = JSON.parse(s.nodes);
+    nodes.forEach(n => {
+      const dId = n.type.toUpperCase() + ' — ' + n.name;
+      out.push(`[${dId}]`);
+      out.push(`typ: ${n.type}  aktywny: ${n.active ? 'TAK' : 'nie'}`);
+      if (n.type === 'tpx') {
+        const p = n.props;
+        out.push(`algorytm: ${lists.bits[p.bits] ?? p.bits}`);
+        out.push(`ziarno: ${p.seed}`);
+        out.push(`luxy: ${p.words}  tempa: ${p.steps}  krok: ${p.stepLen}`);
+        out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
+        out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
+        out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
+        out.push(`blend: ${p.blend === 1 ? 'Add' : 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
+        out.push(`paleta: ${p.palSeed}`);
+      } else if (n.type === 'xpt') {
+        out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
+      } else if (n.type === 'stx') {
+        out.push(`forma: ${lists.shape[n.props.shape] ?? n.props.shape}  granica: ${lists.ltype[n.props.ltype] ?? n.props.ltype}`);
+        out.push(`wielkośćX: ${n.props.limitA}  wielkośćY: ${n.props.limitB}`);
+        out.push(`pozX: ${n.props.x}  pozY: ${n.props.y}`);
+      }
+      out.push('');
+    });
+    return out.join('\n');
   };
-  const blob = new Blob([JSON.stringify(payload)], { type:'application/json' });
+
+  for (let i = 0; i <= historyIdx; i++) {
+    if (history[i]) lines.push(snapToLines(history[i], i));
+  }
+
+  // Dołącz surowy JSON na końcu (do importu)
+  lines.push('');
+  lines.push('=== RAW (nie edytuj poniżej tej linii) ===');
+  lines.push(JSON.stringify({ version:1, history: history.slice(0, historyIdx + 1), historyIdx }));
+
+  const blob = new Blob([lines.join('\n')], { type:'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `tempolux_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  a.download = `tempolux_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
+  a.click(); URL.revokeObjectURL(a.href);
 }
 
 function importTpx() {
   const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.tpx,application/json';
+  input.type = 'file'; input.accept = '.tpx,application/json,text/plain';
   input.onchange = e => {
     const file = e.target.files[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = ev => {
       try {
-        const payload = JSON.parse(ev.target.result);
+        const text = ev.target.result;
+        // Szukaj sekcji RAW na końcu pliku
+        const rawMarker = '=== RAW (nie edytuj poniżej tej linii) ===';
+        const rawIdx = text.lastIndexOf(rawMarker);
+        const jsonStr = rawIdx >= 0
+          ? text.slice(rawIdx + rawMarker.length).trim()
+          : text.trim();
+        const payload = JSON.parse(jsonStr);
         if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
         history.length = 0;
         payload.history.forEach(s => history.push(s));
@@ -1214,6 +1042,13 @@ function formatPts(n) {
   return String(x);
 }
 
+function sceneTag() {
+  const t = ecs.nodes.filter(n=>n.type==='tpx'&&n.active).length;
+  const x = ecs.nodes.filter(n=>n.type==='xpt'&&n.active).length;
+  const s = ecs.nodes.filter(n=>n.type==='stx'&&n.active).length;
+  return `T${t}X${x}S${s}`;
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // ECS OPERATIONS
 // ══════════════════════════════════════════════════════════════════════
@@ -1232,15 +1067,15 @@ function addNode(type) {
   let name  = TYPE_NAME[type] + ' ' + typeCount;
   let props = {};
   if (type === 'tpx') {
-    name  = '✻ Tempolux';
-    props = { bits:0, seed:Date.now()>>>0, words:100, steps:500, stepLen:0.02, angle:0,
-              twist:false, resetH:true, x:0, y:0, head:0, drawMode:1, colMode:0,
+    name  = 'tpx ' + typeCount;
+    props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
+              twist:false, resetH:true, x:0, y:0, head:0, drawMode:0, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[], gtzExcludes:[] };
   } else if (type === 'xpt') {
-    name  = '⦵ Xulopmet';
+    name  = 'xtp ' + typeCount;
     props = { gravStr:0.5, x:0, y:0 };
   } else if (type === 'stx') {
-    name  = '⧇ Septix';
+    name  = 'stx ' + typeCount;
     props = { shape:1, ltype:1, limitA:0.5, limitB:0.5, x:0, y:0 };
   }
   const newNode = { id, type, active:true, name, props };
@@ -1285,6 +1120,8 @@ function randomizeNode(n) {
     n.props.resetH  = Math.random()>0.5;
     n.props.head    = Math.random()*360;
     n.props.palSeed = Date.now()>>>0;
+    n.props.drawMode = Math.floor(Math.random() * lists.draw.length);
+    n.props.colMode  = Math.floor(Math.random() * lists.col.length);
     n.colors = genPalColors(n.props.palSeed);
     clampWords(n);
     syncECS(true);
@@ -1436,7 +1273,7 @@ function buildRenderProps() {
     let vStr = pDef.format ? pDef.format(val) : String(val);
     if (pDef.type === 'list')   vStr = pDef.opts[val];
     if (pDef.type === 'bool')   vStr = val ? 'TAK' : 'nie';
-    if (pDef.type === 'action') vStr = 'ENTER';
+    if (pDef.type === 'action') vStr = '';
     // words: show max
     if (pKey === 'words') {
       const maxW = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
@@ -1575,7 +1412,18 @@ function handleLogicAction(item, dir, forceAction) {
 // RENDER UI
 // ══════════════════════════════════════════════════════════════════════
 function renderUI() {
-  if (state.hudMode === 0) { hud.classList.add('hidden'); drawInspect(); return; }
+  if (state.hudMode === 0) {
+    hud.classList.remove('hidden');
+    hud.innerHTML = `<div class="col col--single"><div class="col-scroll"><div class="group">
+      <div class="row" data-lnav="0" data-action="hud" style="cursor:pointer">
+        <div class="row-keys"><span class="kb">H</span></div>
+        <span class="row-lbl">odhowaj</span>
+        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">✻</span><span style="color:var(--col-xpt);font-size:14px">⦵</span><span style="color:var(--col-stx);font-size:14px">⧇</span>
+        <span class="row-icon"></span>
+      </div>
+    </div></div></div>`;
+    drawInspect(); return;
+  }
   hud.classList.remove('hidden');
 
   // ── Primitive builders ──────────────────────────────────────────────
@@ -1593,10 +1441,26 @@ function renderUI() {
     const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
     return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
   }
+  function colModeThumb(n) {
+    const ord = Math.max(0, getTpxOrdinal(n));
+    switch (n.props.colMode) {
+      case 0: return { h0:[0.10,0.20,0.90], h1:[1.00,1.00,1.00], h2:[0.95,0.15,0.15] }; // Napięcie: niebieski→biały→czerwony
+      case 1: return n.colors;                                                              // Paleta: aktualna paleta
+      case 2: return { h0:[0.04,0.04,0.04], h1:[0.50,0.50,0.50], h2:[0.95,0.95,0.95] }; // Szarość
+      case 3: return { h0:[0.55,0.05,0.00], h1:[0.95,0.50,0.05], h2:[1.00,0.95,0.55] }; // Młotek: ciemnoczerwony→amber
+      case 4: return { h0:[0.00,0.00,0.00], h1:[1.00,1.00,1.00], h2:[0.00,0.00,0.00] }; // Zebra: B&W
+      case 5: return { h0:[0.10,0.90,0.10], h1:[0.95,0.95,0.00], h2:[0.90,0.05,0.90] }; // Kwas: zielony→żółty→magenta
+      case 6: return { h0:[0.05,0.00,0.55], h1:[0.55,0.05,0.90], h2:[0.00,0.85,1.00] }; // Kwant: indygo→cyan
+      case 7: return { h0:[0.03,0.03,0.03], h1:[0.45,0.45,0.45], h2:[0.92,0.92,0.92] }; // Bit: czarny→biały
+      case 8: return { h0:[0.92,0.92,0.92], h1:[0.45,0.45,0.45], h2:[0.03,0.03,0.03] }; // BitInv: biały→czarny
+      case 9: return hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);   // Hue: stream LUT
+      default: return n.colors;
+    }
+  }
   function tpxBadge(n) {
+    const bg = thumbStyle(colModeThumb(n));
     const ord = Math.max(0, getTpxOrdinal(n));
     const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
-    const bg = thumbStyle(n.props.colMode===9 ? hueCols : n.colors);
     const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
     const glyph = n.props.drawMode === 0 ? '─' : '·';
     const glyphBright = Math.round(85 + n.props.alpha * 170);
@@ -1697,7 +1561,7 @@ function renderUI() {
       kind:'action', act:'hud', _key:'h',
       front:{type:'key', text:'h'},
       label:'howaj',
-      value: 'TPXPTSTX',
+      value: 'TXS 888 PL',
       rawAttrs:`data-action="hud" style="cursor:pointer"`
     }, {
       kind:'action', act:'grid', _key:'i',
@@ -1711,6 +1575,12 @@ function renderUI() {
       label:'historia',
       value: `${histCur}/${histTotal}`,
       rawAttrs:`data-hist="1" style="cursor:pointer"`
+    }, {
+      kind:'action', act:'snap', _key:',',
+      front:{type:'key', text:','},
+      label:'snap',
+      value:'',
+      rawAttrs:`data-action="snap" style="cursor:pointer"`
     }]);
 
     pushGroup([
@@ -1922,6 +1792,9 @@ function renderUI() {
     row({ stat:true, label:'GPU',         value:`${Math.round(MAX_PTS*8*16/1024/1024)}MB` }),
     row({ stat:true, warn, label:'obecnie',    value:formatPts(state.stats.pts) }).replace('row row--stat', `row row--stat stat-currently${warn?' warn':''}`),
     row({ stat:true, label:'maksymalnie', value:formatPts(maxBits()) }),
+    row({ stat:true, label:'zoom', value: state.zoom.toFixed(3) }),
+    row({ stat:true, label:'x', value: (-state.panX).toFixed(4) }),
+    row({ stat:true, label:'y', value: (-state.panY).toFixed(4) }),
   ].join('');
 
   hud.innerHTML = `<div class="col col--single">
@@ -1948,20 +1821,23 @@ function drawInspect() {
   // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
   {
     const asp = canvas.width / canvas.height;
-    const MINOR = 0.1;
-    const MAJOR = 1.0;
+    // Adaptacyjny grid — step dobiera się do zoom żeby bylo 40-120px między liniami
+    const pxPerUnit = state.zoom / asp * ov.width / 2;
+    const niceSteps = [0.0001,0.001,0.002,0.005,0.01,0.02,0.05,0.1,0.2,0.5,1,2,5,10,20,50,100];
+    const MINOR = niceSteps.find(s => s * pxPerUnit >= 20) ?? 100;
+    const MAJOR = niceSteps.find(s => s * pxPerUnit >= 100) ?? 100;
     const xMin = -state.panX - asp / state.zoom;
     const xMax = -state.panX + asp / state.zoom;
     const yMin = -state.panY - 1 / state.zoom;
     const yMax = -state.panY + 1 / state.zoom;
 
     ovCtx.save();
-    ovCtx.font = '9px Menlo,monospace';
+    ovCtx.font = '12px Menlo,monospace';
 
     // Only draw minor grid when zoomed in enough (avoid clutter)
     const pxPerMinor = MINOR * state.zoom / asp * ov.width / 2;
     if (pxPerMinor >= 6) {
-      ovCtx.strokeStyle = 'rgba(128,128,128,0.25)';
+      ovCtx.strokeStyle = 'rgba(128,128,128,0.33)';
       ovCtx.lineWidth = 0.5;
       const x0m = Math.floor(xMin / MINOR) * MINOR;
       for (let xw = x0m; xw <= xMax + MINOR; xw += MINOR) {
@@ -1978,8 +1854,8 @@ function drawInspect() {
     }
 
     // Major grid (1.0) — mid-gray
-    ovCtx.strokeStyle = 'rgba(128,128,128,0.45)';
-    ovCtx.lineWidth = 0.75;
+    ovCtx.strokeStyle = 'rgba(128,128,128,0.50)';
+    ovCtx.lineWidth = 1.0;
     const x0M = Math.floor(xMin / MAJOR) * MAJOR;
     for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
       if (Math.abs(xw) < MAJOR * 0.01) continue;
@@ -2007,25 +1883,23 @@ function drawInspect() {
     ovCtx.fillStyle = 'rgba(255,255,255,0.75)';
     ovCtx.beginPath(); ovCtx.arc(ox, oy, 2.5, 0, Math.PI*2); ovCtx.fill();
 
-    // Unit labels on major grid lines (1Dł units)
+    // Unit labels on major grid lines — precyzja zależy od MAJOR
     const pxPerMajor = MAJOR * state.zoom / asp * ov.width / 2;
     if (pxPerMajor >= 40) {
+      const dec = MAJOR >= 1 ? 0 : MAJOR >= 0.1 ? 1 : MAJOR >= 0.01 ? 2 : MAJOR >= 0.001 ? 3 : 4;
+      const fmt = v => v.toFixed(dec);
       ovCtx.fillStyle = 'rgba(128,128,128,0.55)';
       ovCtx.textAlign = 'center';
-      // X axis labels
       for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
         if (Math.abs(xw) < MAJOR * 0.01) continue;
         const [sx] = w2s(xw, 0);
-        const label = Number(xw.toFixed(4)) % 1 === 0 ? xw.toFixed(0) : xw.toFixed(1);
-        ovCtx.fillText(label, sx, Math.min(ov.height - 3, Math.max(11, oy - 3)));
+        ovCtx.fillText(fmt(xw), sx, Math.min(ov.height - 3, Math.max(11, oy - 3)));
       }
-      // Y axis labels
       ovCtx.textAlign = 'left';
       for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) {
         if (Math.abs(yw) < MAJOR * 0.01) continue;
         const [, sy] = w2s(0, yw);
-        const label = Number(yw.toFixed(4)) % 1 === 0 ? yw.toFixed(0) : yw.toFixed(1);
-        ovCtx.fillText(label, Math.min(ov.width - 20, Math.max(2, ox + 3)), sy + 9);
+        ovCtx.fillText(fmt(yw), Math.min(ov.width - 20, Math.max(2, ox + 3)), sy + 9);
       }
     }
 
@@ -2072,6 +1946,7 @@ function drawInspect() {
 // Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
 function dispatchAction(act, dir = 1) {
   if (act === 'export')       { exportTpx(); return; }
+  if (act === 'snap')         { snapshot(); renderUI(); return; }
   if (act === 'import')       { importTpx(); return; }
   if (act === 'exportpng')    { exportPNG(); return; }
   if (act === 'klisza')       { exportKlisza(); return; }
@@ -2088,7 +1963,7 @@ function dispatchAction(act, dir = 1) {
   if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
   if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
   if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-  if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*5 + 360) % 360; syncECS(false); renderUI(); return; }
+  if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
   if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
   if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
@@ -2135,7 +2010,25 @@ window.addEventListener("keydown", e => {
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   // Inwestygacja: i (lowercase) = globalny skrót jak H
-  if (k === 'i') { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
+  if (k === 'i') {
+    if (ecs.ui.level === 0) {
+      const flatRows = state.uiFlat || [];
+      const hit = flatRows.find(r => r._key === 'i' || r.act === 'grid');
+      if (hit) ecs.ui.cursor = flatRows.indexOf(hit);
+    }
+    state.showGrid = !state.showGrid; syncECS(false); renderUI(); return;
+  }
+  // Snap: , = zapisz obecny stan do historii (działa zawsze)
+  if (k === ',') {
+    e.preventDefault();
+    if (ecs.ui.level === 0) {
+      const flatRows = state.uiFlat || [];
+      const hit = flatRows.find(r => r.act === 'snap');
+      if (hit) ecs.ui.cursor = flatRows.indexOf(hit);
+    }
+    snapshot(); renderUI(); return;
+  }
+
   // Historia: z = wstecz, x = naprzód
   if (k === 'z') {
     e.preventDefault();
@@ -2267,14 +2160,23 @@ window.addEventListener("keydown", e => {
     if (k === '1') { addNode('tpx'); return; }
     if (k === '2') { addNode('xpt'); return; }
     if (k === '3') { addNode('stx'); return; }
-    if (k === 'n') { cycleRama(1); return; }
-    if (k === 'r') { randomizeAll(); return; }
+    if (k === 'n') {
+      const hit = (state.uiFlat||[]).find(r => r.act === 'rama');
+      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
+      cycleRama(1); return;
+    }
+    if (k === 'r') {
+      const hit = (state.uiFlat||[]).find(r => r.act === 'random');
+      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
+      randomizeAll(); return;
+    }
     const flatRows = state.uiFlat || [];
     // Case-insensitive: _key stored lowercase, k is lowercase
     const hit = flatRows.find(r => r._key === k);
     if (hit?.kind === 'action') {
       ecs.ui.cursor = flatRows.indexOf(hit);
       dispatchAction(hit.act, 1);
+      renderUI();
       return;
     }
     if (hit?.kind === 'ptsList') {
@@ -2405,6 +2307,9 @@ hud.addEventListener('pointerdown', e => {
     const t = item.def?.type;
     if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true);
     else if (t === 'list') handleLogicAction(item, 1, false);
+    // re-find cursor by pidx — buildRenderProps wewnątrz handleLogicAction odbudowuje flat list
+    const reFind = (state.uiFlat||[]).findIndex(r => r.pidx === pidx);
+    if (reFind >= 0) ecs.ui.cursor = reFind;
     renderUI();
   }
 });
@@ -2732,7 +2637,7 @@ function loop() {
   let maxW = 0;
   for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
 
-  const chunkWords = 2000;
+  const chunkWords = 20000;
   let doCompute = false, drawCommands = [];
 
   if (state.computing) {
