@@ -568,8 +568,9 @@ function captureFrameGPU(forceTransBg = false) {
     buf.mapAsync(GPUMapMode.READ).then(() => {
       const mapped = new Uint8Array(buf.getMappedRange());
       const tight  = new Uint8ClampedArray(w * h * 4);
+      // Flip Y: GPU readback jest top-down ale shader ma xy.y=-xy.y
       for (let y = 0; y < h; y++)
-        tight.set(mapped.subarray(y*bpr, y*bpr+bpr0), y*bpr0);
+        tight.set(mapped.subarray(y*bpr, y*bpr+bpr0), (h-1-y)*bpr0);
       buf.unmap(); buf.destroy();
       resolve(createImageBitmap(new ImageData(tight, w, h)));
     }).catch(err => { buf.destroy(); reject(err); });
@@ -712,32 +713,41 @@ async function exportNagranie() {
   if (!MediaRecorder.isTypeSupported(mime)) { alert('Browser nie wspiera WebM.'); return; }
 
   const W = canvas.width, H = canvas.height;
-  // Bitrate skalowany do rozdzielczości: ~100Mbps dla 1080p
+  const FPS = NAGRANIE_FPS;
+  const frameMs = 1000 / FPS;
   const bitrate = Math.round((W * H) / (1920 * 1080) * 120_000_000);
   const totalFrames = historyIdx + 1;
 
   setExportStatus('0/' + totalFrames); renderUI();
 
-  // Nagrywamy GŁÓWNY canvas — user widzi rendering w viewporcie na żywo
-  const stream = canvas.captureStream(0); // 0 = ręczne pacing
-  const track  = stream.getVideoTracks()[0];
+  // Oddzielny canvas jako źródło streamu — generuje prawidłowe timestampy i duration
+  // Główny canvas renderuje cząstki live (user widzi), ten łapie każdą klatkę
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = W; outCanvas.height = H;
+  const outCtx = outCanvas.getContext('2d', { alpha: false });
+
+  // captureStream z FPS > 0 = automatyczne timestampy w MediaRecorder
+  const stream = outCanvas.captureStream(FPS);
   const chunks = [];
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
   const recDone = new Promise((res, rej) => {
     rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
     rec.onerror = rej; rec.onstop = res;
   });
-  rec.start(100); // co 100ms flush chunk
+  rec.start();
 
   const savedIdx = historyIdx;
   try {
     for (let i = 0; i <= savedIdx; i++) {
       historyRestore(i);
       await awaitNextIdle();     // GPU done, klatka widoczna w viewporcie
-      track.requestFrame();      // zarejestruj tę klatkę w streamie
-      await sleep(1);            // minimalne oddech dla encodera
+      outCtx.drawImage(canvas, 0, 0, W, H);  // kopiuj do stream canvas
+      await sleep(frameMs);      // czas na MediaRecorder żeby złapał klatkę
       setExportStatus(`${i+1}/${totalFrames}`);
     }
+    // Ostatnia klatka trzymana przez 1s
+    setExportStatus('end...');
+    await sleep(1000);
   } catch(err) {
     rec.stop(); await recDone.catch(()=>{});
     historyRestore(savedIdx);
@@ -747,7 +757,6 @@ async function exportNagranie() {
   }
 
   historyRestore(savedIdx);
-  await sleep(200);
   rec.stop();
   await recDone;
   setExportStatus(null);
@@ -994,11 +1003,15 @@ function syncECS(doCompute = false) {
   }
 
   // Rama: globalna granica viewportu (następny wolny slot)
+  // Obliczamy w przestrzeni scene żeby dokładnie pokrywała viewport
   if (state.ramaMode > 0 && limIdx < 8) {
+    const asp = canvas.width / canvas.height;
     const l = engine.limits[limIdx];
     l.active=true; l.shape=1; // Kwadrat
     l.type=state.ramaMode;    // 1=Ściana(odbicie), 2=Dziura(absorb)
-    l.limitA=1.0; l.limitB=1.0; l.x=0; l.y=0;
+    l.limitA = asp / state.zoom;   // szerokość w scene units = aspect/zoom
+    l.limitB = 1.0 / state.zoom;   // wysokość w scene units = 1/zoom
+    l.x = -state.panX; l.y = -state.panY; // środek = obecny pan
     limIdx++;
   }
 
@@ -1332,7 +1345,7 @@ function renderUI() {
       rawAttrs:`data-action="grid" style="cursor:pointer"`
     }, {
       kind:'history', _key:null,
-      front:{type:'wide', text:'z / x'},
+      front:{type:'key2', texts:['z','x']},
       label:'Historia',
       value: `${histCur}/${histTotal}`,
       rawAttrs:`data-hist="1" style="cursor:pointer"`
@@ -1365,6 +1378,7 @@ function renderUI() {
     g.push(actionRow({label:'Wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'Lustra', key:'m', act:'mirror', value: lists.mirror[state.mirror]}));
     g.push(actionRow({label:'Tło', key:'b', act:'bg', value: lists.bg[state.bgMode]}));
+    g.push(actionRow({label:'Rama', key:'R', act:'rama', value: lists.rama[state.ramaMode]}));
     g.push(actionRow({label:'Obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
     g.push({ kind:'ptsList', _key:'L', front:{type:'key', text:'L'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     pushGroup(g);
@@ -1399,11 +1413,6 @@ function renderUI() {
       label:'Naświetlisza', value: expPct ?? '64kl',
       hl: expPct !== null,
       rawAttrs:`data-action="naswietlisza" data-expstatus style="cursor:pointer"` });
-    // Rama
-    expRows.push({ kind:'action', act:'rama', _key:'R',
-      front:{type:'key', text:'R'},
-      label:'Rama', value: lists.rama[state.ramaMode],
-      rawAttrs:`data-action="rama" style="cursor:pointer"` });
     // HiperNagranie
     expRows.push({ kind:'action', act:'nagranie', _key:null, noLR:true,
       front:{type:'wide', text:'→'},
@@ -1433,7 +1442,7 @@ function renderUI() {
       }
       // Special: historia row in level 1
       if (p.logic === 'historia_l1') {
-        cur.push({ kind:'history', pidx:idx, front:{type:'wide', text:'z x'}, label:p.lbl, value:p.valStr,
+        cur.push({ kind:'history', pidx:idx, front:{type:'key2', texts:['z','x']}, label:p.lbl, value:p.valStr,
           rawAttrs:`data-lnav="${flat.length}" data-hist="1" style="cursor:pointer"` });
         continue;
       }
