@@ -29,6 +29,11 @@
   --col-info:   #4a9eff;   /* i = import / informacyjny = niebieski  */
   --col-export: #ff7c38;   /* e = export / eksport      = pomarańcz  */
   --col-random: #00d4c8;   /* ¿ = rafał / random        = cyjan      */
+
+  /* ── Type identity colors ────────────────────────────────────────── */
+  --col-tpx: #ef4444;      /* TPX ✻ = czerwony                        */
+  --col-xpt: #38b6ff;      /* XPT ⦵ = niebieski                       */
+  --col-stx: #f0c040;      /* STX ⧇ = żółty                           */
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────── */
@@ -1339,27 +1344,46 @@ function renderUI() {
   const flat = [];
   const pushGroup = rows => { groups.push(rows); for (const r of rows) flat.push(r); };
 
+  // Amanda's type colors for second-slot glyph
+  const TYPE_COL   = { tpx:'var(--col-tpx)', xpt:'var(--col-xpt)', stx:'var(--col-stx)' };
+  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵', stx:'⧇' };
+
   function nodeRow(nodeIdx) {
     const n = ecs.nodes[nodeIdx];
     const dId = getDisplayId(n);
-    const front = (n.type==='tpx' && n.colors) ? { type:'thumb', html:tpxBadge(n) } : { type:'key', text:dId, ktype:n.type };
+    const typeGlyph = TYPE_GLYPH[n.type];
+    const typeColor = TYPE_COL[n.type];
+
+    // Front key zone: thumb (TPX) or numbered badge + colored type glyph in second slot
+    // TPX: gradient thumb (already encodes color), no second slot needed — type in value
+    // XPT/STX: numbered badge + colored type glyph in second slot
+    const front = (n.type==='tpx' && n.colors)
+      ? { type:'thumb', html:tpxBadge(n) }
+      : { type:'key', text:dId, ktype:n.type, info:{ char:typeGlyph, color:typeColor } };
+
+    // Value: colored type glyph (right side) — replaces the plain unicode char
+    const valueHtml = `<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`;
+
     return {
       kind:'node', nodeIdx,
-      isLayer: true,   // flag: this is a layer/node row
+      isLayer: true,
       front,
       label:n.name,
-      value:TYPE_LABEL[n.type] || n.type,
+      value: valueHtml,
+      _valueIsHtml: true,
       icon:(n.active ? '●' : '○'),
       iconAttrs:`data-vis-idx="${nodeIdx}" style="cursor:pointer"`,
       rawAttrs:`data-idx="${nodeIdx}" style="cursor:pointer"`
     };
   }
 
-  function actionRow({label, key, act, value=''}) {
+  function actionRow({label, key, act, value='', info=null, singleKey=false}) {
+    const front = key ? {type:'key', text:key, ...(info ? {info} : {})} : null;
     return {
       kind:'action', act, _key: key,
-      front: key ? {type:'key', text:key} : null,
+      front,
       label, value,
+      singleKey: singleKey || !!info,
       rawAttrs:`data-action="${act}" style="cursor:pointer"`
     };
   }
@@ -1389,13 +1413,16 @@ function renderUI() {
     }]);
 
     pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1'}, label:`✻ tpx`,
+      { kind:'add', addType:'tpx', front:{type:'key', text:'1', info:{char:'✻', color:'var(--col-tpx)'}}, label:`tpx`,
+        singleKey:true,
         value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
         rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2'}, label:`⦵ xpt`,
+      { kind:'add', addType:'xpt', front:{type:'key', text:'2', info:{char:'⦵', color:'var(--col-xpt)'}}, label:`xpt`,
+        singleKey:true,
         value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
         rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3'}, label:`⧇ stx`,
+      { kind:'add', addType:'stx', front:{type:'key', text:'3', info:{char:'⧇', color:'var(--col-stx)'}}, label:`stx`,
+        singleKey:true,
         value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
         rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
@@ -1410,7 +1437,7 @@ function renderUI() {
 
     // globals
     const g = [];
-    g.push(actionRow({label:'rafał', key:'r', act:'random'}));
+    g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
@@ -1549,12 +1576,13 @@ function renderUI() {
       if (r.kind==='back') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='node') {
+        const nodeVal = r._valueIsHtml ? r.value : (r.value||'');
         ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
-          front:r.front, label:r.label, value:r.value, icon:r.icon, iconAttrs:r.iconAttrs,
+          front:r.front, label:r.label, value:nodeVal, icon:r.icon, iconAttrs:r.iconAttrs,
           isLayer:true,
           rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='add') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
+        ghtml += row({ active, front:r.front, label:r.label, value:'', singleKey:!!r.singleKey, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
         const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
         // singleKey: propagate from row data if set
