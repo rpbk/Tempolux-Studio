@@ -2530,26 +2530,55 @@ fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{
   let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit);
 }
 fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
+
+// --- MAGIA 3D ---
+fn project3D(p: vec4<f32>, pan: vec2<f32>, zoom: f32, aspect: f32, rot: f32, stepLen: f32) -> vec2<f32> {
+  var x3 = p.x + pan.x;
+  var y3 = p.y + pan.y;
+  var z3 = p.w * stepLen * 1.5; // OŚ Z rośnie z VOLTAGE (p.w), skalowana krokiem
+
+  // 1. Turntable obrót (Twój skrót 'o') wokół osi Z
+  let sr = sin(rot); let cr = cos(rot);
+  let rx = x3 * cr - y3 * sr; let ry = x3 * sr + y3 * cr;
+  x3 = rx; y3 = ry;
+
+  // 2. Pochylenie kamery (Pitch) o ~60 stopni, żeby zobaczyć głębię
+  let tilt = 1.047; 
+  let st = sin(tilt); let ct = cos(tilt);
+  let ry2 = y3 * ct - z3 * st; let rz2 = y3 * st + z3 * ct;
+  y3 = ry2; z3 = rz2;
+
+  // 3. Rzutowanie 2D z lekką perspektywą zależącą od Z i Zooma
+  var xy = vec2<f32>(x3, y3) * zoom;
+  xy *= (1.0 + z3 * zoom * 0.1); 
+  xy.x /= aspect; xy.y = -xy.y;
+  return xy;
+}
+
 @vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);
   let drawnSeg=vid/2u;let end=vid%2u;var safeSeg=drawnSeg*stride;
   if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);}
   let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP);
-  let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;let p=pos[idx];
-  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
-  let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
-  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
+  let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;
+  let p=pos[idx];
+  let xy = project3D(p, P.g1.xy, P.g1.z, P.g1.w, P.g3.w, T.g.y); // RZUT 3D
+  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));
+}
+
 @vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride;
   if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
-  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
-  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
-  let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2);
+  let idx=i.id*${MP}u+localIdx;
+  let p=pos[idx];
+  let xy = project3D(p, P.g1.xy, P.g1.z, P.g1.w, P.g3.w, T.g.y); // RZUT 3D
   let w=localIdx/max(1u,u32(T.g.z));
-  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
-@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
+  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));
+}
+@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}
+`;
 
   const pres = `
 @group(0) @binding(0) var s:sampler;@group(0) @binding(1) var t:texture_2d<f32>;
@@ -2710,7 +2739,8 @@ function loop() {
           for (let w=0;w<wc;w++) {
             const pathBits = tpx.generateNextPath(e.steps);
             for (let s=0;s<e.steps;s++) {
-              const b = pathBits[s] || 0;
+              // ZMIANA: padujemy resztę na przemian 0 i 1 zamiast samymi zerami
+              const b = s < pathBits.length ? pathBits[s] : (s % 2);
               const bi = w*e.steps+s, wi = off+Math.floor(bi/32);
               if(b) cpuBitsArr[wi] |= (1<<(bi%32));
             }
