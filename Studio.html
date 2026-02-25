@@ -105,10 +105,15 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
   font-size: var(--font-size); line-height: 1.4;
   user-select: none; pointer-events: auto;
   display: flex;
-  border-radius: 4px;
+  border-radius: 6px;
   overflow: hidden;
   padding: 4px;
   max-height: calc(100vh - 24px);
+  background: rgba(0,0,0,0.38);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid rgba(255,255,255,0.07);
+  box-shadow: 0 4px 32px rgba(0,0,0,0.45);
 }
 .hud.hidden { opacity: 0; pointer-events: none; }
 
@@ -217,6 +222,7 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 </head>
 <body>
 <canvas id="c"></canvas>
+<canvas id="i3d" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;display:none;"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
@@ -341,6 +347,8 @@ const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
 const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
+const i3d    = document.getElementById("i3d");
+const i3dCtx = i3d.getContext("2d");
 
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -348,6 +356,8 @@ function resize() {
   canvas.height = Math.floor(window.innerHeight * dpr);
   ov.width  = window.innerWidth;
   ov.height = window.innerHeight;
+  i3d.width  = window.innerWidth;
+  i3d.height = window.innerHeight;
 }
 resize();
 window.addEventListener("resize", resize);
@@ -626,6 +636,9 @@ const state = {
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
+  iso3d: false,        // 3D isometric view active
+  isoZ: 1.0,           // Z scale factor (0.25–4)
+  isoLayers: 16,       // number of history layers to show
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -967,6 +980,90 @@ function cycleRama(dir) {
   snapshot();
   state.ramaMode = (state.ramaMode + dir + lists.rama.length) % lists.rama.length;
   syncECS(true); renderUI();
+}
+
+// ── ISO 3D SOON ───────────────────────────────────────────────────────────────
+let _isoFrames = [];
+let _isoRendering = false;
+
+async function toggleISO3D() {
+  if (_isoRendering) return;
+  state.iso3d = !state.iso3d;
+  i3d.style.display = state.iso3d ? 'block' : 'none';
+  if (state.iso3d) {
+    await refreshISO3D();
+  } else {
+    i3dCtx.clearRect(0, 0, i3d.width, i3d.height);
+    _isoFrames.forEach(f => f && f.close && f.close());
+    _isoFrames = [];
+  }
+  renderUI();
+}
+
+async function refreshISO3D() {
+  if (_isoRendering || !state.iso3d) return;
+  _isoRendering = true;
+  _isoFrames.forEach(f => f && f.close && f.close());
+  _isoFrames = [];
+  if (historyIdx < 0) { _isoRendering = false; return; }
+  snapshot();
+  const N = Math.min(state.isoLayers, historyIdx + 1);
+  try {
+    _isoFrames = await renderFramesFromHistory(N, null, true);
+  } catch(e) { _isoRendering = false; return; }
+  drawISO3D();
+  _isoRendering = false;
+}
+
+function drawISO3D() {
+  const W = i3d.width, H = i3d.height;
+  i3dCtx.clearRect(0, 0, W, H);
+  const frames = _isoFrames;
+  const N = frames.length;
+  if (!N) return;
+
+  const zs = state.isoZ;
+  const stepX =  18 * zs;
+  const stepY = -10 * zs;
+  const totalOffX = stepX * (N - 1);
+  const totalOffY = stepY * (N - 1);
+
+  const fw = frames[0] ? frames[0].width  : W;
+  const fh = frames[0] ? frames[0].height : H;
+  const scaleX = W / fw;
+  const scaleY = H / fh;
+
+  // oldest (i=0) → rysujemy na dole stosu (painter), newest (i=N-1) = przód
+  for (let i = 0; i < N; i++) {
+    const bmp = frames[i];
+    if (!bmp) continue;
+    const layerFromBack = (N - 1) - i;
+    const offX = stepX * layerFromBack - totalOffX * 0.5;
+    const offY = stepY * layerFromBack - totalOffY * 0.5;
+    const alpha = i === N - 1 ? 1.0 : Math.pow(i / (N - 1), 0.55) * 0.88;
+
+    i3dCtx.save();
+    i3dCtx.globalAlpha = alpha;
+
+    // Delikatny blur-halo = efekt "szkła" między warstwami
+    if (layerFromBack > 0 && layerFromBack < 5) {
+      i3dCtx.filter = `blur(${layerFromBack * 2}px)`;
+      i3dCtx.globalAlpha = alpha * 0.12;
+      i3dCtx.drawImage(bmp, offX, offY, fw * scaleX, fh * scaleY);
+      i3dCtx.filter = 'none';
+      i3dCtx.globalAlpha = alpha;
+    }
+
+    i3dCtx.drawImage(bmp, offX, offY, fw * scaleX, fh * scaleY);
+    i3dCtx.restore();
+  }
+
+  // Winietka krawędziowa
+  const grad = i3dCtx.createRadialGradient(W/2, H/2, H*0.32, W/2, H/2, H*0.72);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.55)');
+  i3dCtx.fillStyle = grad;
+  i3dCtx.fillRect(0, 0, W, H);
 }
 
 function exportTpx() {
@@ -1662,6 +1759,7 @@ function renderUI() {
     g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
     g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
     g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
+    g.push(actionRow({label:'3D ISO', key:'3', act:'iso3d', value: state.iso3d ? `ON z:${state.isoZ.toFixed(1)}` : 'off'}));
     pushGroup(g);
 
     // Eksport section
@@ -2011,6 +2109,13 @@ function dispatchAction(act, dir = 1) {
   if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
   if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
   if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
+  if (act === 'iso3d')  {
+    if (dir === 0) { toggleISO3D(); return; }
+    // Left/Right = zmiana izoZ
+    state.isoZ = Math.max(0.25, Math.min(4.0, state.isoZ + dir * 0.25));
+    if (state.iso3d) drawISO3D();
+    renderUI(); return;
+  }
   if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
 
@@ -2530,55 +2635,26 @@ fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{
   let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit);
 }
 fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
-
-// --- MAGIA 3D ---
-fn project3D(p: vec4<f32>, pan: vec2<f32>, zoom: f32, aspect: f32, rot: f32, stepLen: f32) -> vec2<f32> {
-  var x3 = p.x + pan.x;
-  var y3 = p.y + pan.y;
-  var z3 = p.w * stepLen * 1.5; // OŚ Z rośnie z VOLTAGE (p.w), skalowana krokiem
-
-  // 1. Turntable obrót (Twój skrót 'o') wokół osi Z
-  let sr = sin(rot); let cr = cos(rot);
-  let rx = x3 * cr - y3 * sr; let ry = x3 * sr + y3 * cr;
-  x3 = rx; y3 = ry;
-
-  // 2. Pochylenie kamery (Pitch) o ~60 stopni, żeby zobaczyć głębię
-  let tilt = 1.047; 
-  let st = sin(tilt); let ct = cos(tilt);
-  let ry2 = y3 * ct - z3 * st; let rz2 = y3 * st + z3 * ct;
-  y3 = ry2; z3 = rz2;
-
-  // 3. Rzutowanie 2D z lekką perspektywą zależącą od Z i Zooma
-  var xy = vec2<f32>(x3, y3) * zoom;
-  xy *= (1.0 + z3 * zoom * 0.1); 
-  xy.x /= aspect; xy.y = -xy.y;
-  return xy;
-}
-
 @vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);
   let drawnSeg=vid/2u;let end=vid%2u;var safeSeg=drawnSeg*stride;
   if(lod>=10u){let w=min(drawnSeg,max(0u,u32(T.g.w)-1u));safeSeg=w*sP+max(0u,sP-1u);}
   let w=safeSeg/max(1u,sP);let s=safeSeg%max(1u,sP);
-  let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;
-  let p=pos[idx];
-  let xy = project3D(p, P.g1.xy, P.g1.z, P.g1.w, P.g3.w, T.g.y); // RZUT 3D
-  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));
-}
-
+  let idx=i.id*${MP}u+w*u32(T.g.z)+s+end;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
+  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
 @vertex fn vs_pt(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);var localIdx=vid*stride;
   if(lod>=10u){let w=min(vid,max(0u,u32(T.g.w)-1u));localIdx=w*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
-  let idx=i.id*${MP}u+localIdx;
-  let p=pos[idx];
-  let xy = project3D(p, P.g1.xy, P.g1.z, P.g1.w, P.g3.w, T.g.y); // RZUT 3D
+  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2);
   let w=localIdx/max(1u,u32(T.g.z));
-  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));
-}
-@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}
-`;
+  return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
+@fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
 
   const pres = `
 @group(0) @binding(0) var s:sampler;@group(0) @binding(1) var t:texture_2d<f32>;
