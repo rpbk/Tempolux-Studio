@@ -1759,7 +1759,8 @@ function renderUI() {
     g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
     g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
     g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
-    g.push(actionRow({label:'3D ISO', key:'3', act:'iso3d', value: state.iso3d ? `ON z:${state.isoZ.toFixed(1)}` : 'off'}));
+    g.push(actionRow({label:'3D ISO', key:'b', act:'iso3d', value: state.iso3d ? 'ON' : 'off'}));
+    g.push(actionRow({label:'  głębia Z', key:null, act:'isoz', value: state.isoZ.toFixed(2)}));
     pushGroup(g);
 
     // Eksport section
@@ -2109,9 +2110,8 @@ function dispatchAction(act, dir = 1) {
   if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
   if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
   if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-  if (act === 'iso3d')  {
-    if (dir === 0) { toggleISO3D(); return; }
-    // Left/Right = zmiana izoZ
+  if (act === 'iso3d')  { toggleISO3D(); return; }
+  if (act === 'isoz')   {
     state.isoZ = Math.max(0.25, Math.min(4.0, state.isoZ + dir * 0.25));
     if (state.iso3d) drawISO3D();
     renderUI(); return;
