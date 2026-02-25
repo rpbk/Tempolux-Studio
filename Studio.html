@@ -1503,6 +1503,53 @@ function w2s(wx, wy, wz = 0) {
 }
 function w2sr(r, persp = 1) { return r * state.zoom * persp / (canvas.width/canvas.height) * ov.width / 2; }
 
+// --- NOWA FUNKCJA: Screen To World (odwrócenie rzutowania 3D) ---
+// Tłumaczy 2D pozycję myszki na 3D pozycję na podłodze (Z=0) z uwzględnieniem obrotu i kamery
+function s2w(sx, sy) {
+  const asp = canvas.width / canvas.height;
+  const ndcX = (sx / canvas.clientWidth) * 2 - 1;
+  const ndcY = 1 - (sy / canvas.clientHeight) * 2;
+
+  const fx = ndcX * asp / state.zoom;
+  const fy = ndcY / state.zoom;
+
+  const tilt = state.sceneTilt * Math.PI / 180;
+  const st = Math.sin(tilt), ct = Math.cos(tilt);
+  
+  // Cofanie perspektywy (równanie kwadratowe) i pochylenia
+  const P = state.zoom * 0.1 * st;
+  const a = P * ct;
+  const b = ct;
+  const c_term = -fy;
+  
+  let ry;
+  if (Math.abs(a) < 0.00001) {
+    ry = fy / (Math.abs(ct) < 0.0001 ? 0.0001 : ct);
+  } else {
+    const delta = b * b - 4 * a * c_term;
+    if (delta >= 0) {
+      const signB = b >= 0 ? 1 : -1;
+      ry = (-b + signB * Math.sqrt(delta)) / (2 * a);
+    } else {
+      ry = fy / (Math.abs(ct) < 0.0001 ? 0.0001 : ct);
+    }
+  }
+
+  let persp = 1.0 + ry * P;
+  if (persp < 0.01) persp = 0.01;
+  const rx = fx / persp;
+
+  // Cofanie obrotu talerza
+  const rot = state.sceneRot * Math.PI / 180;
+  const sr = Math.sin(rot), cr = Math.cos(rot);
+  
+  const x3 = rx * cr + ry * sr;
+  const y3 = -rx * sr + ry * cr;
+
+  // Zwracamy pozycję na mapie (minus aktualny Pan kamery)
+  return [x3 - state.panX, y3 - state.panY];
+}
+
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
   if (!state.showGrid) return;
@@ -1878,16 +1925,21 @@ canvas.addEventListener("pointermove", e => {
     syncECS(false); drawInspect(); return;
   }
   if (isPanning) {
-    const asp = canvas.width / canvas.height;
-    state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
-    state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
+    // PRECYZYJNY PANNING 3D: wyliczamy różnicę pozycji celownika w świecie 3D
+    let wOld = s2w(lastX, lastY);
+    let wNew = s2w(e.clientX, e.clientY);
+    state.panX += (wNew[0] - wOld[0]);
+    state.panY += (wNew[1] - wOld[1]);
+    
     lastX = e.clientX; lastY = e.clientY;
     syncECS(false); drawInspect(); return;
   }
   if (draggingNode && e.buttons===1) {
-    const asp = canvas.width / canvas.height;
-    draggingNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX;
-    draggingNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY;
+    // PRECYZYJNE PRZECIĄGANIE WĘZŁÓW W 3D
+    let wNew = s2w(e.clientX, e.clientY);
+    draggingNode.props.x = wNew[0];
+    draggingNode.props.y = wNew[1];
+    
     syncECS(true); buildRenderProps(); renderUI();
   }
   lastX = e.clientX; lastY = e.clientY;
