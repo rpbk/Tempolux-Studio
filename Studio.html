@@ -3059,7 +3059,7 @@ const BENCH = (() => {
 
   // ── setup nodes ─────────────────────────────────────────────────────
   function setupNodes(count) {
-    // Remove all nodes, add 'count' fresh TPX nodes
+    // Remove all nodes, add 'count' fresh TPX nodes with complete default props
     while (ecs.nodes.length > 0) {
       ecs.nodes.splice(0, 1);
     }
@@ -3068,8 +3068,17 @@ const BENCH = (() => {
       const id = 'bench_tpx_' + i;
       const newNode = {
         id, type: 'tpx', active: true, name: 'B' + (i+1),
-        props: { bits:0, shape:0, ltype:0, steps:4, zoom:1.0, x:0, y:0, drawMode:0, colMode:0, blend:0, palSeed:i*31337, scaleX:1, scaleY:1 },
-        colors: genPalColors(i*31337)
+        props: {
+          bits: 0, seed: 1836311903 + i * 31337,
+          words: 420, steps: 1440, stepLen: 0.018,
+          angle: 137.5, twist: true, resetH: false,
+          x: (i - (count-1)/2) * 0.3, y: 0,
+          head: 0,
+          drawMode: 0, colMode: 0, blend: 1, alpha: 0.22,
+          lod: 1, palSeed: 1618033988 + i * 31337,
+          xptExcludes: [], gtzExcludes: []
+        },
+        colors: genPalColors(1618033988 + i * 31337)
       };
       ecs.nodes.push(newNode);
     }
