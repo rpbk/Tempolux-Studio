@@ -99,6 +99,50 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
 canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 
+/* ── MOBILE KEYBOARD ─────────────────────────────────────────────────── */
+#mkbd {
+  display: none; /* hidden on desktop */
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  z-index: 9999;
+  background: rgba(0,0,0,0.82);
+  border-top: 1px solid #222;
+  padding: 8px 8px 12px;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+#mkbd .mkbd-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+  justify-content: center;
+}
+#mkbd .mkbd-row:last-child { margin-bottom: 0; }
+.mkbd-btn {
+  flex: 1;
+  max-width: 80px;
+  height: 48px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 8px;
+  color: #ddd;
+  font-family: var(--font);
+  font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.08s;
+}
+.mkbd-btn:active, .mkbd-btn.pressed {
+  background: rgba(255,255,255,0.18);
+}
+
+@media (pointer: coarse) {
+  #mkbd { display: block; }
+}
+
 /* ── 3. HUD SHELL ────────────────────────────────────────────────────── */
 .hud {
   position: fixed; left: 4px; top: 4px;
@@ -219,6 +263,21 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 <canvas id="c"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
+
+<!-- Mobile keyboard — visible only on touch devices -->
+<div id="mkbd">
+  <div class="mkbd-row">
+    <div class="mkbd-btn" data-key="Escape">ESC</div>
+    <div class="mkbd-btn" data-key="h">h</div>
+    <div class="mkbd-btn" data-key="Enter">ENT</div>
+  </div>
+  <div class="mkbd-row">
+    <div class="mkbd-btn" data-key="ArrowLeft">←</div>
+    <div class="mkbd-btn" data-key="ArrowDown">↓</div>
+    <div class="mkbd-btn" data-key="ArrowUp">↑</div>
+    <div class="mkbd-btn" data-key="ArrowRight">→</div>
+  </div>
+</div>
 
 <script type="module">
 /* ═══════════════════════════════════════════════════════════════════════
@@ -2790,6 +2849,157 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
   requestAnimationFrame(loop);
 }
 loop();
+
+// ══════════════════════════════════════════════════════════════════════
+// MOBILE KEYBOARD — fire synthetic keydown events
+// ══════════════════════════════════════════════════════════════════════
+(function() {
+  const mkbd = document.getElementById('mkbd');
+  if (!mkbd) return;
+
+  function fireKey(key) {
+    // simulate keydown so existing handler picks it up
+    const ev = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true
+    });
+    window.dispatchEvent(ev);
+  }
+
+  mkbd.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    const btn = e.target.closest('.mkbd-btn');
+    if (!btn) return;
+    e.preventDefault();
+    const key = btn.dataset.key;
+    btn.classList.add('pressed');
+    fireKey(key);
+  });
+
+  mkbd.addEventListener('pointerup', e => {
+    const btn = e.target.closest('.mkbd-btn');
+    if (btn) btn.classList.remove('pressed');
+  });
+
+  mkbd.addEventListener('pointercancel', e => {
+    mkbd.querySelectorAll('.mkbd-btn').forEach(b => b.classList.remove('pressed'));
+  });
+
+  // Repeat while held (for arrows)
+  let repeatTimer = null;
+  let repeatKey = null;
+  mkbd.addEventListener('pointerdown', e => {
+    const btn = e.target.closest('.mkbd-btn');
+    if (!btn) return;
+    const key = btn.dataset.key;
+    if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(key)) return;
+    clearInterval(repeatTimer);
+    repeatKey = key;
+    repeatTimer = setInterval(() => { if (repeatKey) fireKey(repeatKey); }, 120);
+  }, true);
+  function stopRepeat() { clearInterval(repeatTimer); repeatTimer = null; repeatKey = null; }
+  mkbd.addEventListener('pointerup', stopRepeat, true);
+  mkbd.addEventListener('pointercancel', stopRepeat, true);
+})();
+
+// ══════════════════════════════════════════════════════════════════════
+// TOUCH GESTURES ON CANVAS — pinch zoom + two-finger pan
+// ══════════════════════════════════════════════════════════════════════
+(function() {
+  let touches = {};   // id → {x,y}
+  let lastDist = null;
+  let lastMidX = null, lastMidY = null;
+
+  function touchCount() { return Object.keys(touches).length; }
+
+  function mid() {
+    const pts = Object.values(touches);
+    return {
+      x: (pts[0].x + pts[1].x) / 2,
+      y: (pts[0].y + pts[1].y) / 2
+    };
+  }
+  function dist() {
+    const pts = Object.values(touches);
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return Math.sqrt(dx*dx + dy*dy);
+  }
+
+  canvas.addEventListener('touchstart', e => {
+    // Don't interfere with single-finger (handled by pointer events)
+    for (const t of e.changedTouches) {
+      touches[t.identifier] = { x: t.clientX, y: t.clientY };
+    }
+    if (touchCount() >= 2) {
+      e.preventDefault();
+      lastDist = dist();
+      const m = mid();
+      lastMidX = m.x; lastMidY = m.y;
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) {
+      if (touches[t.identifier]) {
+        touches[t.identifier] = { x: t.clientX, y: t.clientY };
+      }
+    }
+
+    if (touchCount() < 2) return;
+    e.preventDefault();
+
+    const newDist = dist();
+    const m = mid();
+    const asp = canvas.width / canvas.height;
+
+    // Pinch zoom — centered on midpoint
+    if (lastDist && newDist > 0) {
+      const scale = newDist / lastDist;
+      const cx = m.x / canvas.clientWidth;  // 0..1
+      const cy = m.y / canvas.clientHeight;
+
+      // world coords of pinch center before zoom
+      const wx = (cx * 2 - 1) * asp / state.zoom - state.panX;
+      const wy = (1 - cy * 2) / state.zoom - state.panY;
+
+      state.zoom = Math.max(0.01, Math.min(20000, state.zoom * scale));
+
+      // Re-anchor so pinch center stays fixed
+      state.panX = (cx * 2 - 1) * asp / state.zoom - wx;
+      state.panY = (1 - cy * 2) / state.zoom - wy;
+    }
+
+    // Two-finger pan
+    if (lastMidX !== null) {
+      const dx = m.x - lastMidX;
+      const dy = m.y - lastMidY;
+      state.panX += dx * 2 * asp / (canvas.clientWidth * state.zoom);
+      state.panY -= dy * 2 / (canvas.clientHeight * state.zoom);
+    }
+
+    lastDist = newDist;
+    lastMidX = m.x; lastMidY = m.y;
+
+    syncECS(false);
+    drawInspect();
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', e => {
+    for (const t of e.changedTouches) {
+      delete touches[t.identifier];
+    }
+    if (touchCount() < 2) {
+      lastDist = null; lastMidX = null; lastMidY = null;
+    }
+  }, { passive: true });
+
+  canvas.addEventListener('touchcancel', e => {
+    touches = {};
+    lastDist = null; lastMidX = null; lastMidY = null;
+  }, { passive: true });
+})();
 </script>
 </body>
 </html>
