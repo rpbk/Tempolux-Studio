@@ -105,15 +105,10 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
   font-size: var(--font-size); line-height: 1.4;
   user-select: none; pointer-events: auto;
   display: flex;
-  border-radius: 6px;
+  border-radius: 4px;
   overflow: hidden;
   padding: 4px;
   max-height: calc(100vh - 24px);
-  background: rgba(0,0,0,0.38);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  border: 1px solid rgba(255,255,255,0.07);
-  box-shadow: 0 4px 32px rgba(0,0,0,0.45);
 }
 .hud.hidden { opacity: 0; pointer-events: none; }
 
@@ -222,7 +217,6 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 </head>
 <body>
 <canvas id="c"></canvas>
-<canvas id="i3d" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;display:none;"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
@@ -347,8 +341,6 @@ const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
 const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
-const i3d    = document.getElementById("i3d");
-const i3dCtx = i3d.getContext("2d");
 
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -356,8 +348,6 @@ function resize() {
   canvas.height = Math.floor(window.innerHeight * dpr);
   ov.width  = window.innerWidth;
   ov.height = window.innerHeight;
-  i3d.width  = window.innerWidth;
-  i3d.height = window.innerHeight;
 }
 resize();
 window.addEventListener("resize", resize);
@@ -636,9 +626,6 @@ const state = {
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
-  iso3d: false,        // 3D isometric view active
-  isoZ: 1.0,           // Z scale factor (0.25–4)
-  isoLayers: 16,       // number of history layers to show
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -654,7 +641,7 @@ const engine = {
 // HISTORIA — taśma snapshotów, historyIdx = "teraz"
 // z/x = wstecz/naprzód; pan/zoom w snapie ale nie wyzwalają push
 // ══════════════════════════════════════════════════════════════════════
-const HISTORY_MAX = 1991;
+const HISTORY_MAX = 24420;
 const history = [];
 let   historyIdx = -1;
 let   historyLock = false;
@@ -980,90 +967,6 @@ function cycleRama(dir) {
   snapshot();
   state.ramaMode = (state.ramaMode + dir + lists.rama.length) % lists.rama.length;
   syncECS(true); renderUI();
-}
-
-// ── ISO 3D SOON ───────────────────────────────────────────────────────────────
-let _isoFrames = [];
-let _isoRendering = false;
-
-async function toggleISO3D() {
-  if (_isoRendering) return;
-  state.iso3d = !state.iso3d;
-  i3d.style.display = state.iso3d ? 'block' : 'none';
-  if (state.iso3d) {
-    await refreshISO3D();
-  } else {
-    i3dCtx.clearRect(0, 0, i3d.width, i3d.height);
-    _isoFrames.forEach(f => f && f.close && f.close());
-    _isoFrames = [];
-  }
-  renderUI();
-}
-
-async function refreshISO3D() {
-  if (_isoRendering || !state.iso3d) return;
-  _isoRendering = true;
-  _isoFrames.forEach(f => f && f.close && f.close());
-  _isoFrames = [];
-  if (historyIdx < 0) { _isoRendering = false; return; }
-  snapshot();
-  const N = Math.min(state.isoLayers, historyIdx + 1);
-  try {
-    _isoFrames = await renderFramesFromHistory(N, null, true);
-  } catch(e) { _isoRendering = false; return; }
-  drawISO3D();
-  _isoRendering = false;
-}
-
-function drawISO3D() {
-  const W = i3d.width, H = i3d.height;
-  i3dCtx.clearRect(0, 0, W, H);
-  const frames = _isoFrames;
-  const N = frames.length;
-  if (!N) return;
-
-  const zs = state.isoZ;
-  const stepX =  18 * zs;
-  const stepY = -10 * zs;
-  const totalOffX = stepX * (N - 1);
-  const totalOffY = stepY * (N - 1);
-
-  const fw = frames[0] ? frames[0].width  : W;
-  const fh = frames[0] ? frames[0].height : H;
-  const scaleX = W / fw;
-  const scaleY = H / fh;
-
-  // oldest (i=0) → rysujemy na dole stosu (painter), newest (i=N-1) = przód
-  for (let i = 0; i < N; i++) {
-    const bmp = frames[i];
-    if (!bmp) continue;
-    const layerFromBack = (N - 1) - i;
-    const offX = stepX * layerFromBack - totalOffX * 0.5;
-    const offY = stepY * layerFromBack - totalOffY * 0.5;
-    const alpha = i === N - 1 ? 1.0 : Math.pow(i / (N - 1), 0.55) * 0.88;
-
-    i3dCtx.save();
-    i3dCtx.globalAlpha = alpha;
-
-    // Delikatny blur-halo = efekt "szkła" między warstwami
-    if (layerFromBack > 0 && layerFromBack < 5) {
-      i3dCtx.filter = `blur(${layerFromBack * 2}px)`;
-      i3dCtx.globalAlpha = alpha * 0.12;
-      i3dCtx.drawImage(bmp, offX, offY, fw * scaleX, fh * scaleY);
-      i3dCtx.filter = 'none';
-      i3dCtx.globalAlpha = alpha;
-    }
-
-    i3dCtx.drawImage(bmp, offX, offY, fw * scaleX, fh * scaleY);
-    i3dCtx.restore();
-  }
-
-  // Winietka krawędziowa
-  const grad = i3dCtx.createRadialGradient(W/2, H/2, H*0.32, W/2, H/2, H*0.72);
-  grad.addColorStop(0, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.55)');
-  i3dCtx.fillStyle = grad;
-  i3dCtx.fillRect(0, 0, W, H);
 }
 
 function exportTpx() {
@@ -1759,8 +1662,6 @@ function renderUI() {
     g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
     g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
     g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
-    g.push(actionRow({label:'3D ISO', key:'b', act:'iso3d', value: state.iso3d ? 'ON' : 'off'}));
-    g.push(actionRow({label:'  głębia Z', key:null, act:'isoz', value: state.isoZ.toFixed(2)}));
     pushGroup(g);
 
     // Eksport section
@@ -2110,12 +2011,6 @@ function dispatchAction(act, dir = 1) {
   if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
   if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
   if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-  if (act === 'iso3d')  { toggleISO3D(); return; }
-  if (act === 'isoz')   {
-    state.isoZ = Math.max(0.25, Math.min(4.0, state.isoZ + dir * 0.25));
-    if (state.iso3d) drawISO3D();
-    renderUI(); return;
-  }
   if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
 
