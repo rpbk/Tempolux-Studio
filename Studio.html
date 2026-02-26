@@ -99,6 +99,73 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
 canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 
+/* ── BENCHMARK OVERLAY ───────────────────────────────────────────────── */
+#bench-ov {
+  display: none;
+  position: fixed; inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+  font-family: var(--font);
+  font-size: 13px;
+  color: #eee;
+}
+#bench-ov.active { display: block; }
+
+#bench-panel {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(0,0,0,0.92);
+  border: 1px solid #333;
+  border-radius: 4px;
+  padding: 20px 28px;
+  min-width: 380px;
+  max-width: 520px;
+}
+#bench-title {
+  font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
+  color: #555; margin-bottom: 14px;
+}
+#bench-step {
+  font-size: 22px; color: #fff; margin-bottom: 6px;
+}
+#bench-sub {
+  font-size: 12px; color: #666; margin-bottom: 18px;
+}
+#bench-bar-wrap {
+  height: 3px; background: #1a1a1a; border-radius: 2px; margin-bottom: 18px;
+}
+#bench-bar {
+  height: 3px; background: #ef4444; border-radius: 2px;
+  transition: width 0.3s ease;
+  width: 0%;
+}
+#bench-live {
+  display: flex; gap: 24px; margin-bottom: 18px;
+}
+.bench-live-cell { flex: 1; }
+.bench-live-label { font-size: 10px; color: #444; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+.bench-live-val { font-size: 20px; color: #bbb; }
+.bench-live-val.hi { color: #4a9eff; }
+.bench-live-val.warn { color: #f0c040; }
+
+#bench-log {
+  border-top: 1px solid #1a1a1a;
+  padding-top: 12px;
+  max-height: 140px;
+  overflow: hidden;
+  font-size: 11px;
+  color: #444;
+  line-height: 1.8;
+}
+#bench-log .done { color: #666; }
+#bench-log .done .fps-val { color: #4a9eff; }
+#bench-log .current { color: #aaa; }
+#bench-esc-hint {
+  position: absolute; bottom: 16px; right: 20px;
+  font-size: 10px; color: #333;
+}
+
 /* ── MOBILE KEYBOARD ─────────────────────────────────────────────────── */
 #mkbd {
   display: none; /* hidden on desktop */
@@ -264,7 +331,35 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
-<!-- Mobile keyboard — visible only on touch devices -->
+<!-- Benchmark overlay -->
+<div id="bench-ov">
+  <div id="bench-panel">
+    <div id="bench-title">⬛ Tempolux Benchmark</div>
+    <div id="bench-step">Inicjalizacja…</div>
+    <div id="bench-sub">—</div>
+    <div id="bench-bar-wrap"><div id="bench-bar"></div></div>
+    <div id="bench-live">
+      <div class="bench-live-cell">
+        <div class="bench-live-label">FPS live</div>
+        <div class="bench-live-val" id="bl-fps">—</div>
+      </div>
+      <div class="bench-live-cell">
+        <div class="bench-live-label">Punkty</div>
+        <div class="bench-live-val" id="bl-pts">—</div>
+      </div>
+      <div class="bench-live-cell">
+        <div class="bench-live-label">GPU mem</div>
+        <div class="bench-live-val" id="bl-mem">—</div>
+      </div>
+      <div class="bench-live-cell">
+        <div class="bench-live-label">Faza</div>
+        <div class="bench-live-val" id="bl-phase">—</div>
+      </div>
+    </div>
+    <div id="bench-log"></div>
+  </div>
+  <div id="bench-esc-hint">ESC — przerwij</div>
+</div>
 <div id="mkbd">
   <div class="mkbd-row">
     <div class="mkbd-btn" data-key="Escape">ESC</div>
@@ -2849,6 +2944,390 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
   requestAnimationFrame(loop);
 }
 loop();
+
+// ══════════════════════════════════════════════════════════════════════
+// BENCHMARK ENGINE
+// Trigger: Ctrl+Shift+B  (lub F2)
+// Parametry: pts presets × node counts
+// Fazy: GPU reinit → warmup (compute stabilize) → measure (3s FPS samples)
+// Output: auto-download HTML report
+// ══════════════════════════════════════════════════════════════════════
+const BENCH = (() => {
+  // ── config ─────────────────────────────────────────────────────────
+  const PTS_TEST    = [262144, 524288, 1048576, 2097152]; // 256k 512k 1M 2M
+  const PTS_LBLS    = ['256k', '512k', '1M', '2M'];
+  const NODE_COUNTS = [1, 2, 4];                          // tpx nodes
+  const WARMUP_MS   = 2500;   // czas na ustabilizowanie compute
+  const MEASURE_MS  = 3000;   // czas pomiaru FPS
+  const COMPUTE_POLL_INTERVAL = 100;
+
+  // ── state ───────────────────────────────────────────────────────────
+  let running = false;
+  let aborted = false;
+  let savedSnapshot = null;
+
+  // ── UI refs ─────────────────────────────────────────────────────────
+  const ov      = document.getElementById('bench-ov');
+  const elStep  = document.getElementById('bench-step');
+  const elSub   = document.getElementById('bench-sub');
+  const elBar   = document.getElementById('bench-bar');
+  const elFps   = document.getElementById('bl-fps');
+  const elPts   = document.getElementById('bl-pts');
+  const elMem   = document.getElementById('bl-mem');
+  const elPhase = document.getElementById('bl-phase');
+  const elLog   = document.getElementById('bench-log');
+
+  // ── helpers ─────────────────────────────────────────────────────────
+  function fmtPts(n) {
+    if (n >= 1e6) return (n/1e6).toFixed(1)+'M';
+    if (n >= 1e3) return Math.round(n/1e3)+'k';
+    return String(n);
+  }
+  function sleep(ms) {
+    return new Promise(res => {
+      if (aborted) { res(); return; }
+      const t = setTimeout(res, ms);
+      // store so abort can clear? Simple approach: check aborted in chains
+    });
+  }
+  function wait(ms) {
+    return new Promise(res => {
+      const start = Date.now();
+      const check = () => {
+        if (aborted || Date.now() - start >= ms) { res(); return; }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
+  }
+  function waitCompute() {
+    return new Promise(res => {
+      const check = () => {
+        if (aborted || !state.computing) { res(); return; }
+        setTimeout(check, COMPUTE_POLL_INTERVAL);
+      };
+      check();
+    });
+  }
+
+  // Live FPS sampler using rAF
+  function measureFPS(durationMs) {
+    return new Promise(res => {
+      const samples = [];
+      let last = performance.now();
+      let elapsed = 0;
+
+      function tick(now) {
+        if (aborted) { res({ avg:0, min:0, max:0, p5:0, samples:[] }); return; }
+        const dt = now - last;
+        last = now;
+        elapsed += dt;
+        if (dt > 0 && elapsed > 200) samples.push(1000/dt); // skip first 200ms ramp
+        if (elapsed < durationMs) {
+          requestAnimationFrame(tick);
+        } else {
+          if (!samples.length) { res({ avg:0, min:0, max:0, p5:0, samples:[] }); return; }
+          samples.sort((a,b)=>a-b);
+          const avg = samples.reduce((s,v)=>s+v,0)/samples.length;
+          const p5  = samples[Math.floor(samples.length*0.05)] ?? samples[0];
+          res({ avg: Math.round(avg), min: Math.round(samples[0]), max: Math.round(samples[samples.length-1]), p5: Math.round(p5), samples });
+        }
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+
+  function setUI(step, sub, pct, phase) {
+    elStep.textContent  = step;
+    elSub.textContent   = sub;
+    elBar.style.width   = pct + '%';
+    elPhase.textContent = phase;
+  }
+  function logDone(txt, fpsVal) {
+    const d = document.createElement('div');
+    d.className = 'done';
+    d.innerHTML = `${txt} <span class="fps-val">${fpsVal} fps avg</span>`;
+    elLog.appendChild(d);
+    elLog.scrollTop = elLog.scrollHeight;
+  }
+  function logCurrent(txt) {
+    let cur = elLog.querySelector('.current');
+    if (!cur) { cur = document.createElement('div'); cur.className='current'; elLog.appendChild(cur); }
+    cur.textContent = '▸ ' + txt;
+    elLog.scrollTop = elLog.scrollHeight;
+  }
+
+  // ── setup nodes ─────────────────────────────────────────────────────
+  function setupNodes(count) {
+    // Remove all nodes, add 'count' fresh TPX nodes
+    while (ecs.nodes.length > 0) {
+      ecs.nodes.splice(0, 1);
+    }
+    ecs.listCursor = 0;
+    for (let i = 0; i < count; i++) {
+      const id = 'bench_tpx_' + i;
+      const newNode = {
+        id, type: 'tpx', active: true, name: 'B' + (i+1),
+        props: { bits:0, shape:0, ltype:0, steps:4, zoom:1.0, x:0, y:0, drawMode:0, colMode:0, blend:0, palSeed:i*31337, scaleX:1, scaleY:1 },
+        colors: genPalColors(i*31337)
+      };
+      ecs.nodes.push(newNode);
+    }
+    ecs.listCursor = 0;
+    syncECS(true);
+    buildRenderProps();
+    renderUI();
+  }
+
+  // ── restore saved snapshot ──────────────────────────────────────────
+  async function restoreState() {
+    if (!savedSnapshot) return;
+    try {
+      ecs.nodes = JSON.parse(savedSnapshot.nodes);
+      ecs.nodes.filter(n => n.type === 'tpx').forEach(n => { if (!n.colors) n.colors = genPalColors(n.props?.palSeed ?? 0); });
+      ecs.listCursor = savedSnapshot.listCursor ?? 0;
+      state.panX = savedSnapshot.panX ?? 0;
+      state.panY = savedSnapshot.panY ?? 0;
+      state.zoom = savedSnapshot.zoom ?? 1;
+    } catch(e) {}
+    reinitGPU(savedSnapshot.maxPts ?? MAX_PTS);
+    syncECS(true); buildRenderProps(); renderUI();
+  }
+
+  // ── report generator ────────────────────────────────────────────────
+  function generateReport(results, meta) {
+    const ts = new Date().toISOString().replace('T',' ').slice(0,19);
+    const ua = navigator.userAgent;
+
+    // table rows
+    const rows = results.map(r => `
+      <tr>
+        <td>${r.ptsLabel}</td>
+        <td>${r.nodes}</td>
+        <td>${r.totalPts}</td>
+        <td class="fps ${r.avg>=30?'ok':r.avg>=15?'warn':'bad'}">${r.avg}</td>
+        <td class="fps">${r.p5}</td>
+        <td class="fps">${r.min}</td>
+        <td class="fps">${r.max}</td>
+        <td>${r.gpuMB} MB</td>
+        <td class="${r.aborted?'bad':''}">${r.aborted ? 'ABORT' : 'OK'}</td>
+      </tr>`).join('');
+
+    // sparkline per result
+    const sparks = results.map(r => {
+      const ss = r.fpsRaw || [];
+      if (!ss.length) return '';
+      const mx = Math.max(...ss, 1);
+      const pts = ss.map((v,i) => `${(i/(ss.length-1||1)*200).toFixed(1)},${(30-(v/mx*28)).toFixed(1)}`).join(' ');
+      return `<div class="spark-wrap">
+        <div class="spark-lbl">${r.ptsLabel} × ${r.nodes}N — avg ${r.avg} fps</div>
+        <svg viewBox="0 0 200 30" width="300" height="44" xmlns="http://www.w3.org/2000/svg">
+          <polyline fill="none" stroke="#4a9eff" stroke-width="1.2" points="${pts}"/>
+          <line x1="0" y1="15" x2="200" y2="15" stroke="#333" stroke-width="0.5" stroke-dasharray="2"/>
+        </svg>
+      </div>`;
+    }).join('');
+
+    return `<!DOCTYPE html>
+<html lang="pl">
+<head><meta charset="utf-8"/>
+<title>Tempolux Benchmark Report — ${ts}</title>
+<style>
+  body { background:#0a0a0a; color:#ccc; font-family:ui-monospace,monospace; font-size:13px; margin:0; padding:32px; }
+  h1 { font-size:18px; color:#fff; letter-spacing:2px; margin-bottom:4px; }
+  .meta { color:#444; font-size:11px; margin-bottom:32px; }
+  table { border-collapse:collapse; width:100%; margin-bottom:40px; }
+  th { text-align:left; padding:6px 12px; border-bottom:1px solid #222; color:#555; font-size:10px; letter-spacing:1px; text-transform:uppercase; }
+  td { padding:6px 12px; border-bottom:1px solid #111; }
+  .fps { font-weight:bold; }
+  .ok  { color:#4a9eff; }
+  .warn{ color:#f0c040; }
+  .bad { color:#ef4444; }
+  .sparks { display:flex; flex-wrap:wrap; gap:24px; }
+  .spark-wrap { background:#111; border:1px solid #1a1a1a; padding:12px 16px; border-radius:4px; }
+  .spark-lbl { font-size:10px; color:#555; margin-bottom:6px; letter-spacing:1px; }
+  .footer { color:#333; font-size:10px; margin-top:40px; }
+</style>
+</head>
+<body>
+<h1>TEMPOLUX BENCHMARK</h1>
+<div class="meta">
+  ${ts} &nbsp;|&nbsp; 
+  warmup ${meta.warmupMs}ms &nbsp;|&nbsp; 
+  measure ${meta.measureMs}ms &nbsp;|&nbsp; 
+  ${ua.slice(0,80)}
+</div>
+
+<table>
+  <tr>
+    <th>Preset</th><th>Węzły TPX</th><th>Łączne pkt</th>
+    <th>Avg FPS</th><th>P5 FPS</th><th>Min FPS</th><th>Max FPS</th>
+    <th>GPU mem</th><th>Status</th>
+  </tr>
+  ${rows}
+</table>
+
+<div class="sparks">${sparks}</div>
+
+<div class="footer">Tempolux Studio — open-source na mocy nadanej przez bogów. Rafał Borkowski-Wójcik & Amanda.</div>
+</body></html>`;
+  }
+
+  function downloadReport(html) {
+    const blob = new Blob([html], {type:'text/html'});
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url;
+    a.download = `tempolux_bench_${Date.now()}.html`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 2000);
+  }
+
+  // ── main run ─────────────────────────────────────────────────────────
+  async function run() {
+    if (running) return;
+    running = true; aborted = false;
+
+    // Save current state
+    savedSnapshot = {
+      nodes: JSON.stringify(ecs.nodes),
+      listCursor: ecs.listCursor,
+      panX: state.panX, panY: state.panY, zoom: state.zoom,
+      maxPts: MAX_PTS
+    };
+
+    ov.classList.add('active');
+    elLog.innerHTML = '';
+
+    const results = [];
+    const combos = [];
+    for (const ptsIdx of PTS_TEST.map((_,i)=>i)) {
+      for (const nc of NODE_COUNTS) {
+        combos.push({ ptsIdx, nc });
+      }
+    }
+    const total = combos.length;
+
+    for (let ci = 0; ci < combos.length; ci++) {
+      if (aborted) break;
+      const { ptsIdx, nc } = combos[ci];
+      const ptsVal  = PTS_TEST[ptsIdx];
+      const ptsLbl  = PTS_LBLS[ptsIdx];
+      const totalPts = ptsVal * nc;
+      const gpuMB   = Math.round(ptsVal * 8 * 16 / 1024 / 1024);
+      const pct     = (ci / total) * 100;
+
+      setUI(
+        `${ptsLbl} × ${nc} węzły`,
+        `Łącznie: ${fmtPts(totalPts)} pkt | GPU: ${gpuMB} MB`,
+        pct, 'reinit'
+      );
+      elFps.textContent   = '…';
+      elPts.textContent   = fmtPts(totalPts);
+      elMem.textContent   = gpuMB + ' MB';
+      elPhase.textContent = 'GPU init';
+      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — reinit GPU…`);
+
+      // reinit GPU with new preset
+      reinitGPU(ptsVal);
+      await wait(300); // let GPU settle
+
+      // setup nodes
+      setupNodes(nc);
+      await wait(200);
+
+      // warmup — wait for compute + extra time
+      elPhase.textContent = 'warmup';
+      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — warmup…`);
+
+      const warmupStart = Date.now();
+      await waitCompute();
+      const remainWarmup = WARMUP_MS - (Date.now() - warmupStart);
+      if (remainWarmup > 0 && !aborted) await wait(remainWarmup);
+
+      if (aborted) break;
+
+      // measure
+      elPhase.textContent = 'pomiar';
+      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — mierzę FPS…`);
+
+      const fpsResult = await measureFPS(MEASURE_MS);
+
+      // live update during measure is handled by rAF ticks above
+      // update live display with final
+      elFps.textContent = fpsResult.avg;
+      elFps.className   = 'bench-live-val' + (fpsResult.avg >= 30 ? ' hi' : fpsResult.avg >= 15 ? ' warn' : '');
+
+      results.push({
+        ptsLabel: ptsLbl, nodes: nc,
+        totalPts: fmtPts(totalPts),
+        avg: fpsResult.avg, p5: fpsResult.p5,
+        min: fpsResult.min, max: fpsResult.max,
+        gpuMB, fpsRaw: fpsResult.samples,
+        aborted: aborted
+      });
+
+      logDone(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N`, fpsResult.avg);
+    }
+
+    // ── finalize ────────────────────────────────────────────────────────
+    setUI(aborted ? 'Przerwano.' : 'Gotowe!', 'Przywracam stan…', 100, 'done');
+    await wait(600);
+
+    await restoreState();
+
+    if (!aborted && results.length > 0) {
+      const html = generateReport(results, { warmupMs: WARMUP_MS, measureMs: MEASURE_MS });
+      downloadReport(html);
+      setUI('Raport zapisany ✓', 'Sprawdź folder pobierania', 100, '—');
+      await wait(2000);
+    }
+
+    ov.classList.remove('active');
+    running = false;
+    renderUI();
+  }
+
+  function abort() {
+    if (!running) return;
+    aborted = true;
+  }
+
+  return { run, abort, get running() { return running; } };
+})();
+
+// ── Trigger: Ctrl+Shift+B or F2 ──────────────────────────────────────
+window.addEventListener('keydown', e => {
+  if (e.key === 'F2') { e.preventDefault(); BENCH.running ? BENCH.abort() : BENCH.run(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    BENCH.running ? BENCH.abort() : BENCH.run();
+  }
+  // ESC during benchmark = abort
+  if (e.key === 'Escape' && BENCH.running) { e.stopImmediatePropagation(); BENCH.abort(); }
+}, true);
+
+// Live FPS display in bench overlay during measurement
+(function() {
+  let last = performance.now();
+  function tick(now) {
+    if (BENCH.running) {
+      const fps = Math.round(1000 / Math.max(1, now - last));
+      const el  = document.getElementById('bl-fps');
+      if (el && el.textContent === '…' || true) {
+        // only update if in measure phase
+        if (document.getElementById('bl-phase')?.textContent === 'pomiar') {
+          el.textContent = fps;
+          el.className   = 'bench-live-val' + (fps >= 30 ? ' hi' : fps >= 15 ? ' warn' : '');
+        }
+      }
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
 
 // ══════════════════════════════════════════════════════════════════════
 // MOBILE KEYBOARD — fire synthetic keydown events
