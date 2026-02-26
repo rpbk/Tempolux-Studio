@@ -2954,8 +2954,8 @@ loop();
 // ══════════════════════════════════════════════════════════════════════
 const BENCH = (() => {
   // ── config ─────────────────────────────────────────────────────────
-  const PTS_TEST    = [262144, 524288, 1048576, 2097152]; // 256k 512k 1M 2M
-  const PTS_LBLS    = ['256k', '512k', '1M', '2M'];
+  const PTS_TEST    = [1048576, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728]; // 1M 4M 8M 16M 32M 64M 128M
+  const PTS_LBLS    = ['1M', '4M', '8M', '16M', '32M', '64M', '128M'];
   const NODE_COUNTS = [1, 2, 4];                          // tpx nodes
   const WARMUP_MS   = 2500;   // czas na ustabilizowanie compute
   const MEASURE_MS  = 3000;   // czas pomiaru FPS
@@ -3114,12 +3114,12 @@ const BENCH = (() => {
         <td>${r.ptsLabel}</td>
         <td>${r.nodes}</td>
         <td>${r.totalPts}</td>
-        <td class="fps ${r.avg>=30?'ok':r.avg>=15?'warn':'bad'}">${r.avg}</td>
-        <td class="fps">${r.p5}</td>
-        <td class="fps">${r.min}</td>
-        <td class="fps">${r.max}</td>
+        <td class="fps ${r.oom ? 'bad' : r.avg>=30?'ok':r.avg>=15?'warn':'bad'}">${r.oom ? 'OOM' : r.avg}</td>
+        <td class="fps">${r.oom ? '—' : r.p5}</td>
+        <td class="fps">${r.oom ? '—' : r.min}</td>
+        <td class="fps">${r.oom ? '—' : r.max}</td>
         <td>${r.gpuMB} MB</td>
-        <td class="${r.aborted?'bad':''}">${r.aborted ? 'ABORT' : 'OK'}</td>
+        <td class="${(r.aborted||r.oom)?'bad':''}">${r.oom ? 'OOM' : r.aborted ? 'ABORT' : 'OK'}</td>
       </tr>`).join('');
 
     // sparkline per result
@@ -3238,13 +3238,31 @@ const BENCH = (() => {
       elPhase.textContent = 'GPU init';
       logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — reinit GPU…`);
 
-      // reinit GPU with new preset
-      reinitGPU(ptsVal);
-      await wait(300); // let GPU settle
-
-      // setup nodes
-      setupNodes(nc);
-      await wait(200);
+      // reinit GPU with new preset — may OOM on very large presets
+      let gpuOOM = false;
+      try {
+        reinitGPU(ptsVal);
+        await wait(400);
+        setupNodes(nc);
+        await wait(200);
+      } catch(err) {
+        gpuOOM = true;
+        console.warn('Benchmark OOM:', err);
+        results.push({
+          ptsLabel: ptsLbl, nodes: nc,
+          totalPts: fmtPts(totalPts),
+          avg: 0, p5: 0, min: 0, max: 0,
+          gpuMB, fpsRaw: [],
+          aborted: false, oom: true
+        });
+        const d = document.createElement('div');
+        d.className = 'done';
+        d.innerHTML = `[${ci+1}/${total}] ${ptsLbl} × ${nc}N <span class="fps-val" style="color:#ef4444">OOM / GPU crash</span>`;
+        elLog.appendChild(d);
+        elLog.scrollTop = elLog.scrollHeight;
+        continue;
+      }
+      if (aborted) break;
 
       // warmup — wait for compute + extra time
       elPhase.textContent = 'warmup';
