@@ -2761,8 +2761,16 @@ function buildBindGroups() {
 }
 
 function reinitGPU(newMaxPts) {
-  if (newMaxPts === MAX_PTS && GPU_INITIALIZED) return;
-  MAX_PTS = newMaxPts;
+  // WebGPU hard limit: maxStorageBufferBindingSize (typically 2GB-4)
+  // posBuf = 8 * MAX_PTS * 16 bytes — must not exceed the limit
+  const gpuLimit = device.limits.maxStorageBufferBindingSize;
+  const maxAllowed = Math.floor(gpuLimit / (8 * 16));
+  const clamped = Math.min(newMaxPts, maxAllowed);
+  if (clamped < newMaxPts) {
+    console.warn(`Benchmark: clamping ${newMaxPts} → ${clamped} pts (GPU limit ${Math.round(gpuLimit/1024/1024)}MB)`);
+  }
+  if (clamped === MAX_PTS && GPU_INITIALIZED) return;
+  MAX_PTS = clamped;
   ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
   buildShaderPipelines();
   buildBuffers();
@@ -3123,7 +3131,7 @@ const BENCH = (() => {
         <td class="fps">${r.oom ? '—' : r.min}</td>
         <td class="fps">${r.oom ? '—' : r.max}</td>
         <td>${r.gpuMB} MB</td>
-        <td class="${(r.aborted||r.oom)?'bad':''}">${r.oom ? 'OOM' : r.aborted ? 'ABORT' : 'OK'}</td>
+        <td class="${(r.aborted||r.oom)?'bad':''}">${r.oom ? (r.oomReason || 'OOM') : r.aborted ? 'ABORT' : 'OK'}</td>
       </tr>`).join('');
 
     // sparkline per result
@@ -3232,6 +3240,12 @@ const BENCH = (() => {
       const gpuMB   = Math.round(ptsVal * 8 * 16 / 1024 / 1024);
       const pct     = (ci / total) * 100;
 
+      // Pre-check: will this exceed GPU buffer limits?
+      const gpuLimit = device.limits.maxStorageBufferBindingSize;
+      const maxAllowedPts = Math.floor(gpuLimit / (8 * 16));
+      const effectivePts = Math.min(ptsVal, maxAllowedPts);
+      const gpuLimitHit = effectivePts < ptsVal;
+
       setUI(
         `${ptsLbl} × ${nc} węzły`,
         `Łącznie: ${fmtPts(totalPts)} pkt | GPU: ${gpuMB} MB`,
@@ -3240,8 +3254,25 @@ const BENCH = (() => {
       elFps.textContent   = '…';
       elPts.textContent   = fmtPts(totalPts);
       elMem.textContent   = gpuMB + ' MB';
-      elPhase.textContent = 'GPU init';
-      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — reinit GPU…`);
+      elPhase.textContent = gpuLimitHit ? 'limit GPU' : 'GPU init';
+      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — ${gpuLimitHit ? 'GPU LIMIT' : 'reinit GPU…'}`);
+
+      if (gpuLimitHit) {
+        results.push({
+          ptsLabel: ptsLbl, nodes: nc,
+          totalPts: fmtPts(totalPts),
+          avg: 0, p5: 0, min: 0, max: 0,
+          gpuMB, fpsRaw: [],
+          aborted: false, oom: true,
+          oomReason: `przekracza limit GPU (max ~${fmtPts(maxAllowedPts)} pts)`
+        });
+        const d = document.createElement('div');
+        d.className = 'done';
+        d.innerHTML = `[${ci+1}/${total}] ${ptsLbl} × ${nc}N <span class="fps-val" style="color:#ef4444">GPU LIMIT (max ~${fmtPts(maxAllowedPts)})</span>`;
+        elLog.appendChild(d);
+        elLog.scrollTop = elLog.scrollHeight;
+        continue;
+      }
 
       // reinit GPU with new preset — may OOM on very large presets
       let gpuOOM = false;
