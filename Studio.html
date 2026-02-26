@@ -2839,6 +2839,9 @@ function loop() {
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
   else if (!pBG) updatePres();
 
+  // Benchmark: keep present pass alive every frame so screen doesn't go black
+  if (state.benchActive) state.presentDirty = true;
+
   let maxW = 0;
   for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
 
@@ -3002,8 +3005,9 @@ const BENCH = (() => {
   }
   function waitCompute() {
     return new Promise(res => {
+      const deadline = Date.now() + 10000; // max 10s
       const check = () => {
-        if (aborted || !state.computing) { res(); return; }
+        if (aborted || !state.computing || Date.now() > deadline) { res(); return; }
         setTimeout(check, COMPUTE_POLL_INTERVAL);
       };
       check();
@@ -3208,6 +3212,7 @@ const BENCH = (() => {
 
     ov.classList.add('active');
     elLog.innerHTML = '';
+    state.benchActive = true;
 
     const results = [];
     const combos = [];
@@ -3275,6 +3280,11 @@ const BENCH = (() => {
 
       if (aborted) break;
 
+      // Force redraw before measurement — ensures accTex is filled and visible
+      syncECS(false);
+      // Wait ~10 frames for the redraw to land on screen
+      await new Promise(res => { let n=0; const f=()=>{ if(++n>=10||aborted) res(); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
+
       // measure
       elPhase.textContent = 'pomiar';
       logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — mierzę FPS…`);
@@ -3300,6 +3310,7 @@ const BENCH = (() => {
 
     // ── finalize ────────────────────────────────────────────────────────
     setUI(aborted ? 'Przerwano.' : 'Gotowe!', 'Przywracam stan…', 100, 'done');
+    state.benchActive = false;
     await wait(600);
 
     await restoreState();
