@@ -99,130 +99,6 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
 canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 
-/* ── LOCK DOT ─────────────────────────────────────────────────────────── */
-.lock-dot {
-  width: 16px; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer;
-  font-size: 7px;
-  color: transparent;
-  transition: color 0.12s;
-  padding-right: 4px;
-}
-.lock-dot.locked { color: #ef4444; }
-.row:hover .lock-dot:not(.locked) { color: #333; }
-
-/* ── BENCHMARK OVERLAY ───────────────────────────────────────────────── */
-#bench-ov {
-  display: none;
-  position: fixed; inset: 0;
-  z-index: 10000;
-  pointer-events: none;
-  font-family: var(--font);
-  font-size: 13px;
-  color: #eee;
-}
-#bench-ov.active { display: block; }
-
-#bench-panel {
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  background: rgba(0,0,0,0.92);
-  border: 1px solid #333;
-  border-radius: 4px;
-  padding: 20px 28px;
-  min-width: 380px;
-  max-width: 520px;
-}
-#bench-title {
-  font-size: 11px; letter-spacing: 2px; text-transform: uppercase;
-  color: #555; margin-bottom: 14px;
-}
-#bench-step {
-  font-size: 22px; color: #fff; margin-bottom: 6px;
-}
-#bench-sub {
-  font-size: 12px; color: #666; margin-bottom: 18px;
-}
-#bench-bar-wrap {
-  height: 3px; background: #1a1a1a; border-radius: 2px; margin-bottom: 18px;
-}
-#bench-bar {
-  height: 3px; background: #ef4444; border-radius: 2px;
-  transition: width 0.3s ease;
-  width: 0%;
-}
-#bench-live {
-  display: flex; gap: 24px; margin-bottom: 18px;
-}
-.bench-live-cell { flex: 1; }
-.bench-live-label { font-size: 10px; color: #444; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
-.bench-live-val { font-size: 20px; color: #bbb; }
-.bench-live-val.hi { color: #4a9eff; }
-.bench-live-val.warn { color: #f0c040; }
-
-#bench-log {
-  border-top: 1px solid #1a1a1a;
-  padding-top: 12px;
-  max-height: 140px;
-  overflow: hidden;
-  font-size: 11px;
-  color: #444;
-  line-height: 1.8;
-}
-#bench-log .done { color: #666; }
-#bench-log .done .fps-val { color: #4a9eff; }
-#bench-log .current { color: #aaa; }
-#bench-esc-hint {
-  position: absolute; bottom: 16px; right: 20px;
-  font-size: 10px; color: #333;
-}
-
-/* ── MOBILE KEYBOARD ─────────────────────────────────────────────────── */
-#mkbd {
-  display: none; /* hidden on desktop */
-  position: fixed;
-  bottom: 0; left: 0; right: 0;
-  z-index: 9999;
-  background: rgba(0,0,0,0.82);
-  border-top: 1px solid #222;
-  padding: 8px 8px 12px;
-  box-sizing: border-box;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-}
-#mkbd .mkbd-row {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 6px;
-  justify-content: center;
-}
-#mkbd .mkbd-row:last-child { margin-bottom: 0; }
-.mkbd-btn {
-  flex: 1;
-  max-width: 80px;
-  height: 48px;
-  background: rgba(255,255,255,0.06);
-  border: 1px solid rgba(255,255,255,0.16);
-  border-radius: 8px;
-  color: #ddd;
-  font-family: var(--font);
-  font-size: 14px;
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.08s;
-}
-.mkbd-btn:active, .mkbd-btn.pressed {
-  background: rgba(255,255,255,0.18);
-}
-
-@media (pointer: coarse) {
-  #mkbd { display: block; }
-}
-
 /* ── 3. HUD SHELL ────────────────────────────────────────────────────── */
 .hud {
   position: fixed; left: 4px; top: 4px;
@@ -343,49 +219,6 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 <canvas id="c"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
-
-<!-- Benchmark overlay -->
-<div id="bench-ov">
-  <div id="bench-panel">
-    <div id="bench-title">⬛ Tempolux Benchmark</div>
-    <div id="bench-step">Inicjalizacja…</div>
-    <div id="bench-sub">—</div>
-    <div id="bench-bar-wrap"><div id="bench-bar"></div></div>
-    <div id="bench-live">
-      <div class="bench-live-cell">
-        <div class="bench-live-label">FPS live</div>
-        <div class="bench-live-val" id="bl-fps">—</div>
-      </div>
-      <div class="bench-live-cell">
-        <div class="bench-live-label">Punkty</div>
-        <div class="bench-live-val" id="bl-pts">—</div>
-      </div>
-      <div class="bench-live-cell">
-        <div class="bench-live-label">GPU mem</div>
-        <div class="bench-live-val" id="bl-mem">—</div>
-      </div>
-      <div class="bench-live-cell">
-        <div class="bench-live-label">Faza</div>
-        <div class="bench-live-val" id="bl-phase">—</div>
-      </div>
-    </div>
-    <div id="bench-log"></div>
-  </div>
-  <div id="bench-esc-hint">ESC — przerwij</div>
-</div>
-<div id="mkbd">
-  <div class="mkbd-row">
-    <div class="mkbd-btn" data-key="Escape">ESC</div>
-    <div class="mkbd-btn" data-key="h">h</div>
-    <div class="mkbd-btn" data-key="Enter">ENT</div>
-  </div>
-  <div class="mkbd-row">
-    <div class="mkbd-btn" data-key="ArrowLeft">←</div>
-    <div class="mkbd-btn" data-key="ArrowDown">↓</div>
-    <div class="mkbd-btn" data-key="ArrowUp">↑</div>
-    <div class="mkbd-btn" data-key="ArrowRight">→</div>
-  </div>
-</div>
 
 <script type="module">
 /* ═══════════════════════════════════════════════════════════════════════
@@ -686,12 +519,12 @@ const lists_rama = ['Wolny','Odbicie','Dziura']; // tryby Ramy
 
 const lists = {
   hyper: ['Grid', 'Smear'],
-  bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
+  bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm', 'Gray', 'Złoty'],
   draw:   ['Linie', 'Punkty'],
-  col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
+  col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'PozXY', 'VoltZiel'],
   shape:  ['Wolna', 'Kwadrat', 'Koło'],
   ltype:  ['Wolny', 'Ściana', 'Dziura'],
-  bg:     ['Czarne', 'Białe', 'Trans', 'Losowe'],
+  bg:     ['Czarne', 'Białe', 'Trans', 'Losowe', 'Noc', 'Woltaż'],
   mirror: ['nie', 'X', 'XY', 'Kald'],
   rama:   ['Wolny', 'Odbicie', 'Dziura'],
 };
@@ -734,7 +567,7 @@ const PROP_DEF = {
   head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
   drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['e'] },
   colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['k'] },
-  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['b'] },
+  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add','Sub'], keys:['b'] },
   alpha:   { lbl:'przezrok', step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
@@ -784,8 +617,6 @@ const ecs = {
 };
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
-// Init locked
-ecs.nodes.forEach(n => { if (!n.locked) n.locked = []; });
 
 const state = {
   panX:-0.0420, panY:-0.0184, zoom:3.9624, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
@@ -797,8 +628,7 @@ const state = {
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
-  renderProps: [],
-  softRafal: false  // breathing oscillator active flag
+  renderProps: []
 };
 
 const engine = {
@@ -1111,7 +941,6 @@ function applySnap(snap, newIdx) {
   historyLock = true;
   if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
-  ecs.nodes.forEach(n => { if (!n.locked) n.locked = []; });
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
   });
@@ -1174,7 +1003,7 @@ function exportTpx() {
         out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
         out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
         out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
-        out.push(`blend: ${p.blend === 1 ? 'Add' : 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
+        out.push(`blend: ${['Alfa','Add','Sub'][p.blend] ?? 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
         out.push(`paleta: ${p.palSeed}`);
       } else if (n.type === 'xpt') {
         out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
@@ -1299,7 +1128,6 @@ function addNode(type) {
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
-  if (!newNode.locked) newNode.locked = [];
   ecs.ui.level = 0;
   ecs.ui.focusNodeIdx = ecs.listCursor;
   ecs.ui.cursor = 0;
@@ -1327,32 +1155,30 @@ function deleteNode(index) {
 function randomizeNode(n) {
   if (!n) return;
   snapshot();
-  const locked = new Set(n.locked || []);
-  const skip = k => locked.has(k);
   if (n.type === 'tpx') {
-    if (!skip('bits'))    n.props.bits    = Math.floor(Math.random() * lists.bits.length);
-    if (!skip('seed'))    n.props.seed    = Date.now()>>>0;
-    if (!skip('words'))   n.props.words   = 50 + Math.floor(Math.random()*500);
-    if (!skip('steps'))   n.props.steps   = 200 + Math.floor(Math.random()*2000);
-    if (!skip('stepLen')) n.props.stepLen = 0.005 + Math.random()*0.08;
-    if (!skip('angle'))   n.props.angle   = Math.random()*360;
-    if (!skip('twist'))   n.props.twist   = Math.random()>0.5;
-    if (!skip('resetH'))  n.props.resetH  = Math.random()>0.5;
-    if (!skip('head'))    n.props.head    = Math.random()*360;
-    if (!skip('palSeed')) n.props.palSeed = Date.now()>>>0;
-    if (!skip('drawMode')) n.props.drawMode = Math.floor(Math.random() * lists.draw.length);
-    if (!skip('colMode'))  n.props.colMode  = Math.floor(Math.random() * lists.col.length);
-    if (!skip('palSeed'))  n.colors = genPalColors(n.props.palSeed);
+    n.props.bits    = Math.floor(Math.random() * lists.bits.length);
+    n.props.seed    = Date.now()>>>0;
+    n.props.words   = 50 + Math.floor(Math.random()*500);
+    n.props.steps   = 200 + Math.floor(Math.random()*2000);
+    n.props.stepLen = 0.005 + Math.random()*0.08;
+    n.props.angle   = Math.random()*360;
+    n.props.twist   = Math.random()>0.5;
+    n.props.resetH  = Math.random()>0.5;
+    n.props.head    = Math.random()*360;
+    n.props.palSeed = Date.now()>>>0;
+    n.props.drawMode = Math.floor(Math.random() * lists.draw.length);
+    n.props.colMode  = Math.floor(Math.random() * lists.col.length);
+    n.colors = genPalColors(n.props.palSeed);
     clampWords(n);
     syncECS(true);
   } else if (n.type === 'xpt') {
-    if (!skip('gravStr')) n.props.gravStr = 0.05 + Math.random()*1.5;
+    n.props.gravStr = 0.05 + Math.random()*1.5;
     syncECS(true);
   } else if (n.type === 'stx') {
-    if (!skip('shape'))  n.props.shape  = Math.floor(Math.random()*lists.shape.length);
-    if (!skip('ltype'))  n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
-    if (!skip('limitA')) n.props.limitA = 0.1 + Math.random()*0.8;
-    if (!skip('limitB')) n.props.limitB = 0.1 + Math.random()*0.8;
+    n.props.shape  = Math.floor(Math.random()*lists.shape.length);
+    n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
+    n.props.limitA = 0.1 + Math.random()*0.8;
+    n.props.limitB = 0.1 + Math.random()*0.8;
     syncECS(true);
   }
   buildRenderProps(); renderUI();
@@ -1499,7 +1325,7 @@ function buildRenderProps() {
       const maxW = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
       vStr = val + '/' + maxW;
     }
-    state.renderProps.push({ logic:'prop', key:pKey, lbl:pDef.lbl, valStr:vStr, keys:pDef.keys||[], def:pDef, propKey:pKey });
+    state.renderProps.push({ logic:'prop', key:pKey, lbl:pDef.lbl, valStr:vStr, keys:pDef.keys||[], def:pDef });
   });
 
   // Connections for TPX
@@ -1681,7 +1507,7 @@ function renderUI() {
     const bg = thumbStyle(colModeThumb(n));
     const ord = Math.max(0, getTpxOrdinal(n));
     const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
-    const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
+    const borderCol = n.props.blend === 1 ? '#c87' : n.props.blend === 2 ? '#58f' : 'var(--border-kb)';
     const glyph = n.props.drawMode === 0 ? '─' : '·';
     const glyphBright = Math.round(85 + n.props.alpha * 170);
     const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
@@ -1692,7 +1518,7 @@ function renderUI() {
     active = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
-    singleKey = false, isLayer = false, extraRight = '',
+    singleKey = false, isLayer = false,
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
@@ -1718,7 +1544,7 @@ function renderUI() {
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
     const keysDiv = `<div class="row-keys">${frontHtml}</div>`;
-    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}${extraRight}</div>`;
+    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -1829,7 +1655,6 @@ function renderUI() {
     // globals
     const g = [];
     g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
-    g.push(actionRow({label:'soft rafał', key:'o', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
@@ -1941,7 +1766,6 @@ function renderUI() {
         iconAttrs,
         singleKey: !!p.singleKey,
         isLayer: !!(p.badge && p.badge.type),
-        propKey: p.propKey || null,   // for lock dot
         rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
       });
     }
@@ -1977,7 +1801,7 @@ function renderUI() {
       } else if (r.kind==='add') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', singleKey:!!r.singleKey, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
-        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || (r.act==='softrafal' && state.softRafal) || !!r.hl;
+        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
         // singleKey: propagate from row data if set
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn,
           singleKey:!!r.singleKey,
@@ -1993,13 +1817,8 @@ function renderUI() {
       } else if (r.kind==='ptsList') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
-        // Lock dot — visible in level 1 prop rows
-        const n_cur = ecs.nodes[ecs.listCursor];
-        const isLocked = r.propKey && n_cur && (n_cur.locked||[]).includes(r.propKey);
-        const lockDot = r.propKey ? `<span class="lock-dot${isLocked?' locked':''}" data-lock-key="${r.propKey}">●</span>` : '';
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl,
           singleKey:!!r.singleKey, isLayer:!!r.isLayer,
-          extraRight: lockDot,
           rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
         // stat rows skip fi increment — they are not navigable
@@ -2185,7 +2004,6 @@ function dispatchAction(act, dir = 1) {
   if (act === 'hyperpng_smear') { exportNaswietlisza(); return; }
   if (act === 'hypervid')       { exportNagranie(); return; }
   if (act === 'random') { randomizeAll(); return; }
-  if (act === 'softrafal') { softR.toggle(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
   if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
@@ -2398,11 +2216,6 @@ window.addEventListener("keydown", e => {
       if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
       randomizeAll(); return;
     }
-    if (k === 'o') {
-      const hit = (state.uiFlat||[]).find(r => r.act === 'softrafal');
-      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
-      softR.toggle(); return;
-    }
     const flatRows = state.uiFlat || [];
     // Case-insensitive: _key stored lowercase, k is lowercase
     const hit = flatRows.find(r => r._key === k);
@@ -2456,20 +2269,6 @@ hud.addEventListener('pointerdown', e => {
     ecs.listCursor = ni;
     ecs.nodes[ni].active = !ecs.nodes[ni].active;
     syncECS(true); renderUI(); return;
-  }
-
-  // Lock dot toggle
-  const lockEl = e.target.closest('[data-lock-key]');
-  if (lockEl) {
-    e.stopPropagation();
-    const key = lockEl.dataset.lockKey;
-    const n = ecs.nodes[ecs.listCursor];
-    if (!n) return;
-    if (!n.locked) n.locked = [];
-    const idx = n.locked.indexOf(key);
-    if (idx >= 0) n.locked.splice(idx, 1);
-    else n.locked.push(key);
-    renderUI(); return;
   }
 
   // (pngRow handler removed — PNG export now via action button)
@@ -2618,8 +2417,9 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
-let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
-let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
+let rPipeL_Alpha, rPipeL_Add, rPipeL_Sub, rPipeP_Alpha, rPipeP_Add, rPipeP_Sub, pPipe;
+let rBGL_Alpha, rBGL_Add, rBGL_Sub, rBGP_Alpha, rBGP_Add, rBGP_Sub;
+let cBG;
 let accTex, accView;
 const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
 const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
@@ -2684,6 +2484,8 @@ fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu
     else if(u32(T.s.x)==7u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);}
     // type 8 = Harmonik: bit from sign of sin — each word is a harmonic (word+1 × fundamental)
     else if(u32(T.s.x)==8u){let freq=6.2831853*f32(word+1u)/f32(max(1u,steps));bit=select(0.0,1.0,sin(f32(i)*freq)>=0.0);}
+    else if(u32(T.s.x)==9u){bit=f32((i^(i>>1u))&1u);}
+    else if(u32(T.s.x)==10u){bit=select(0.0,1.0,fract(f32(i)*0.6180339887)>0.5);}
     volt+=select(-1.0,1.0,bit>0.5);
     let turn=select(-T.g.x,T.g.x,bit>0.5);
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
@@ -2730,7 +2532,12 @@ fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{
   if(cm==7u){return vec3<f32>(select(0.0,1.0,bit>0.5));}if(cm==8u){return vec3<f32>(select(1.0,0.0,bit>0.5));}
   let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit);
 }
-fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
+fn opc_ext(cm:u32,p:vec4<f32>)->vec3<f32>{
+  if(cm==10u){return vec3<f32>(clamp(p.x*0.5+0.5,0.0,1.0),clamp(p.y*0.5+0.5,0.0,1.0),0.5);}
+  if(cm==11u){let v=clamp(p.w*0.5+0.5,0.0,1.0);return mix(mix(vec3<f32>(0.0,0.0,1.0),vec3<f32>(0.0,1.0,0.0),v*2.0),vec3<f32>(1.0,0.0,0.0),(v-0.5)*2.0);}
+  return vec3<f32>(1.0);
+}
+fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{let cm=u32(T.s.z);let c=select(opc(T,cm,p.z,p.w,T.g.z,word),opc_ext(cm,p),cm>=10u);return vec4<f32>(c,T.s.w);}
 @vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);
@@ -2765,6 +2572,8 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
   let fg=textureSample(t,s,uv);var bg=vec3<f32>(0.0);let m=u32(U.mode.x);
   if(m==1u){bg=vec3<f32>(1.0);}
   else if(m==3u){bg=U.col.xyz;}
+  else if(m==4u){let t2=uv.y;bg=mix(vec3<f32>(0.02,0.02,0.08),vec3<f32>(0.0,0.0,0.0),t2*t2);}
+  else if(m==5u){let t2=uv.y;bg=mix(vec3<f32>(0.0,0.0,0.5),mix(vec3<f32>(0.8,0.8,1.0),vec3<f32>(0.5,0.0,0.0),smoothstep(0.4,0.6,t2)),smoothstep(0.0,0.5,t2));}
   if(m==2u){return fg;}return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);}`;
 
   cMod = device.createShaderModule({code:comp});
@@ -2783,8 +2592,19 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
       primitive:{topology:isLines?'line-list':'point-list'}
     });
   }
-  rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true);
-  rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true);
+  function mkRPSub(isLines) {
+    return device.createRenderPipeline({
+      layout:'auto',
+      vertex:{module:rMod, entryPoint:isLines?'vs_ln':'vs_pt'},
+      fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{
+        color:{srcFactor:'src-alpha',dstFactor:'one',operation:'reverse-subtract'},
+        alpha:{srcFactor:'one',dstFactor:'one',operation:'reverse-subtract'}
+      }}]},
+      primitive:{topology:isLines?'line-list':'point-list'}
+    });
+  }
+  rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true); rPipeL_Sub=mkRPSub(true);
+  rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true); rPipeP_Sub=mkRPSub(false);
   pPipe = device.createRenderPipeline({layout:'auto',
     vertex:{module:pMod,entryPoint:'vs'},
     fragment:{module:pMod,entryPoint:'fs',targets:[{format}]},
@@ -2803,21 +2623,15 @@ function buildBindGroups() {
   cBG        = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}},{binding:2,resource:{buffer:cpuBitsBuf}}]});
   rBGL_Alpha = device.createBindGroup({layout:rPipeL_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGL_Add   = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGL_Sub   = device.createBindGroup({layout:rPipeL_Sub.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Add   = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGP_Sub   = device.createBindGroup({layout:rPipeP_Sub.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
 }
 
 function reinitGPU(newMaxPts) {
-  // WebGPU hard limit: maxStorageBufferBindingSize (typically 2GB-4)
-  // posBuf = 8 * MAX_PTS * 16 bytes — must not exceed the limit
-  const gpuLimit = device.limits.maxStorageBufferBindingSize;
-  const maxAllowed = Math.floor(gpuLimit / (8 * 16));
-  const clamped = Math.min(newMaxPts, maxAllowed);
-  if (clamped < newMaxPts) {
-    console.warn(`Benchmark: clamping ${newMaxPts} → ${clamped} pts (GPU limit ${Math.round(gpuLimit/1024/1024)}MB)`);
-  }
-  if (clamped === MAX_PTS && GPU_INITIALIZED) return;
-  MAX_PTS = clamped;
+  if (newMaxPts === MAX_PTS && GPU_INITIALIZED) return;
+  MAX_PTS = newMaxPts;
   ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
   buildShaderPipelines();
   buildBuffers();
@@ -2893,9 +2707,6 @@ function loop() {
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
   else if (!pBG) updatePres();
-
-  // Benchmark: keep present pass alive every frame so screen doesn't go black
-  if (state.benchActive) state.presentDirty = true;
 
   let maxW = 0;
   for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
@@ -2975,9 +2786,9 @@ function loop() {
       if (drawCommands.length>0||state.accClear) {
         const pass=enc.beginRenderPass({colorAttachments:[{view:accView,loadOp:state.accClear?'clear':'load',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
         for (const cmd of drawCommands) {
-          const isAdd=(cmd.blend===1);
-          pass.setPipeline(cmd.isLines?(isAdd?rPipeL_Add:rPipeL_Alpha):(isAdd?rPipeP_Add:rPipeP_Alpha));
-          pass.setBindGroup(0,cmd.isLines?(isAdd?rBGL_Add:rBGL_Alpha):(isAdd?rBGP_Add:rBGP_Alpha));
+          const isAdd=(cmd.blend===1), isSub=(cmd.blend===2);
+          pass.setPipeline(cmd.isLines?(isSub?rPipeL_Sub:isAdd?rPipeL_Add:rPipeL_Alpha):(isSub?rPipeP_Sub:isAdd?rPipeP_Add:rPipeP_Alpha));
+          pass.setBindGroup(0,cmd.isLines?(isSub?rBGL_Sub:isAdd?rBGL_Add:rBGL_Alpha):(isSub?rBGP_Sub:isAdd?rBGP_Add:rBGP_Alpha));
           pass.draw(cmd.countV,1,cmd.firstV,cmd.i);
         }
         pass.end(); state.accClear=false;
@@ -3002,753 +2813,6 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
   requestAnimationFrame(loop);
 }
 loop();
-
-// ══════════════════════════════════════════════════════════════════════
-// SOFT RAFAŁ — breathing lerp oscillator
-// Picks a random target for each non-locked prop, lerps toward it,
-// then takes a snapshot (like Rafał) and picks a new target.
-// Each completed breath = one history entry.
-// ══════════════════════════════════════════════════════════════════════
-const softR = (() => {
-  // Which props to breathe on, with max delta as fraction of current value
-  const TPX_BREATH = [
-    { key:'words',   delta:0.30, absMin:20,    absMax:11650, int:true  },
-    { key:'steps',   delta:0.25, absMin:50,    absMax:11650, int:true  },
-    { key:'angle',   delta:0.15, absMin:0,     absMax:360,   int:false },
-    { key:'stepLen', delta:0.22, absMin:0.001, absMax:0.2,   int:false },
-    { key:'alpha',   delta:0.28, absMin:0.02,  absMax:1.0,   int:false },
-  ];
-  const XPT_BREATH = [
-    { key:'gravStr', delta:0.30, absMin:0.01,  absMax:3.0,   int:false },
-  ];
-
-  // Per-node state: { from:{key:val}, to:{key:val}, progress:0..1, duration:ms }
-  let nodeStates = {};  // nodeId → breath state
-  let rafId = null;
-  let lastTick = 0;
-  let lastSnapshotTime = 0;
-  const SNAP_COOLDOWN = 25; // min ms between snapshots
-
-  function breathList(n) {
-    return n.type === 'tpx' ? TPX_BREATH : n.type === 'xpt' ? XPT_BREATH : [];
-  }
-
-  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
-
-  function randomTarget(n, key, spec) {
-    const cur = n.props[key] ?? 0;
-    const sign = Math.random() > 0.5 ? 1 : -1;
-    const mag  = (0.05 + Math.random() * 0.95) * spec.delta;
-    let target = cur + sign * Math.abs(cur) * mag;
-    target = clamp(target, spec.absMin, spec.absMax);
-    if (spec.int) target = Math.round(target);
-    return target;
-  }
-
-  function initNodeState(n) {
-    const list = breathList(n);
-    const locked = new Set(n.locked || []);
-    const from = {}, to = {};
-    for (const spec of list) {
-      if (locked.has(spec.key)) continue;
-      from[spec.key] = n.props[spec.key];
-      to[spec.key]   = randomTarget(n, spec.key, spec);
-    }
-    nodeStates[n.id] = {
-      from, to,
-      progress: 0,
-      duration: 2000 + Math.random() * 6000,  // 2–8s per breath
-      pauseLeft: 0   // small pause at target before next breath
-    };
-  }
-
-  function lerp(a, b, t) { return a + (b - a) * t; }
-  function easeInOut(t)   { return t < 0.5 ? 2*t*t : -1+(4-2*t)*t; }
-
-  function tick(now) {
-    if (!state.softRafal) return;
-    const dt = Math.min(now - lastTick, 200); // cap at 200ms for tab-switch safety
-    lastTick = now;
-    let anyChange = false;
-
-    for (const n of ecs.nodes) {
-      if (!n.active) continue;
-      const list = breathList(n);
-      if (!list.length) continue;
-
-      if (!nodeStates[n.id]) initNodeState(n);
-      const ns = nodeStates[n.id];
-
-      // Pause phase — wait at target
-      if (ns.pauseLeft > 0) {
-        ns.pauseLeft -= dt;
-        continue;
-      }
-
-      ns.progress += dt / ns.duration;
-
-      if (ns.progress >= 1) {
-        // Reached target — apply exact target values
-        const locked = new Set(n.locked || []);
-        for (const spec of list) {
-          if (locked.has(spec.key)) continue;
-          if (ns.to[spec.key] === undefined) continue;
-          n.props[spec.key] = ns.to[spec.key];
-        }
-        anyChange = true;
-
-        // Snapshot this completed breath
-        const nowMs = Date.now();
-        if (nowMs - lastSnapshotTime >= SNAP_COOLDOWN) {
-          snapshot();
-          lastSnapshotTime = nowMs;
-        }
-
-        // Pick new target, small pause before next breath
-        initNodeState(n);
-        nodeStates[n.id].pauseLeft = 300 + Math.random() * 800;
-      } else {
-        // Lerp toward target
-        const t = easeInOut(ns.progress);
-        const locked = new Set(n.locked || []);
-        for (const spec of list) {
-          if (locked.has(spec.key)) continue;
-          if (ns.from[spec.key] === undefined || ns.to[spec.key] === undefined) continue;
-          let val = lerp(ns.from[spec.key], ns.to[spec.key], t);
-          val = clamp(val, spec.absMin, spec.absMax);
-          if (spec.int) val = Math.round(val);
-          n.props[spec.key] = val;
-        }
-        anyChange = true;
-      }
-    }
-
-    if (anyChange) {
-      ecs.nodes.filter(n => n.type === 'tpx').forEach(clampWords);
-      syncECS(true);
-    }
-
-    rafId = requestAnimationFrame(tick);
-  }
-
-  function start() {
-    nodeStates = {};
-    lastTick = performance.now();
-    lastSnapshotTime = 0;
-    state.softRafal = true;
-    rafId = requestAnimationFrame(t => { lastTick = t; rafId = requestAnimationFrame(tick); });
-    renderUI();
-  }
-
-  function stop() {
-    state.softRafal = false;
-    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    nodeStates = {};
-    syncECS(true);
-    renderUI();
-  }
-
-  function toggle() { state.softRafal ? stop() : start(); }
-
-  function refresh() {
-    // Called when nodes are added during soft Rafał — new nodes get init on next tick
-  }
-
-  return { toggle, start, stop, refresh };
-})();
-
-// ══════════════════════════════════════════════════════════════════════
-// BENCHMARK ENGINE
-// Trigger: Ctrl+Shift+B  (lub F2)
-// Parametry: pts presets × node counts
-// Fazy: GPU reinit → warmup (compute stabilize) → measure (3s FPS samples)
-// Output: auto-download HTML report
-// ══════════════════════════════════════════════════════════════════════
-const BENCH = (() => {
-  // ── config ─────────────────────────────────────────────────────────
-  const PTS_TEST    = [1048576, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728]; // 1M 4M 8M 16M 32M 64M 128M
-  const PTS_LBLS    = ['1M', '4M', '8M', '16M', '32M', '64M', '128M'];
-  const NODE_COUNTS = [1, 2, 4, 8];                          // tpx nodes
-  const WARMUP_MS   = 2500;   // czas na ustabilizowanie compute
-  const MEASURE_MS  = 3000;   // czas pomiaru FPS
-  const COMPUTE_POLL_INTERVAL = 100;
-
-  // ── state ───────────────────────────────────────────────────────────
-  let running = false;
-  let aborted = false;
-  let savedSnapshot = null;
-
-  // ── UI refs ─────────────────────────────────────────────────────────
-  const ov      = document.getElementById('bench-ov');
-  const elStep  = document.getElementById('bench-step');
-  const elSub   = document.getElementById('bench-sub');
-  const elBar   = document.getElementById('bench-bar');
-  const elFps   = document.getElementById('bl-fps');
-  const elPts   = document.getElementById('bl-pts');
-  const elMem   = document.getElementById('bl-mem');
-  const elPhase = document.getElementById('bl-phase');
-  const elLog   = document.getElementById('bench-log');
-
-  // ── helpers ─────────────────────────────────────────────────────────
-  function fmtPts(n) {
-    if (n >= 1e6) return (n/1e6).toFixed(1)+'M';
-    if (n >= 1e3) return Math.round(n/1e3)+'k';
-    return String(n);
-  }
-  function sleep(ms) {
-    return new Promise(res => {
-      if (aborted) { res(); return; }
-      const t = setTimeout(res, ms);
-      // store so abort can clear? Simple approach: check aborted in chains
-    });
-  }
-  function wait(ms) {
-    return new Promise(res => {
-      const start = Date.now();
-      const check = () => {
-        if (aborted || Date.now() - start >= ms) { res(); return; }
-        requestAnimationFrame(check);
-      };
-      requestAnimationFrame(check);
-    });
-  }
-  function waitCompute() {
-    return new Promise(res => {
-      const deadline = Date.now() + 10000; // max 10s
-      const check = () => {
-        if (aborted || !state.computing || Date.now() > deadline) { res(); return; }
-        setTimeout(check, COMPUTE_POLL_INTERVAL);
-      };
-      check();
-    });
-  }
-
-  // Live FPS sampler using rAF
-  function measureFPS(durationMs) {
-    return new Promise(res => {
-      const samples = [];
-      let last = performance.now();
-      let elapsed = 0;
-
-      function tick(now) {
-        if (aborted) { res({ avg:0, min:0, max:0, p5:0, samples:[] }); return; }
-        const dt = now - last;
-        last = now;
-        elapsed += dt;
-        if (dt > 0 && elapsed > 200) samples.push(1000/dt); // skip first 200ms ramp
-        if (elapsed < durationMs) {
-          requestAnimationFrame(tick);
-        } else {
-          if (!samples.length) { res({ avg:0, min:0, max:0, p5:0, samples:[] }); return; }
-          samples.sort((a,b)=>a-b);
-          const avg = samples.reduce((s,v)=>s+v,0)/samples.length;
-          const p5  = samples[Math.floor(samples.length*0.05)] ?? samples[0];
-          res({ avg: Math.round(avg), min: Math.round(samples[0]), max: Math.round(samples[samples.length-1]), p5: Math.round(p5), samples });
-        }
-      }
-      requestAnimationFrame(tick);
-    });
-  }
-
-  function setUI(step, sub, pct, phase) {
-    elStep.textContent  = step;
-    elSub.textContent   = sub;
-    elBar.style.width   = pct + '%';
-    elPhase.textContent = phase;
-  }
-  function logDone(txt, fpsVal) {
-    const d = document.createElement('div');
-    d.className = 'done';
-    d.innerHTML = `${txt} <span class="fps-val">${fpsVal} fps avg</span>`;
-    elLog.appendChild(d);
-    elLog.scrollTop = elLog.scrollHeight;
-  }
-  function logCurrent(txt) {
-    let cur = elLog.querySelector('.current');
-    if (!cur) { cur = document.createElement('div'); cur.className='current'; elLog.appendChild(cur); }
-    cur.textContent = '▸ ' + txt;
-    elLog.scrollTop = elLog.scrollHeight;
-  }
-
-  // ── setup nodes ─────────────────────────────────────────────────────
-  function setupNodes(count) {
-    // Remove all nodes, add 'count' fresh TPX nodes with complete default props
-    while (ecs.nodes.length > 0) {
-      ecs.nodes.splice(0, 1);
-    }
-    ecs.listCursor = 0;
-    for (let i = 0; i < count; i++) {
-      const id = 'bench_tpx_' + i;
-      const newNode = {
-        id, type: 'tpx', active: true, name: 'B' + (i+1),
-        props: {
-          bits: 0, seed: 1836311903 + i * 31337,
-          words: 420, steps: 1440, stepLen: 0.018,
-          angle: 137.5, twist: true, resetH: false,
-          x: (i - (count-1)/2) * 0.3, y: 0,
-          head: 0,
-          drawMode: 0, colMode: 0, blend: 1, alpha: 0.22,
-          lod: 1, palSeed: 1618033988 + i * 31337,
-          xptExcludes: [], gtzExcludes: []
-        },
-        colors: genPalColors(1618033988 + i * 31337)
-      };
-      ecs.nodes.push(newNode);
-    }
-    ecs.listCursor = 0;
-    syncECS(true);
-    buildRenderProps();
-    renderUI();
-  }
-
-  // ── restore saved snapshot ──────────────────────────────────────────
-  async function restoreState() {
-    if (!savedSnapshot) return;
-    try {
-      ecs.nodes = JSON.parse(savedSnapshot.nodes);
-      ecs.nodes.filter(n => n.type === 'tpx').forEach(n => { if (!n.colors) n.colors = genPalColors(n.props?.palSeed ?? 0); });
-      ecs.listCursor = savedSnapshot.listCursor ?? 0;
-      state.panX = savedSnapshot.panX ?? 0;
-      state.panY = savedSnapshot.panY ?? 0;
-      state.zoom = savedSnapshot.zoom ?? 1;
-    } catch(e) {}
-    reinitGPU(savedSnapshot.maxPts ?? MAX_PTS);
-    syncECS(true); buildRenderProps(); renderUI();
-  }
-
-  // ── report generator ────────────────────────────────────────────────
-  function generateReport(results, meta) {
-    const ts = new Date().toISOString().replace('T',' ').slice(0,19);
-    const ua = navigator.userAgent;
-
-    // table rows
-    const rows = results.map(r => `
-      <tr>
-        <td>${r.ptsLabel}</td>
-        <td>${r.nodes}</td>
-        <td>${r.totalPts}</td>
-        <td class="fps ${r.oom ? 'bad' : r.avg>=30?'ok':r.avg>=15?'warn':'bad'}">${r.oom ? 'OOM' : r.avg}</td>
-        <td class="fps">${r.oom ? '—' : r.p5}</td>
-        <td class="fps">${r.oom ? '—' : r.min}</td>
-        <td class="fps">${r.oom ? '—' : r.max}</td>
-        <td>${r.gpuMB} MB</td>
-        <td class="${(r.aborted||r.oom)?'bad':''}">${r.oom ? (r.oomReason || 'OOM') : r.aborted ? 'ABORT' : 'OK'}</td>
-      </tr>`).join('');
-
-    // sparkline per result
-    const sparks = results.map(r => {
-      const ss = r.fpsRaw || [];
-      if (!ss.length) return '';
-      const mx = Math.max(...ss, 1);
-      const pts = ss.map((v,i) => `${(i/(ss.length-1||1)*200).toFixed(1)},${(30-(v/mx*28)).toFixed(1)}`).join(' ');
-      return `<div class="spark-wrap">
-        <div class="spark-lbl">${r.ptsLabel} × ${r.nodes}N — avg ${r.avg} fps</div>
-        <svg viewBox="0 0 200 30" width="300" height="44" xmlns="http://www.w3.org/2000/svg">
-          <polyline fill="none" stroke="#4a9eff" stroke-width="1.2" points="${pts}"/>
-          <line x1="0" y1="15" x2="200" y2="15" stroke="#333" stroke-width="0.5" stroke-dasharray="2"/>
-        </svg>
-      </div>`;
-    }).join('');
-
-    return `<!DOCTYPE html>
-<html lang="pl">
-<head><meta charset="utf-8"/>
-<title>Tempolux Benchmark Report — ${ts}</title>
-<style>
-  body { background:#0a0a0a; color:#ccc; font-family:ui-monospace,monospace; font-size:13px; margin:0; padding:32px; }
-  h1 { font-size:18px; color:#fff; letter-spacing:2px; margin-bottom:4px; }
-  .meta { color:#444; font-size:11px; margin-bottom:32px; }
-  table { border-collapse:collapse; width:100%; margin-bottom:40px; }
-  th { text-align:left; padding:6px 12px; border-bottom:1px solid #222; color:#555; font-size:10px; letter-spacing:1px; text-transform:uppercase; }
-  td { padding:6px 12px; border-bottom:1px solid #111; }
-  .fps { font-weight:bold; }
-  .ok  { color:#4a9eff; }
-  .warn{ color:#f0c040; }
-  .bad { color:#ef4444; }
-  .sparks { display:flex; flex-wrap:wrap; gap:24px; }
-  .spark-wrap { background:#111; border:1px solid #1a1a1a; padding:12px 16px; border-radius:4px; }
-  .spark-lbl { font-size:10px; color:#555; margin-bottom:6px; letter-spacing:1px; }
-  .footer { color:#333; font-size:10px; margin-top:40px; }
-</style>
-</head>
-<body>
-<h1>TEMPOLUX BENCHMARK</h1>
-<div class="meta">
-  ${ts} &nbsp;|&nbsp; 
-  warmup ${meta.warmupMs}ms &nbsp;|&nbsp; 
-  measure ${meta.measureMs}ms &nbsp;|&nbsp; 
-  ${ua.slice(0,80)}
-</div>
-
-<table>
-  <tr>
-    <th>Preset</th><th>Węzły TPX</th><th>Łączne pkt</th>
-    <th>Avg FPS</th><th>P5 FPS</th><th>Min FPS</th><th>Max FPS</th>
-    <th>GPU mem</th><th>Status</th>
-  </tr>
-  ${rows}
-</table>
-
-<div class="sparks">${sparks}</div>
-
-<div class="footer">Tempolux Studio — open-source na mocy nadanej przez bogów. Rafał Borkowski-Wójcik & Amanda.</div>
-</body></html>`;
-  }
-
-  function downloadReport(html) {
-    const blob = new Blob([html], {type:'text/html'});
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href = url;
-    a.download = `tempolux_bench_${Date.now()}.html`;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 2000);
-  }
-
-  // ── main run ─────────────────────────────────────────────────────────
-  async function run() {
-    if (running) return;
-    running = true; aborted = false;
-
-    // Save current state
-    savedSnapshot = {
-      nodes: JSON.stringify(ecs.nodes),
-      listCursor: ecs.listCursor,
-      panX: state.panX, panY: state.panY, zoom: state.zoom,
-      maxPts: MAX_PTS
-    };
-
-    ov.classList.add('active');
-    elLog.innerHTML = '';
-    state.benchActive = true;
-
-    const results = [];
-    const combos = [];
-    for (const ptsIdx of PTS_TEST.map((_,i)=>i)) {
-      for (const nc of NODE_COUNTS) {
-        combos.push({ ptsIdx, nc });
-      }
-    }
-    const total = combos.length;
-
-    for (let ci = 0; ci < combos.length; ci++) {
-      if (aborted) break;
-      const { ptsIdx, nc } = combos[ci];
-      const ptsVal  = PTS_TEST[ptsIdx];
-      const ptsLbl  = PTS_LBLS[ptsIdx];
-      const totalPts = ptsVal * nc;
-      const gpuMB   = Math.round(ptsVal * 8 * 16 / 1024 / 1024);
-      const pct     = (ci / total) * 100;
-
-      // Pre-check: will this exceed GPU buffer limits?
-      const gpuLimit = device.limits.maxStorageBufferBindingSize;
-      const maxAllowedPts = Math.floor(gpuLimit / (8 * 16));
-      const effectivePts = Math.min(ptsVal, maxAllowedPts);
-      const gpuLimitHit = effectivePts < ptsVal;
-
-      setUI(
-        `${ptsLbl} × ${nc} węzły`,
-        `Łącznie: ${fmtPts(totalPts)} pkt | GPU: ${gpuMB} MB`,
-        pct, 'reinit'
-      );
-      elFps.textContent   = '…';
-      elPts.textContent   = fmtPts(totalPts);
-      elMem.textContent   = gpuMB + ' MB';
-      elPhase.textContent = gpuLimitHit ? 'limit GPU' : 'GPU init';
-      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — ${gpuLimitHit ? 'GPU LIMIT' : 'reinit GPU…'}`);
-
-      if (gpuLimitHit) {
-        results.push({
-          ptsLabel: ptsLbl, nodes: nc,
-          totalPts: fmtPts(totalPts),
-          avg: 0, p5: 0, min: 0, max: 0,
-          gpuMB, fpsRaw: [],
-          aborted: false, oom: true,
-          oomReason: `przekracza limit GPU (max ~${fmtPts(maxAllowedPts)} pts)`
-        });
-        const d = document.createElement('div');
-        d.className = 'done';
-        d.innerHTML = `[${ci+1}/${total}] ${ptsLbl} × ${nc}N <span class="fps-val" style="color:#ef4444">GPU LIMIT (max ~${fmtPts(maxAllowedPts)})</span>`;
-        elLog.appendChild(d);
-        elLog.scrollTop = elLog.scrollHeight;
-        continue;
-      }
-
-      // reinit GPU with new preset — may OOM on very large presets
-      let gpuOOM = false;
-      try {
-        reinitGPU(ptsVal);
-        await wait(400);
-        setupNodes(nc);
-        await wait(200);
-      } catch(err) {
-        gpuOOM = true;
-        console.warn('Benchmark OOM:', err);
-        results.push({
-          ptsLabel: ptsLbl, nodes: nc,
-          totalPts: fmtPts(totalPts),
-          avg: 0, p5: 0, min: 0, max: 0,
-          gpuMB, fpsRaw: [],
-          aborted: false, oom: true
-        });
-        const d = document.createElement('div');
-        d.className = 'done';
-        d.innerHTML = `[${ci+1}/${total}] ${ptsLbl} × ${nc}N <span class="fps-val" style="color:#ef4444">OOM / GPU crash</span>`;
-        elLog.appendChild(d);
-        elLog.scrollTop = elLog.scrollHeight;
-        continue;
-      }
-      if (aborted) break;
-
-      // warmup — wait for compute + extra time
-      elPhase.textContent = 'warmup';
-      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — warmup…`);
-
-      const warmupStart = Date.now();
-      await waitCompute();
-      const remainWarmup = WARMUP_MS - (Date.now() - warmupStart);
-      if (remainWarmup > 0 && !aborted) await wait(remainWarmup);
-
-      if (aborted) break;
-
-      // Force redraw before measurement — ensures accTex is filled and visible
-      syncECS(false);
-      // Wait ~10 frames for the redraw to land on screen
-      await new Promise(res => { let n=0; const f=()=>{ if(++n>=10||aborted) res(); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
-
-      // measure
-      elPhase.textContent = 'pomiar';
-      logCurrent(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N — mierzę FPS…`);
-
-      const fpsResult = await measureFPS(MEASURE_MS);
-
-      // live update during measure is handled by rAF ticks above
-      // update live display with final
-      elFps.textContent = fpsResult.avg;
-      elFps.className   = 'bench-live-val' + (fpsResult.avg >= 30 ? ' hi' : fpsResult.avg >= 15 ? ' warn' : '');
-
-      results.push({
-        ptsLabel: ptsLbl, nodes: nc,
-        totalPts: fmtPts(totalPts),
-        avg: fpsResult.avg, p5: fpsResult.p5,
-        min: fpsResult.min, max: fpsResult.max,
-        gpuMB, fpsRaw: fpsResult.samples,
-        aborted: aborted
-      });
-
-      logDone(`[${ci+1}/${total}] ${ptsLbl} × ${nc}N`, fpsResult.avg);
-    }
-
-    // ── finalize ────────────────────────────────────────────────────────
-    setUI(aborted ? 'Przerwano.' : 'Gotowe!', 'Przywracam stan…', 100, 'done');
-    state.benchActive = false;
-    await wait(600);
-
-    await restoreState();
-
-    if (!aborted && results.length > 0) {
-      const html = generateReport(results, { warmupMs: WARMUP_MS, measureMs: MEASURE_MS });
-      downloadReport(html);
-      setUI('Raport zapisany ✓', 'Sprawdź folder pobierania', 100, '—');
-      await wait(2000);
-    }
-
-    ov.classList.remove('active');
-    running = false;
-    renderUI();
-  }
-
-  function abort() {
-    if (!running) return;
-    aborted = true;
-  }
-
-  return { run, abort, get running() { return running; } };
-})();
-
-// ── Trigger: Ctrl+Shift+B or F2 ──────────────────────────────────────
-window.addEventListener('keydown', e => {
-  if (e.key === 'F2') { e.preventDefault(); BENCH.running ? BENCH.abort() : BENCH.run(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
-    e.preventDefault();
-    BENCH.running ? BENCH.abort() : BENCH.run();
-  }
-  // ESC during benchmark = abort
-  if (e.key === 'Escape' && BENCH.running) { e.stopImmediatePropagation(); BENCH.abort(); }
-}, true);
-
-// Live FPS display in bench overlay during measurement
-(function() {
-  let last = performance.now();
-  function tick(now) {
-    if (BENCH.running) {
-      const fps = Math.round(1000 / Math.max(1, now - last));
-      const el  = document.getElementById('bl-fps');
-      if (el && el.textContent === '…' || true) {
-        // only update if in measure phase
-        if (document.getElementById('bl-phase')?.textContent === 'pomiar') {
-          el.textContent = fps;
-          el.className   = 'bench-live-val' + (fps >= 30 ? ' hi' : fps >= 15 ? ' warn' : '');
-        }
-      }
-    }
-    last = now;
-    requestAnimationFrame(tick);
-  }
-  requestAnimationFrame(tick);
-})();
-
-// ══════════════════════════════════════════════════════════════════════
-// MOBILE KEYBOARD — fire synthetic keydown events
-// ══════════════════════════════════════════════════════════════════════
-(function() {
-  const mkbd = document.getElementById('mkbd');
-  if (!mkbd) return;
-
-  function fireKey(key) {
-    // simulate keydown so existing handler picks it up
-    const ev = new KeyboardEvent('keydown', {
-      key,
-      bubbles: true,
-      cancelable: true
-    });
-    window.dispatchEvent(ev);
-  }
-
-  mkbd.addEventListener('pointerdown', e => {
-    e.stopPropagation();
-    const btn = e.target.closest('.mkbd-btn');
-    if (!btn) return;
-    e.preventDefault();
-    const key = btn.dataset.key;
-    btn.classList.add('pressed');
-    fireKey(key);
-  });
-
-  mkbd.addEventListener('pointerup', e => {
-    const btn = e.target.closest('.mkbd-btn');
-    if (btn) btn.classList.remove('pressed');
-  });
-
-  mkbd.addEventListener('pointercancel', e => {
-    mkbd.querySelectorAll('.mkbd-btn').forEach(b => b.classList.remove('pressed'));
-  });
-
-  // Repeat while held (for arrows)
-  let repeatTimer = null;
-  let repeatKey = null;
-  mkbd.addEventListener('pointerdown', e => {
-    const btn = e.target.closest('.mkbd-btn');
-    if (!btn) return;
-    const key = btn.dataset.key;
-    if (!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(key)) return;
-    clearInterval(repeatTimer);
-    repeatKey = key;
-    repeatTimer = setInterval(() => { if (repeatKey) fireKey(repeatKey); }, 120);
-  }, true);
-  function stopRepeat() { clearInterval(repeatTimer); repeatTimer = null; repeatKey = null; }
-  mkbd.addEventListener('pointerup', stopRepeat, true);
-  mkbd.addEventListener('pointercancel', stopRepeat, true);
-})();
-
-// ══════════════════════════════════════════════════════════════════════
-// TOUCH GESTURES ON CANVAS — pinch zoom + two-finger pan
-// ══════════════════════════════════════════════════════════════════════
-(function() {
-  let touches = {};   // id → {x,y}
-  let lastDist = null;
-  let lastMidX = null, lastMidY = null;
-
-  function touchCount() { return Object.keys(touches).length; }
-
-  function mid() {
-    const pts = Object.values(touches);
-    return {
-      x: (pts[0].x + pts[1].x) / 2,
-      y: (pts[0].y + pts[1].y) / 2
-    };
-  }
-  function dist() {
-    const pts = Object.values(touches);
-    const dx = pts[1].x - pts[0].x;
-    const dy = pts[1].y - pts[0].y;
-    return Math.sqrt(dx*dx + dy*dy);
-  }
-
-  canvas.addEventListener('touchstart', e => {
-    // Don't interfere with single-finger (handled by pointer events)
-    for (const t of e.changedTouches) {
-      touches[t.identifier] = { x: t.clientX, y: t.clientY };
-    }
-    if (touchCount() >= 2) {
-      e.preventDefault();
-      lastDist = dist();
-      const m = mid();
-      lastMidX = m.x; lastMidY = m.y;
-    }
-  }, { passive: false });
-
-  canvas.addEventListener('touchmove', e => {
-    for (const t of e.changedTouches) {
-      if (touches[t.identifier]) {
-        touches[t.identifier] = { x: t.clientX, y: t.clientY };
-      }
-    }
-
-    if (touchCount() < 2) return;
-    e.preventDefault();
-
-    const newDist = dist();
-    const m = mid();
-    const asp = canvas.width / canvas.height;
-
-    // Pinch zoom — centered on midpoint
-    if (lastDist && newDist > 0) {
-      const scale = newDist / lastDist;
-      const cx = m.x / canvas.clientWidth;  // 0..1
-      const cy = m.y / canvas.clientHeight;
-
-      // world coords of pinch center before zoom
-      const wx = (cx * 2 - 1) * asp / state.zoom - state.panX;
-      const wy = (1 - cy * 2) / state.zoom - state.panY;
-
-      state.zoom = Math.max(0.01, Math.min(20000, state.zoom * scale));
-
-      // Re-anchor so pinch center stays fixed
-      state.panX = (cx * 2 - 1) * asp / state.zoom - wx;
-      state.panY = (1 - cy * 2) / state.zoom - wy;
-    }
-
-    // Two-finger pan
-    if (lastMidX !== null) {
-      const dx = m.x - lastMidX;
-      const dy = m.y - lastMidY;
-      state.panX += dx * 2 * asp / (canvas.clientWidth * state.zoom);
-      state.panY -= dy * 2 / (canvas.clientHeight * state.zoom);
-    }
-
-    lastDist = newDist;
-    lastMidX = m.x; lastMidY = m.y;
-
-    syncECS(false);
-    drawInspect();
-  }, { passive: false });
-
-  canvas.addEventListener('touchend', e => {
-    for (const t of e.changedTouches) {
-      delete touches[t.identifier];
-    }
-    if (touchCount() < 2) {
-      lastDist = null; lastMidX = null; lastMidY = null;
-    }
-  }, { passive: true });
-
-  canvas.addEventListener('touchcancel', e => {
-    touches = {};
-    lastDist = null; lastMidX = null; lastMidY = null;
-  }, { passive: true });
-})();
 </script>
 </body>
 </html>
