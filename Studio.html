@@ -99,6 +99,19 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
 canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 
+/* ── LOCK DOT ─────────────────────────────────────────────────────────── */
+.lock-dot {
+  width: 16px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  font-size: 7px;
+  color: transparent;
+  transition: color 0.12s;
+  padding-right: 4px;
+}
+.lock-dot.locked { color: #ef4444; }
+.row:hover .lock-dot:not(.locked) { color: #333; }
+
 /* ── BENCHMARK OVERLAY ───────────────────────────────────────────────── */
 #bench-ov {
   display: none;
@@ -771,6 +784,8 @@ const ecs = {
 };
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
+// Init locked
+ecs.nodes.forEach(n => { if (!n.locked) n.locked = []; });
 
 const state = {
   panX:-0.0420, panY:-0.0184, zoom:3.9624, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
@@ -782,7 +797,8 @@ const state = {
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
-  renderProps: []
+  renderProps: [],
+  softRafal: false  // breathing oscillator active flag
 };
 
 const engine = {
@@ -1095,6 +1111,7 @@ function applySnap(snap, newIdx) {
   historyLock = true;
   if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
+  ecs.nodes.forEach(n => { if (!n.locked) n.locked = []; });
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
   });
@@ -1282,6 +1299,7 @@ function addNode(type) {
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
+  if (!newNode.locked) newNode.locked = [];
   ecs.ui.level = 0;
   ecs.ui.focusNodeIdx = ecs.listCursor;
   ecs.ui.cursor = 0;
@@ -1309,30 +1327,32 @@ function deleteNode(index) {
 function randomizeNode(n) {
   if (!n) return;
   snapshot();
+  const locked = new Set(n.locked || []);
+  const skip = k => locked.has(k);
   if (n.type === 'tpx') {
-    n.props.bits    = Math.floor(Math.random() * lists.bits.length);
-    n.props.seed    = Date.now()>>>0;
-    n.props.words   = 50 + Math.floor(Math.random()*500);
-    n.props.steps   = 200 + Math.floor(Math.random()*2000);
-    n.props.stepLen = 0.005 + Math.random()*0.08;
-    n.props.angle   = Math.random()*360;
-    n.props.twist   = Math.random()>0.5;
-    n.props.resetH  = Math.random()>0.5;
-    n.props.head    = Math.random()*360;
-    n.props.palSeed = Date.now()>>>0;
-    n.props.drawMode = Math.floor(Math.random() * lists.draw.length);
-    n.props.colMode  = Math.floor(Math.random() * lists.col.length);
-    n.colors = genPalColors(n.props.palSeed);
+    if (!skip('bits'))    n.props.bits    = Math.floor(Math.random() * lists.bits.length);
+    if (!skip('seed'))    n.props.seed    = Date.now()>>>0;
+    if (!skip('words'))   n.props.words   = 50 + Math.floor(Math.random()*500);
+    if (!skip('steps'))   n.props.steps   = 200 + Math.floor(Math.random()*2000);
+    if (!skip('stepLen')) n.props.stepLen = 0.005 + Math.random()*0.08;
+    if (!skip('angle'))   n.props.angle   = Math.random()*360;
+    if (!skip('twist'))   n.props.twist   = Math.random()>0.5;
+    if (!skip('resetH'))  n.props.resetH  = Math.random()>0.5;
+    if (!skip('head'))    n.props.head    = Math.random()*360;
+    if (!skip('palSeed')) n.props.palSeed = Date.now()>>>0;
+    if (!skip('drawMode')) n.props.drawMode = Math.floor(Math.random() * lists.draw.length);
+    if (!skip('colMode'))  n.props.colMode  = Math.floor(Math.random() * lists.col.length);
+    if (!skip('palSeed'))  n.colors = genPalColors(n.props.palSeed);
     clampWords(n);
     syncECS(true);
   } else if (n.type === 'xpt') {
-    n.props.gravStr = 0.05 + Math.random()*1.5;
+    if (!skip('gravStr')) n.props.gravStr = 0.05 + Math.random()*1.5;
     syncECS(true);
   } else if (n.type === 'stx') {
-    n.props.shape  = Math.floor(Math.random()*lists.shape.length);
-    n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
-    n.props.limitA = 0.1 + Math.random()*0.8;
-    n.props.limitB = 0.1 + Math.random()*0.8;
+    if (!skip('shape'))  n.props.shape  = Math.floor(Math.random()*lists.shape.length);
+    if (!skip('ltype'))  n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
+    if (!skip('limitA')) n.props.limitA = 0.1 + Math.random()*0.8;
+    if (!skip('limitB')) n.props.limitB = 0.1 + Math.random()*0.8;
     syncECS(true);
   }
   buildRenderProps(); renderUI();
@@ -1479,7 +1499,7 @@ function buildRenderProps() {
       const maxW = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
       vStr = val + '/' + maxW;
     }
-    state.renderProps.push({ logic:'prop', key:pKey, lbl:pDef.lbl, valStr:vStr, keys:pDef.keys||[], def:pDef });
+    state.renderProps.push({ logic:'prop', key:pKey, lbl:pDef.lbl, valStr:vStr, keys:pDef.keys||[], def:pDef, propKey:pKey });
   });
 
   // Connections for TPX
@@ -1672,7 +1692,7 @@ function renderUI() {
     active = false, muted = false, stat = false, warn = false,
     front = null, label = '', value = '', hl = false,
     icon = null, iconAttrs = '', rawAttrs = '',
-    singleKey = false, isLayer = false,
+    singleKey = false, isLayer = false, extraRight = '',
   } = {}) {
     let cls = 'row';
     if (active) cls += ' row--active';
@@ -1698,7 +1718,7 @@ function renderUI() {
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
     const keysDiv = `<div class="row-keys">${frontHtml}</div>`;
-    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}${extraRight}</div>`;
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
@@ -1809,6 +1829,7 @@ function renderUI() {
     // globals
     const g = [];
     g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
+    g.push(actionRow({label:'soft rafał', key:'o', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
@@ -1920,6 +1941,7 @@ function renderUI() {
         iconAttrs,
         singleKey: !!p.singleKey,
         isLayer: !!(p.badge && p.badge.type),
+        propKey: p.propKey || null,   // for lock dot
         rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
       });
     }
@@ -1955,7 +1977,7 @@ function renderUI() {
       } else if (r.kind==='add') {
         ghtml += row({ active, front:r.front, label:r.label, value:'', singleKey:!!r.singleKey, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='action') {
-        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
+        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || (r.act==='softrafal' && state.softRafal) || !!r.hl;
         // singleKey: propagate from row data if set
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn,
           singleKey:!!r.singleKey,
@@ -1971,8 +1993,13 @@ function renderUI() {
       } else if (r.kind==='ptsList') {
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='prop') {
+        // Lock dot — visible in level 1 prop rows
+        const n_cur = ecs.nodes[ecs.listCursor];
+        const isLocked = r.propKey && n_cur && (n_cur.locked||[]).includes(r.propKey);
+        const lockDot = r.propKey ? `<span class="lock-dot${isLocked?' locked':''}" data-lock-key="${r.propKey}">●</span>` : '';
         ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl,
           singleKey:!!r.singleKey, isLayer:!!r.isLayer,
+          extraRight: lockDot,
           rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
       } else if (r.kind==='stat') {
         // stat rows skip fi increment — they are not navigable
@@ -2158,6 +2185,7 @@ function dispatchAction(act, dir = 1) {
   if (act === 'hyperpng_smear') { exportNaswietlisza(); return; }
   if (act === 'hypervid')       { exportNagranie(); return; }
   if (act === 'random') { randomizeAll(); return; }
+  if (act === 'softrafal') { softR.toggle(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
   if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
@@ -2370,6 +2398,11 @@ window.addEventListener("keydown", e => {
       if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
       randomizeAll(); return;
     }
+    if (k === 'o') {
+      const hit = (state.uiFlat||[]).find(r => r.act === 'softrafal');
+      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
+      softR.toggle(); return;
+    }
     const flatRows = state.uiFlat || [];
     // Case-insensitive: _key stored lowercase, k is lowercase
     const hit = flatRows.find(r => r._key === k);
@@ -2423,6 +2456,20 @@ hud.addEventListener('pointerdown', e => {
     ecs.listCursor = ni;
     ecs.nodes[ni].active = !ecs.nodes[ni].active;
     syncECS(true); renderUI(); return;
+  }
+
+  // Lock dot toggle
+  const lockEl = e.target.closest('[data-lock-key]');
+  if (lockEl) {
+    e.stopPropagation();
+    const key = lockEl.dataset.lockKey;
+    const n = ecs.nodes[ecs.listCursor];
+    if (!n) return;
+    if (!n.locked) n.locked = [];
+    const idx = n.locked.indexOf(key);
+    if (idx >= 0) n.locked.splice(idx, 1);
+    else n.locked.push(key);
+    renderUI(); return;
   }
 
   // (pngRow handler removed — PNG export now via action button)
@@ -2955,6 +3002,119 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
   requestAnimationFrame(loop);
 }
 loop();
+
+// ══════════════════════════════════════════════════════════════════════
+// SOFT RAFAŁ — breathing oscillator
+// Slowly and organically nudges tempa (words, steps, angle, stepLen)
+// and lux (alpha) on each active node, respecting locks.
+// Uses multiple sine waves with randomized per-node phases & periods.
+// ══════════════════════════════════════════════════════════════════════
+const softR = (() => {
+  // Props that soft Rafał touches, with their amplitude as fraction of base
+  const TPX_BREATH = [
+    { key:'words',   amp:0.28, absMin:20,  absMax:11650 },
+    { key:'steps',   amp:0.22, absMin:50,  absMax:11650 },
+    { key:'angle',   amp:0.12, absMin:0,   absMax:360   },
+    { key:'stepLen', amp:0.20, absMin:0.001, absMax:0.2 },
+    { key:'alpha',   amp:0.25, absMin:0.02, absMax:1.0  },
+  ];
+  const XPT_BREATH = [
+    { key:'gravStr', amp:0.30, absMin:0.01, absMax:3.0  },
+  ];
+
+  let osc = {};     // nodeId → { bases:{key:val}, phases:{key:float}, periods:{key:ms} }
+  let lastSync = 0;
+  let rafId = null;
+
+  function randPeriod() { return (4000 + Math.random() * 14000); } // 4–18 s
+  function randPhase()  { return Math.random() * Math.PI * 2; }
+
+  function initNode(n) {
+    const cfg = { bases:{}, phases:{}, periods:{} };
+    const list = n.type === 'tpx' ? TPX_BREATH : n.type === 'xpt' ? XPT_BREATH : [];
+    for (const { key } of list) {
+      cfg.bases[key]   = n.props[key];
+      cfg.phases[key]  = randPhase();
+      cfg.periods[key] = randPeriod();
+    }
+    osc[n.id] = cfg;
+  }
+
+  function applyNode(n, now) {
+    const cfg = osc[n.id];
+    if (!cfg) return false;
+    const locked = new Set(n.locked || []);
+    const list = n.type === 'tpx' ? TPX_BREATH : n.type === 'xpt' ? XPT_BREATH : [];
+    let changed = false;
+    for (const { key, amp, absMin, absMax } of list) {
+      if (locked.has(key)) continue;
+      const base   = cfg.bases[key] ?? n.props[key];
+      const t      = now / cfg.periods[key] + cfg.phases[key];
+      // Two sine waves for organic feel
+      const wave   = Math.sin(t) * 0.7 + Math.sin(t * 1.618) * 0.3;
+      let val = base + base * amp * wave;
+      val = Math.max(absMin, Math.min(absMax, val));
+      if (key === 'words' || key === 'steps') val = Math.round(val);
+      n.props[key] = val;
+      changed = true;
+    }
+    return changed;
+  }
+
+  function tick() {
+    if (!state.softRafal) return;
+    const now = performance.now();
+    let anyChange = false;
+    for (const n of ecs.nodes) {
+      if (!n.active) continue;
+      if (!osc[n.id]) initNode(n);
+      if (applyNode(n, now)) anyChange = true;
+    }
+    if (anyChange && now - lastSync > 500) {
+      clampWords(ecs.nodes.find(n=>n.type==='tpx') || {props:{}});
+      ecs.nodes.filter(n=>n.type==='tpx').forEach(clampWords);
+      syncECS(true);
+      lastSync = now;
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    osc = {};
+    for (const n of ecs.nodes) { if (n.active) initNode(n); }
+    lastSync = 0;
+    state.softRafal = true;
+    rafId = requestAnimationFrame(tick);
+    renderUI();
+  }
+
+  function stop() {
+    state.softRafal = false;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    // Restore base values
+    for (const n of ecs.nodes) {
+      const cfg = osc[n.id];
+      if (!cfg) continue;
+      for (const key of Object.keys(cfg.bases)) {
+        n.props[key] = cfg.bases[key];
+      }
+    }
+    osc = {};
+    ecs.nodes.filter(n=>n.type==='tpx').forEach(clampWords);
+    syncECS(true);
+    renderUI();
+  }
+
+  function toggle() { state.softRafal ? stop() : start(); }
+
+  // When a node is added/removed during soft Rafał, refresh osc map
+  function refresh() {
+    if (!state.softRafal) return;
+    for (const n of ecs.nodes) { if (!osc[n.id]) initNode(n); }
+  }
+
+  return { toggle, start, stop, refresh };
+})();
 
 // ══════════════════════════════════════════════════════════════════════
 // BENCHMARK ENGINE
