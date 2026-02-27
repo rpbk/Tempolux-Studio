@@ -1829,7 +1829,7 @@ function renderUI() {
     // globals
     const g = [];
     g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
-    g.push(actionRow({label:'soft rafał', key:'o', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
+    g.push(actionRow({label:'amanda', key:'o', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
@@ -3004,114 +3004,79 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 loop();
 
 // ══════════════════════════════════════════════════════════════════════
-// SOFT RAFAŁ — breathing oscillator
-// Slowly and organically nudges tempa (words, steps, angle, stepLen)
-// and lux (alpha) on each active node, respecting locks.
-// Uses multiple sine waves with randomized per-node phases & periods.
+// SOFT RAFAŁ — breathing lerp oscillator
+// Picks a random target for each non-locked prop, lerps toward it,
+// ══════════════════════════════════════════════════════════════════════
+// AMANDA — Brownian walk po parametrach
+// Każdy krok: nudge każdej niezablokowanej wartości +/- relative.
+// Jeden snapshot całego systemu po każdym kroku.
+// Pauza → następny krok. Bez targetów, bez lerpa.
 // ══════════════════════════════════════════════════════════════════════
 const softR = (() => {
-  // Props that soft Rafał touches, with their amplitude as fraction of base
-  const TPX_BREATH = [
-    { key:'words',   amp:0.28, absMin:20,  absMax:11650 },
-    { key:'steps',   amp:0.22, absMin:50,  absMax:11650 },
-    { key:'angle',   amp:0.12, absMin:0,   absMax:360   },
-    { key:'stepLen', amp:0.20, absMin:0.001, absMax:0.2 },
-    { key:'alpha',   amp:0.25, absMin:0.02, absMax:1.0  },
+  const TPX_WALK = [
+    { key:'words',   step:0.08, absMin:20,    absMax:11650, int:true  },
+    { key:'steps',   step:0.07, absMin:50,    absMax:11650, int:true  },
+    { key:'angle',   step:0.05, absMin:0,     absMax:360,   int:false },
+    { key:'stepLen', step:0.08, absMin:0.001, absMax:0.2,   int:false },
+    { key:'alpha',   step:0.06, absMin:0.02,  absMax:1.0,   int:false },
   ];
-  const XPT_BREATH = [
-    { key:'gravStr', amp:0.30, absMin:0.01, absMax:3.0  },
+  const XPT_WALK = [
+    { key:'gravStr', step:0.08, absMin:0.01,  absMax:3.0,   int:false },
   ];
 
-  let osc = {};     // nodeId → { bases:{key:val}, phases:{key:float}, periods:{key:ms} }
-  let lastSync = 0;
-  let rafId = null;
+  let timerId = null;
 
-  function randPeriod() { return (4000 + Math.random() * 14000); } // 4–18 s
-  function randPhase()  { return Math.random() * Math.PI * 2; }
-
-  function initNode(n) {
-    const cfg = { bases:{}, phases:{}, periods:{} };
-    const list = n.type === 'tpx' ? TPX_BREATH : n.type === 'xpt' ? XPT_BREATH : [];
-    for (const { key } of list) {
-      cfg.bases[key]   = n.props[key];
-      cfg.phases[key]  = randPhase();
-      cfg.periods[key] = randPeriod();
-    }
-    osc[n.id] = cfg;
+  function walkList(n) {
+    return n.type === 'tpx' ? TPX_WALK : n.type === 'xpt' ? XPT_WALK : [];
   }
 
-  function applyNode(n, now) {
-    const cfg = osc[n.id];
-    if (!cfg) return false;
-    const locked = new Set(n.locked || []);
-    const list = n.type === 'tpx' ? TPX_BREATH : n.type === 'xpt' ? XPT_BREATH : [];
-    let changed = false;
-    for (const { key, amp, absMin, absMax } of list) {
-      if (locked.has(key)) continue;
-      const base   = cfg.bases[key] ?? n.props[key];
-      const t      = now / cfg.periods[key] + cfg.phases[key];
-      // Two sine waves for organic feel
-      const wave   = Math.sin(t) * 0.7 + Math.sin(t * 1.618) * 0.3;
-      let val = base + base * amp * wave;
-      val = Math.max(absMin, Math.min(absMax, val));
-      if (key === 'words' || key === 'steps') val = Math.round(val);
-      n.props[key] = val;
-      changed = true;
-    }
-    return changed;
-  }
+  function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
 
-  function tick() {
+  function step() {
     if (!state.softRafal) return;
-    const now = performance.now();
-    let anyChange = false;
+
+    // Nudge every unlocked param on every active node
     for (const n of ecs.nodes) {
       if (!n.active) continue;
-      if (!osc[n.id]) initNode(n);
-      if (applyNode(n, now)) anyChange = true;
+      const locked = new Set(n.locked || []);
+      for (const spec of walkList(n)) {
+        if (locked.has(spec.key)) continue;
+        const cur = n.props[spec.key] ?? 0;
+        const dir = Math.random() > 0.5 ? 1 : -1;
+        const mag = (0.3 + Math.random() * 0.7) * spec.step;
+        let val = cur + dir * Math.abs(cur) * mag;
+        val = clamp(val, spec.absMin, spec.absMax);
+        if (spec.int) val = Math.round(val);
+        n.props[spec.key] = val;
+      }
     }
-    if (anyChange && now - lastSync > 500) {
-      clampWords(ecs.nodes.find(n=>n.type==='tpx') || {props:{}});
-      ecs.nodes.filter(n=>n.type==='tpx').forEach(clampWords);
-      syncECS(true);
-      lastSync = now;
-    }
-    rafId = requestAnimationFrame(tick);
+
+    ecs.nodes.filter(n => n.type === 'tpx').forEach(clampWords);
+    syncECS(true);
+    buildRenderProps();
+    renderUI();
+    snapshot(); // jeden snap całego systemu po zmianie stanu
+
+    // Następny krok po losowej pauzie 1.5–5s
+    const pause = 1500 + Math.random() * 3500;
+    timerId = setTimeout(step, pause);
   }
 
   function start() {
-    osc = {};
-    for (const n of ecs.nodes) { if (n.active) initNode(n); }
-    lastSync = 0;
     state.softRafal = true;
-    rafId = requestAnimationFrame(tick);
     renderUI();
+    const firstPause = 500 + Math.random() * 1000;
+    timerId = setTimeout(step, firstPause);
   }
 
   function stop() {
     state.softRafal = false;
-    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    // Restore base values
-    for (const n of ecs.nodes) {
-      const cfg = osc[n.id];
-      if (!cfg) continue;
-      for (const key of Object.keys(cfg.bases)) {
-        n.props[key] = cfg.bases[key];
-      }
-    }
-    osc = {};
-    ecs.nodes.filter(n=>n.type==='tpx').forEach(clampWords);
-    syncECS(true);
+    if (timerId) { clearTimeout(timerId); timerId = null; }
     renderUI();
   }
 
   function toggle() { state.softRafal ? stop() : start(); }
-
-  // When a node is added/removed during soft Rafał, refresh osc map
-  function refresh() {
-    if (!state.softRafal) return;
-    for (const n of ecs.nodes) { if (!osc[n.id]) initNode(n); }
-  }
+  function refresh() {}
 
   return { toggle, start, stop, refresh };
 })();
