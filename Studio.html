@@ -841,8 +841,105 @@ async function exportNaswietlisza() {
 async function exportNagranie() {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
-  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
+  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }\
   snapshot(); // commit current live state into history before export
+
+  const totalFrames = historyIdx + 1;
+
+  // ── MODAL ─────────────────────────────────────────────────────────
+  const cfg = await new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = `position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:9999;
+      display:flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace`;
+
+    const box = document.createElement('div');
+    box.style.cssText = `background:#0a0a0a;border:1px solid #333;padding:24px 28px;min-width:340px;
+      color:#bbb;font-size:13px;line-height:1.7`;
+
+    function update() {
+      const fps   = +fpsEl.value;
+      const from  = Math.max(0, Math.min(totalFrames-1, +fromEl.value));
+      const to    = Math.max(from, Math.min(totalFrames-1, +toEl.value));
+      const frames = to - from + 1;
+      const secs  = frames / fps;
+      const estMB = (canvas.width * canvas.height / (1920*1080) * 160_000_000 * secs / 8 / 1024 / 1024).toFixed(1);
+      infoEl.textContent = `${frames} klatek → ${secs.toFixed(1)}s @ ${fps}fps  ≈ ${estMB} MB`;
+    }
+
+    box.innerHTML = `
+      <div style="color:#fff;font-size:15px;margin-bottom:16px;letter-spacing:.05em">⬛ EKSPORT WIDEO</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
+        <label style="display:flex;flex-direction:column;gap:4px">
+          od klatki
+          <input id="ex-from" type="number" min="0" max="${totalFrames-1}" value="0"
+            style="background:#111;border:1px solid #333;color:#eee;padding:4px 8px;font-family:inherit;font-size:13px;width:100%;box-sizing:border-box">
+        </label>
+        <label style="display:flex;flex-direction:column;gap:4px">
+          do klatki
+          <input id="ex-to" type="number" min="0" max="${totalFrames-1}" value="${totalFrames-1}"
+            style="background:#111;border:1px solid #333;color:#eee;padding:4px 8px;font-family:inherit;font-size:13px;width:100%;box-sizing:border-box">
+        </label>
+      </div>
+      <div style="margin-bottom:14px">
+        <div style="margin-bottom:6px;color:#777">FPS</div>
+        <div style="display:flex;gap:8px" id="ex-fps-group">
+          ${[24,30,60].map(f => `
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;padding:4px 10px;
+              border:1px solid ${f===24?'#888':'#333'};color:${f===24?'#fff':'#666'}" data-fps="${f}">
+              <input type="radio" name="fps" value="${f}" ${f===24?'checked':''} style="display:none"> ${f}fps
+            </label>`).join('')}
+        </div>
+      </div>
+      <div id="ex-info" style="color:#55dd88;margin-bottom:20px;font-size:12px;min-height:18px"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button id="ex-cancel" style="background:transparent;border:1px solid #333;color:#666;
+          padding:6px 18px;cursor:pointer;font-family:inherit;font-size:13px">anuluj</button>
+        <button id="ex-ok" style="background:#1a3a1a;border:1px solid #3a7a3a;color:#88ee88;
+          padding:6px 18px;cursor:pointer;font-family:inherit;font-size:13px">nagraj ▶</button>
+      </div>`;
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    const fromEl = box.querySelector('#ex-from');
+    const toEl   = box.querySelector('#ex-to');
+    const infoEl = box.querySelector('#ex-info');
+    const fpsGroup = box.querySelector('#ex-fps-group');
+    let fpsEl = { value: 24 }; // pseudo-element
+
+    // FPS radio style toggle
+    fpsGroup.addEventListener('click', e => {
+      const lbl = e.target.closest('[data-fps]');
+      if (!lbl) return;
+      fpsGroup.querySelectorAll('[data-fps]').forEach(l => {
+        l.style.borderColor = '#333'; l.style.color = '#666';
+      });
+      lbl.style.borderColor = '#888'; lbl.style.color = '#fff';
+      lbl.querySelector('input').checked = true;
+      fpsEl = { value: +lbl.dataset.fps };
+      update();
+    });
+
+    fromEl.addEventListener('input', update);
+    toEl.addEventListener('input', update);
+
+    update();
+
+    box.querySelector('#ex-cancel').onclick = () => { document.body.removeChild(overlay); resolve(null); };
+    box.querySelector('#ex-ok').onclick = () => {
+      const from = Math.max(0, Math.min(totalFrames-1, +fromEl.value));
+      const to   = Math.max(from, Math.min(totalFrames-1, +toEl.value));
+      document.body.removeChild(overlay);
+      resolve({ from, to, fps: +fpsEl.value });
+    };
+
+    // ESC zamyka
+    const onKey = e => { if (e.key === 'Escape') { document.body.removeChild(overlay); document.removeEventListener('keydown', onKey); resolve(null); } };
+    document.addEventListener('keydown', onKey);
+  });
+
+  if (!cfg) return; // anuluj
+  // ── KONIEC MODALA ─────────────────────────────────────────────────
 
   let mime = 'video/webm;codecs=vp9';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
@@ -850,20 +947,17 @@ async function exportNagranie() {
   if (!MediaRecorder.isTypeSupported(mime)) { alert('Browser nie wspiera WebM.'); return; }
 
   const W = canvas.width, H = canvas.height;
-  const FPS = NAGRANIE_FPS;
+  const FPS = cfg.fps;
   const frameMs = 1000 / FPS;
   const bitrate = Math.round((W * H) / (1920 * 1080) * 160_000_000);
-  const totalFrames = historyIdx + 1;
+  const exportFrames = cfg.to - cfg.from + 1;
 
-  setExportStatus('0/' + totalFrames); renderUI();
+  setExportStatus(`0/${exportFrames}`); renderUI();
 
-  // Oddzielny canvas jako źródło streamu — generuje prawidłowe timestampy i duration
-  // Główny canvas renderuje cząstki live (user widzi), ten łapie każdą klatkę
   const outCanvas = document.createElement('canvas');
   outCanvas.width = W; outCanvas.height = H;
   const outCtx = outCanvas.getContext('2d', { alpha: false });
 
-  // captureStream z FPS > 0 = automatyczne timestampy w MediaRecorder
   const stream = outCanvas.captureStream(FPS);
   const chunks = [];
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
@@ -874,31 +968,29 @@ async function exportNagranie() {
   rec.start();
 
   const savedIdx = historyIdx;
-  const liveSnap = historySnap(); // Zapisz aktualny stan
+  const liveSnap = historySnap();
   try {
-    for (let i = 0; i <= savedIdx; i++) {
+    for (let i = cfg.from; i <= cfg.to; i++) {
       historyRestore(i);
-      await awaitNextIdle();     // GPU done, klatka widoczna w viewporcie
-      outCtx.drawImage(canvas, 0, 0, W, H);  // kopiuj do stream canvas
-      await sleep(frameMs);      // czas na MediaRecorder żeby złapał klatkę
-      setExportStatus(`${i+1}/${totalFrames}`);
+      await awaitNextIdle();
+      outCtx.drawImage(canvas, 0, 0, W, H);
+      await sleep(frameMs);
+      setExportStatus(`${i - cfg.from + 1}/${exportFrames}`);
     }
-    // Ostatnia klatka trzymana przez 1s
     setExportStatus('end...');
   } catch(err) {
-    // Wróć na ostatnią klatkę — żeby thumbnail wideo w systemie plików był z końca
     historyRestore(savedIdx);
     await new Promise(r => setTimeout(r, 80));
-    rec.stop(); 
+    rec.stop();
     stream.getTracks().forEach(t => t.stop());
     await recDone.catch(()=>{});
-    applySnap(liveSnap, savedIdx); // Przywróć stan na błąd
+    applySnap(liveSnap, savedIdx);
     setExportStatus(null);
     alert('Błąd nagrania: ' + err.message);
     return;
   }
 
-  applySnap(liveSnap, savedIdx); // Przywróć stan na sukces
+  applySnap(liveSnap, savedIdx);
   rec.stop();
   await recDone;
   setExportStatus(null);
@@ -906,7 +998,7 @@ async function exportNagranie() {
   const blob = new Blob(chunks, { type: mime });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `nagranie_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
+  a.download = `nagranie_${cfg.from}-${cfg.to}_${FPS}fps_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
   a.click(); URL.revokeObjectURL(a.href);
 }
 
