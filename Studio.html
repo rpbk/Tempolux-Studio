@@ -520,7 +520,7 @@ const lists_rama = ['Wolny','Odbicie','Dziura']; // tryby Ramy
 const lists = {
   hyper: ['Grid', 'Smear'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm', 'Gray', 'Złoty'],
-  draw:   ['Linie', 'Punkty'],
+  draw:   ['Linie', 'Punkty', 'Krzyże'],
   col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'PozXY', 'VoltZiel'],
   shape:  ['Wolna', 'Kwadrat', 'Koło'],
   ltype:  ['Wolny', 'Ściana', 'Dziura'],
@@ -1508,7 +1508,7 @@ function renderUI() {
     const ord = Math.max(0, getTpxOrdinal(n));
     const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
     const borderCol = n.props.blend === 1 ? '#c87' : n.props.blend === 2 ? '#58f' : 'var(--border-kb)';
-    const glyph = n.props.drawMode === 0 ? '─' : '·';
+    const glyph = n.props.drawMode === 0 ? '─' : n.props.drawMode === 2 ? '+' : '·';
     const glyphBright = Math.round(85 + n.props.alpha * 170);
     const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
     return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
@@ -2417,8 +2417,8 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
-let rPipeL_Alpha, rPipeL_Add, rPipeL_Sub, rPipeP_Alpha, rPipeP_Add, rPipeP_Sub, pPipe;
-let rBGL_Alpha, rBGL_Add, rBGL_Sub, rBGP_Alpha, rBGP_Add, rBGP_Sub;
+let rPipeL_Alpha, rPipeL_Add, rPipeL_Sub, rPipeP_Alpha, rPipeP_Add, rPipeP_Sub, rPipeC_Alpha, rPipeC_Add, rPipeC_Sub, pPipe;
+let rBGL_Alpha, rBGL_Add, rBGL_Sub, rBGP_Alpha, rBGP_Add, rBGP_Sub, rBGC_Alpha, rBGC_Add, rBGC_Sub;
 let cBG;
 let accTex, accView;
 const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
@@ -2557,6 +2557,19 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{let cm=u32(T.s.z);let c=select(op
   let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2);
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
+@vertex fn vs_cr(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
+  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
+  let lod=u32(T.h1.w);let stride=max(1u,lod);
+  let ptIdx=vid/4u;let localIdx=ptIdx*stride;
+  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  let sr3=sin(P.g3.w);let cr3=cos(P.g3.w);xy=vec2<f32>(xy.x*cr3-xy.y*sr3,xy.x*sr3+xy.y*cr3);
+  let sz=0.006;let arm=vid%4u;var off=vec2<f32>(0.0,0.0);
+  if(arm==0u){off=vec2<f32>(-sz,0.0);}else if(arm==1u){off=vec2<f32>(sz,0.0);}
+  else if(arm==2u){off=select(vec2<f32>(0.0,0.0),vec2<f32>(0.0,-sz),p.z>0.5);}
+  else{off=select(vec2<f32>(0.0,0.0),vec2<f32>(0.0,sz),p.z>0.5);}
+  let w=localIdx/max(1u,u32(T.g.z));
+  return VOut(vec4<f32>(xy+off,0.0,1.0),gcol(T,w,p));}
 @fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
 
   const pres = `
@@ -2603,8 +2616,20 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
       primitive:{topology:isLines?'line-list':'point-list'}
     });
   }
+  function mkRPCross(isAdd, isSub) {
+    return device.createRenderPipeline({
+      layout:'auto',
+      vertex:{module:rMod, entryPoint:'vs_cr'},
+      fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{
+        color:isSub?{srcFactor:'src-alpha',dstFactor:'one',operation:'reverse-subtract'}:isAdd?{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
+        alpha:isSub?{srcFactor:'one',dstFactor:'one',operation:'reverse-subtract'}:isAdd?{srcFactor:'one',dstFactor:'one',operation:'add'}:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
+      }}]},
+      primitive:{topology:'line-list'}
+    });
+  }
   rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true); rPipeL_Sub=mkRPSub(true);
   rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true); rPipeP_Sub=mkRPSub(false);
+  rPipeC_Alpha=mkRPCross(false,false); rPipeC_Add=mkRPCross(true,false); rPipeC_Sub=mkRPCross(false,true);
   pPipe = device.createRenderPipeline({layout:'auto',
     vertex:{module:pMod,entryPoint:'vs'},
     fragment:{module:pMod,entryPoint:'fs',targets:[{format}]},
@@ -2627,6 +2652,9 @@ function buildBindGroups() {
   rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Add   = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Sub   = device.createBindGroup({layout:rPipeP_Sub.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGC_Alpha = device.createBindGroup({layout:rPipeC_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGC_Add   = device.createBindGroup({layout:rPipeC_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGC_Sub   = device.createBindGroup({layout:rPipeC_Sub.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
 }
 
 function reinitGPU(newMaxPts) {
@@ -2750,22 +2778,24 @@ function loop() {
       for (let i=0;i<8;i++) {
         const e=engine.emitters[i]; if(!e.active) continue;
         const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); if(wc<=0) continue;
-        const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
+        const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0), isCross=(e.drawMode===2);
         let firstV=0, countV=0;
         if(isLines){if(e.lod>=10){firstV=state.computeProgress*2;countV=wc*2;}else{const sb=Math.floor(state.computeProgress*Math.max(0,e.steps-1)/stride),sa=Math.floor((state.computeProgress+wc)*Math.max(0,e.steps-1)/stride);firstV=sb*2;countV=(sa-sb)*2;}}
+        else if(isCross){const pb=Math.floor(state.computeProgress*e.steps/stride),pa=Math.floor((state.computeProgress+wc)*e.steps/stride);firstV=pb*4;countV=(pa-pb)*4;}
         else{if(e.lod>=10){firstV=state.computeProgress;countV=wc;}else{const pb=Math.floor(state.computeProgress*e.steps/stride),pa=Math.floor((state.computeProgress+wc)*e.steps/stride);firstV=pb;countV=pa-pb;}}
-        if(countV>0) drawCommands.push({i,isLines,firstV,countV,blend:e.blend});
+        if(countV>0) drawCommands.push({i,isLines,isCross,firstV,countV,blend:e.blend});
       }
     } else { state.computing=false; }
   } else if (state.redrawAll) {
     for (let i=0;i<8;i++) {
       const e=engine.emitters[i]; if(!e.active) continue;
       const wc=Math.min(state.computeProgress,e.words); if(wc<=0) continue;
-      const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
+      const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0), isCross=(e.drawMode===2);
       let countV=0;
       if(isLines){if(e.lod>=10)countV=wc*2;else countV=Math.floor(wc*Math.max(0,e.steps-1)/stride)*2;}
+      else if(isCross){countV=Math.floor(wc*e.steps/stride)*4;}
       else{if(e.lod>=10)countV=wc;else countV=Math.floor(wc*e.steps/stride);}
-      if(countV>0) drawCommands.push({i,isLines,firstV:0,countV,blend:e.blend});
+      if(countV>0) drawCommands.push({i,isLines,isCross,firstV:0,countV,blend:e.blend});
     }
     state.redrawAll=false; state.presentDirty=true;
   }
@@ -2787,8 +2817,13 @@ function loop() {
         const pass=enc.beginRenderPass({colorAttachments:[{view:accView,loadOp:state.accClear?'clear':'load',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
         for (const cmd of drawCommands) {
           const isAdd=(cmd.blend===1), isSub=(cmd.blend===2);
-          pass.setPipeline(cmd.isLines?(isSub?rPipeL_Sub:isAdd?rPipeL_Add:rPipeL_Alpha):(isSub?rPipeP_Sub:isAdd?rPipeP_Add:rPipeP_Alpha));
-          pass.setBindGroup(0,cmd.isLines?(isSub?rBGL_Sub:isAdd?rBGL_Add:rBGL_Alpha):(isSub?rBGP_Sub:isAdd?rBGP_Add:rBGP_Alpha));
+          if(cmd.isCross){
+            pass.setPipeline(isSub?rPipeC_Sub:isAdd?rPipeC_Add:rPipeC_Alpha);
+            pass.setBindGroup(0,isSub?rBGC_Sub:isAdd?rBGC_Add:rBGC_Alpha);
+          } else {
+            pass.setPipeline(cmd.isLines?(isSub?rPipeL_Sub:isAdd?rPipeL_Add:rPipeL_Alpha):(isSub?rPipeP_Sub:isAdd?rPipeP_Add:rPipeP_Alpha));
+            pass.setBindGroup(0,cmd.isLines?(isSub?rBGL_Sub:isAdd?rBGL_Add:rBGL_Alpha):(isSub?rBGP_Sub:isAdd?rBGP_Add:rBGP_Alpha));
+          }
           pass.draw(cmd.countV,1,cmd.firstV,cmd.i);
         }
         pass.end(); state.accClear=false;
