@@ -1829,7 +1829,7 @@ function renderUI() {
     // globals
     const g = [];
     g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
-    g.push(actionRow({label:'soft rafał', key:'a', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
+    g.push(actionRow({label:'soft rafał', key:'o', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
@@ -2398,10 +2398,10 @@ window.addEventListener("keydown", e => {
       if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
       randomizeAll(); return;
     }
-    // 'a' at level 0 = soft Rafał (hold to run)
-    if (ecs.ui.level === 0 && k === 'a') {
-      if (!state.softRafal) softR.start();
-      return;
+    if (k === 'o') {
+      const hit = (state.uiFlat||[]).find(r => r.act === 'softrafal');
+      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
+      softR.toggle(); return;
     }
     const flatRows = state.uiFlat || [];
     // Case-insensitive: _key stored lowercase, k is lowercase
@@ -3006,77 +3006,153 @@ loop();
 // ══════════════════════════════════════════════════════════════════════
 // SOFT RAFAŁ — breathing lerp oscillator
 // Picks a random target for each non-locked prop, lerps toward it,
-// ══════════════════════════════════════════════════════════════════════
-// AMANDA — Brownian walk po parametrach
-// Każdy krok: nudge każdej niezablokowanej wartości +/- relative.
-// Jeden snapshot całego systemu po każdym kroku.
-// Pauza → następny krok. Bez targetów, bez lerpa.
+// then takes a snapshot (like Rafał) and picks a new target.
+// Each completed breath = one history entry.
 // ══════════════════════════════════════════════════════════════════════
 const softR = (() => {
-  const TPX_WALK = [
-    { key:'words',   step:0.08, absMin:20,    absMax:11650, int:true  },
-    { key:'steps',   step:0.07, absMin:50,    absMax:11650, int:true  },
-    { key:'angle',   step:0.05, absMin:0,     absMax:360,   int:false },
-    { key:'stepLen', step:0.08, absMin:0.001, absMax:0.2,   int:false },
-    { key:'alpha',   step:0.06, absMin:0.02,  absMax:1.0,   int:false },
+  // Which props to breathe on, with max delta as fraction of current value
+  const TPX_BREATH = [
+    { key:'words',   delta:0.30, absMin:20,    absMax:11650, int:true  },
+    { key:'steps',   delta:0.25, absMin:50,    absMax:11650, int:true  },
+    { key:'angle',   delta:0.15, absMin:0,     absMax:360,   int:false },
+    { key:'stepLen', delta:0.22, absMin:0.001, absMax:0.2,   int:false },
+    { key:'alpha',   delta:0.28, absMin:0.02,  absMax:1.0,   int:false },
   ];
-  const XPT_WALK = [
-    { key:'gravStr', step:0.08, absMin:0.01,  absMax:3.0,   int:false },
+  const XPT_BREATH = [
+    { key:'gravStr', delta:0.30, absMin:0.01,  absMax:3.0,   int:false },
   ];
 
-  let timerId = null;
+  // Per-node state: { from:{key:val}, to:{key:val}, progress:0..1, duration:ms }
+  let nodeStates = {};  // nodeId → breath state
+  let rafId = null;
+  let lastTick = 0;
+  let lastSnapshotTime = 0;
+  const SNAP_COOLDOWN = 25; // min ms between snapshots
 
-  function walkList(n) {
-    return n.type === 'tpx' ? TPX_WALK : n.type === 'xpt' ? XPT_WALK : [];
+  function breathList(n) {
+    return n.type === 'tpx' ? TPX_BREATH : n.type === 'xpt' ? XPT_BREATH : [];
   }
 
   function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
 
-  function step() {
-    if (!state.softRafal) return;
+  function randomTarget(n, key, spec) {
+    const cur = n.props[key] ?? 0;
+    const sign = Math.random() > 0.5 ? 1 : -1;
+    const mag  = (0.05 + Math.random() * 0.95) * spec.delta;
+    let target = cur + sign * Math.abs(cur) * mag;
+    target = clamp(target, spec.absMin, spec.absMax);
+    if (spec.int) target = Math.round(target);
+    return target;
+  }
 
-    // Nudge every unlocked param on every active node
+  function initNodeState(n) {
+    const list = breathList(n);
+    const locked = new Set(n.locked || []);
+    const from = {}, to = {};
+    for (const spec of list) {
+      if (locked.has(spec.key)) continue;
+      from[spec.key] = n.props[spec.key];
+      to[spec.key]   = randomTarget(n, spec.key, spec);
+    }
+    nodeStates[n.id] = {
+      from, to,
+      progress: 0,
+      duration: 2000 + Math.random() * 6000,  // 2–8s per breath
+      pauseLeft: 0   // small pause at target before next breath
+    };
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeInOut(t)   { return t < 0.5 ? 2*t*t : -1+(4-2*t)*t; }
+
+  function tick(now) {
+    if (!state.softRafal) return;
+    const dt = Math.min(now - lastTick, 200); // cap at 200ms for tab-switch safety
+    lastTick = now;
+    let anyChange = false;
+
     for (const n of ecs.nodes) {
       if (!n.active) continue;
-      const locked = new Set(n.locked || []);
-      for (const spec of walkList(n)) {
-        if (locked.has(spec.key)) continue;
-        const cur = n.props[spec.key] ?? 0;
-        const dir = Math.random() > 0.5 ? 1 : -1;
-        const mag = (0.3 + Math.random() * 0.7) * spec.step;
-        let val = cur + dir * Math.abs(cur) * mag;
-        val = clamp(val, spec.absMin, spec.absMax);
-        if (spec.int) val = Math.round(val);
-        n.props[spec.key] = val;
+      const list = breathList(n);
+      if (!list.length) continue;
+
+      if (!nodeStates[n.id]) initNodeState(n);
+      const ns = nodeStates[n.id];
+
+      // Pause phase — wait at target
+      if (ns.pauseLeft > 0) {
+        ns.pauseLeft -= dt;
+        continue;
+      }
+
+      ns.progress += dt / ns.duration;
+
+      if (ns.progress >= 1) {
+        // Reached target — apply exact target values
+        const locked = new Set(n.locked || []);
+        for (const spec of list) {
+          if (locked.has(spec.key)) continue;
+          if (ns.to[spec.key] === undefined) continue;
+          n.props[spec.key] = ns.to[spec.key];
+        }
+        anyChange = true;
+
+        // Snapshot this completed breath
+        const nowMs = Date.now();
+        if (nowMs - lastSnapshotTime >= SNAP_COOLDOWN) {
+          snapshot();
+          lastSnapshotTime = nowMs;
+        }
+
+        // Pick new target, small pause before next breath
+        initNodeState(n);
+        nodeStates[n.id].pauseLeft = 300 + Math.random() * 800;
+      } else {
+        // Lerp toward target
+        const t = easeInOut(ns.progress);
+        const locked = new Set(n.locked || []);
+        for (const spec of list) {
+          if (locked.has(spec.key)) continue;
+          if (ns.from[spec.key] === undefined || ns.to[spec.key] === undefined) continue;
+          let val = lerp(ns.from[spec.key], ns.to[spec.key], t);
+          val = clamp(val, spec.absMin, spec.absMax);
+          if (spec.int) val = Math.round(val);
+          n.props[spec.key] = val;
+        }
+        anyChange = true;
       }
     }
 
-    ecs.nodes.filter(n => n.type === 'tpx').forEach(clampWords);
-    syncECS(true);
-    buildRenderProps();
-    renderUI();
-    snapshot(); // jeden snap całego systemu po zmianie stanu
+    if (anyChange) {
+      ecs.nodes.filter(n => n.type === 'tpx').forEach(clampWords);
+      syncECS(true);
+    }
 
-    // Następny krok po losowej pauzie 1.5–5s
-    const pause = 1500 + Math.random() * 3500;
-    timerId = setTimeout(step, pause);
+    rafId = requestAnimationFrame(tick);
   }
 
   function start() {
+    nodeStates = {};
+    lastTick = performance.now();
+    lastSnapshotTime = 0;
     state.softRafal = true;
+    rafId = requestAnimationFrame(t => { lastTick = t; rafId = requestAnimationFrame(tick); });
     renderUI();
-    const firstPause = 500 + Math.random() * 1000;
-    timerId = setTimeout(step, firstPause);
   }
 
   function stop() {
     state.softRafal = false;
-    if (timerId) { clearTimeout(timerId); timerId = null; }
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    nodeStates = {};
+    syncECS(true);
     renderUI();
   }
 
   function toggle() { state.softRafal ? stop() : start(); }
-  function refresh() {}
+
+  function refresh() {
+    // Called when nodes are added during soft Rafał — new nodes get init on next tick
+  }
 
   return { toggle, start, stop, refresh };
 })();
@@ -3491,12 +3567,7 @@ const BENCH = (() => {
   return { run, abort, get running() { return running; } };
 })();
 
-// ── 'a' held at level 0 = soft Rafał (release to stop) ──────────────
-window.addEventListener('keyup', e => {
-  if (e.key.toLowerCase() === 'a' && ecs.ui.level === 0 && state.softRafal) {
-    softR.stop();
-  }
-});
+// ── Trigger: Ctrl+Shift+B or F2 ──────────────────────────────────────
 window.addEventListener('keydown', e => {
   if (e.key === 'F2') { e.preventDefault(); BENCH.running ? BENCH.abort() : BENCH.run(); return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
