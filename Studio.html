@@ -1829,7 +1829,7 @@ function renderUI() {
     // globals
     const g = [];
     g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
-    g.push(actionRow({label:'amanda', key:'o', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
+    g.push(actionRow({label:'soft rafał', key:'a', act:'softrafal', info:{char:'∿', color:'var(--col-random)'}}));
     g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
     g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
     g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
@@ -2398,10 +2398,10 @@ window.addEventListener("keydown", e => {
       if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
       randomizeAll(); return;
     }
-    if (k === 'o') {
-      const hit = (state.uiFlat||[]).find(r => r.act === 'softrafal');
-      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
-      softR.toggle(); return;
+    // 'a' at level 0 = soft Rafał (hold to run)
+    if (ecs.ui.level === 0 && k === 'a') {
+      if (!state.softRafal) softR.start();
+      return;
     }
     const flatRows = state.uiFlat || [];
     // Case-insensitive: _key stored lowercase, k is lowercase
@@ -3491,7 +3491,12 @@ const BENCH = (() => {
   return { run, abort, get running() { return running; } };
 })();
 
-// ── Trigger: Ctrl+Shift+B or F2 ──────────────────────────────────────
+// ── 'a' held at level 0 = soft Rafał (release to stop) ──────────────
+window.addEventListener('keyup', e => {
+  if (e.key.toLowerCase() === 'a' && ecs.ui.level === 0 && state.softRafal) {
+    softR.stop();
+  }
+});
 window.addEventListener('keydown', e => {
   if (e.key === 'F2') { e.preventDefault(); BENCH.running ? BENCH.abort() : BENCH.run(); return; }
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') {
