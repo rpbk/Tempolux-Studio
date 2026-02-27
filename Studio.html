@@ -841,7 +841,7 @@ async function exportNaswietlisza() {
 async function exportNagranie() {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
-  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }\
+  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
   snapshot(); // commit current live state into history before export
 
   const totalFrames = historyIdx + 1;
