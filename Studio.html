@@ -625,7 +625,7 @@ const state = {
   mulMode:1,
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
-  hudMode:1, showGrid:true, showHeatmap:false, presentDirty:true, flashMsg:null,
+  hudMode:1, showGrid:true, showHeatmap:false, fieldStr:0.0, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -1841,6 +1841,7 @@ function renderUI() {
     row({ stat:true, label:'zoom', value: state.zoom.toFixed(3) }),
     row({ stat:true, label:'x', value: (-state.panX).toFixed(4) }),
     row({ stat:true, label:'y', value: (-state.panY).toFixed(4) }),
+    row({ stat:true, label:'pole [ ]', value: state.fieldStr.toFixed(2) + (state.fieldStr > 0 ? ' ●' : '') }),
   ].join('');
 
   hud.innerHTML = `<div class="col col--single">
@@ -2143,6 +2144,17 @@ window.addEventListener("keydown", e => {
   if (k === 'f' && ecs.ui.level === 0) {
     state.showHeatmap = !state.showHeatmap;
     // przeliczyć trajektorie z nowym kątem
+    state.computing = true; state.computeProgress = 0; state.accClear = true;
+    renderUI(); return;
+  }
+  // [ ] = siła pola (fieldStr) — zawsze
+  if (k === '[') {
+    state.fieldStr = Math.max(0, +(state.fieldStr - 0.05).toFixed(3));
+    state.computing = true; state.computeProgress = 0; state.accClear = true;
+    renderUI(); return;
+  }
+  if (k === ']') {
+    state.fieldStr = Math.min(1, +(state.fieldStr + 0.05).toFixed(3));
     state.computing = true; state.computeProgress = 0; state.accClear = true;
     renderUI(); return;
   }
@@ -2584,6 +2596,32 @@ fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu
       if((mask&(1u<<(j+8u)))!=0u){continue;}if(P.gr[j].z<0.5){continue;}
       let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w;}
     }
+    // ── POLE KĄTOWE per-krok ──────────────────────────────────────────
+    let fStr=P.g4.x;
+    if(fStr>0.0001){
+      let EPS2=0.0001;
+      var fwSum=0.0;var fangleSum=0.0;
+      // emitery → 0 rad (ciągną do "zero")
+      for(var j=0u;j<8u;j++){
+        if(j==tIdx){continue;}  // wyklucz siebie
+        let ew=P.tr[j].g.w;if(ew<0.5){continue;}
+        let ep=P.tr[j].b.zw;let ed=p-ep;let ew2=1.0/(dot(ed,ed)+EPS2);
+        fangleSum+=0.0*ew2;fwSum+=ew2;
+      }
+      // grawitony → 2π rad (ciągną do "pełny obrót")
+      for(var j=0u;j<8u;j++){
+        if(P.gr[j].z<0.5){continue;}
+        let gp=P.gr[j].xy;let gd=p-gp;let gw=1.0/(dot(gd,gd)+EPS2);
+        fangleSum+=6.2831853*gw;fwSum+=gw;
+      }
+      if(fwSum>EPS2){
+        let fieldAngle=fangleSum/fwSum;
+        var fdif=fieldAngle-head;
+        fdif-=6.2831853*floor(fdif/6.2831853+0.5); // shortest path
+        head+=fdif*fStr;
+      }
+    }
+    // ─────────────────────────────────────────────────────────────────
     let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
     for(var k=0u;k<8u;k++){
       if((mask&(1u<<k))!=0u){continue;}
@@ -2769,6 +2807,7 @@ function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
+  uArr[12]=state.fieldStr||0;
   for (let i=0;i<8;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
