@@ -625,7 +625,7 @@ const state = {
   mulMode:1,
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
-  hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
+  hudMode:1, showGrid:true, showHeatmap:false, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   renderProps: []
@@ -1853,6 +1853,90 @@ function renderUI() {
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
+
+  // ── HEATMAP (pole kątowe) ──────────────────────────────────────────
+  if (state.showHeatmap) {
+    const asp = ov.width / ov.height;
+
+    // world → screen (ta sama logika co w2s poniżej)
+    function hm_w2s(wx, wy) {
+      return [
+        ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width,
+        (1 - (wy + state.panY) * state.zoom) / 2 * ov.height
+      ];
+    }
+
+    // zbierz aktywne emitery i grawitony
+    const emList = [], gvList = [];
+    for (let i = 0; i < 8; i++) {
+      const e = engine.emitters[i];
+      if (e.active) emList.push({ x: e.x || 0, y: e.y || 0 });
+      const g = engine.gravs[i];
+      if (g.active) gvList.push({ x: g.x || 0, y: g.y || 0 });
+    }
+
+    // rozmiar siatki — ok. 40 px na komórkę
+    const CELL = 32; // px
+    const cols = Math.ceil(ov.width / CELL);
+    const rows = Math.ceil(ov.height / CELL);
+    const lineLen = CELL * 0.38;
+
+    ovCtx.save();
+    ovCtx.lineWidth = 1.5;
+
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        // środek komórki w pikselach
+        const sx = (col + 0.5) * CELL;
+        const sy = (row + 0.5) * CELL;
+
+        // przekształć do współrzędnych świata
+        const wx = (sx / ov.width * 2 - 1) * asp / state.zoom - state.panX;
+        const wy = (1 - sy / ov.height * 2) / state.zoom - state.panY;
+
+        // ważona średnia kąta: emitery → 0°, grawitony → 360°
+        let wSum = 0, angleSum = 0;
+        const EPS = 0.0001;
+
+        for (const e of emList) {
+          const dx = wx - e.x, dy = wy - e.y;
+          const w = 1 / (dx*dx + dy*dy + EPS);
+          angleSum += 0 * w;
+          wSum += w;
+        }
+        for (const g of gvList) {
+          const dx = wx - g.x, dy = wy - g.y;
+          const w = 1 / (dx*dx + dy*dy + EPS);
+          angleSum += 360 * w;
+          wSum += w;
+        }
+
+        // jeśli nic nie ma – pomiń
+        if (wSum < EPS) continue;
+
+        const angleDeg = angleSum / wSum; // 0..360
+        const angleRad = angleDeg * Math.PI / 180;
+
+        // kolor przez HSL (hue = kąt)
+        const hue = Math.round(angleDeg);
+        const sat = 90;
+        // jasność: przy 0° (emitery) trochę jaśniejsza niż przy 360° (grawitony)
+        const lig = 45 + 15 * (1 - angleDeg / 360);
+        ovCtx.strokeStyle = `hsla(${hue},${sat}%,${lig}%,0.75)`;
+
+        // kreska w kierunku kąta
+        const dx = Math.cos(angleRad) * lineLen * 0.5;
+        const dy = -Math.sin(angleRad) * lineLen * 0.5; // Y odwrócone (canvas)
+        ovCtx.beginPath();
+        ovCtx.moveTo(sx - dx, sy - dy);
+        ovCtx.lineTo(sx + dx, sy + dy);
+        ovCtx.stroke();
+      }
+    }
+    ovCtx.restore();
+  }
+  // ─────────────────────────────────────────────────────────────────────
+
   if (!state.showGrid) return;  // Inwestygacja toggle controls overlay independently
 
   function w2s(wx, wy) {
@@ -2055,6 +2139,13 @@ window.addEventListener("keydown", e => {
 
   // ── Global shortcuts (always) ───────────────────────────────────────
   if (k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
+  // Field heatmap: f = przełącz pole kątowe (emitery→0°, grawitony→360°) — tylko w level 0
+  if (k === 'f' && ecs.ui.level === 0) {
+    state.showHeatmap = !state.showHeatmap;
+    // przeliczyć trajektorie z nowym kątem
+    state.computing = true; state.computeProgress = 0; state.accClear = true;
+    renderUI(); return;
+  }
   // Inwestygacja: i (lowercase) = globalny skrót jak H
   if (k === 'i') {
     if (ecs.ui.level === 0) {
@@ -2687,9 +2778,39 @@ function updateUniforms(baseWord) {
     uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0;
     uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
   }
+  // pole kątowe: liczy kąt [deg] w punkcie (wx,wy) z ważonej średniej
+  // emitery → 0°, grawitony → 360°, excludeEmIdx = siebie wyłącz
+  function fieldAngleAt(wx, wy, excludeEmIdx) {
+    const EPS = 0.0001;
+    let wSum = 0, angleSum = 0;
+    for (let j = 0; j < 8; j++) {
+      if (j === excludeEmIdx) continue;
+      const em = engine.emitters[j];
+      if (!em.active) continue;
+      const dx = wx - em.x, dy = wy - em.y;
+      const w = 1 / (dx*dx + dy*dy + EPS);
+      angleSum += 0 * w; wSum += w;
+    }
+    for (let j = 0; j < 8; j++) {
+      const gv = engine.gravs[j];
+      if (!gv.active) continue;
+      const dx = wx - gv.x, dy = wy - gv.y;
+      const w = 1 / (dx*dx + dy*dy + EPS);
+      angleSum += 360 * w; wSum += w;
+    }
+    if (wSum < EPS) return null; // brak sił w pobliżu — zostaw oryginał
+    return angleSum / wSum;
+  }
+
   for (let i=0;i<8;i++) {
     const e=engine.emitters[i], o=112+i*36;
-    uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
+    // jeśli heatmapa włączona — kąt startowy z pola wektorowego (exclude self)
+    let angleDeg = e.angle || 0;
+    if (state.showHeatmap && e.active) {
+      const fa = fieldAngleAt(e.x || 0, e.y || 0, i);
+      if (fa !== null) angleDeg = fa;
+    }
+    uArr[o+0]=angleDeg*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
     uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0;
     uArr[o+8]=e.bits||0; uArr[o+9]=e.seed||0; uArr[o+10]=e.colMode||0; uArr[o+11]=e.alpha||0.5;
     uArr[o+14]=e.x||0; uArr[o+15]=e.y||0; uArr[o+35]=e.mask||0;
