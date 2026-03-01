@@ -157,8 +157,6 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
   [OVERLAY] sceneRot: całe canvas obrócone o sceneRot → zgodność z GPU render
   [OVERLAY] N-gon: vertex przy angle=0 (zgodnie z ngon_sdf), bez -π/2 offsetu
   [UI]      snap w node context; rafał + ziarno z wartościami (klikalne)
-  [UI]      LOCK RAFAŁA: lock na końcu każdego randomizowalnego parametru (rafal/random respektują lock)
-  [HISTORY]  SAVE HISTORY toggle (y): wyłącza auto-snapshoty, zostają tylko manualne „snap”
   [CLEANUP] usunięto dead code: lists_rama
   [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 512×512, compute pass per-frame
@@ -240,6 +238,9 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
   --col-stx: #f0c040;
 }
 
+  .lk{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;border:1px solid rgba(255,255,255,.18);border-radius:6px;font:11px/1 ui-monospace,monospace;color:rgba(255,255,255,.75);user-select:none;}
+  .lk--on{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.30);color:rgba(255,255,255,.95);}
+
 /* ── 2. RESET ────────────────────────────────────────────────────────── */
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
 canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
@@ -276,8 +277,6 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .row--active .row-lbl  { color: rgba(255,255,255,0.92); }
 .row--active .row-val  { color: rgba(255,255,255,0.80); }
 .row--active .row-icon { color: var(--txt-mid); }
-.row-lock { width: 20px; flex-shrink: 0; text-align: center; color: var(--txt-dim); cursor: pointer; padding-left: 0; padding-right: 0; font-size: 12px; opacity: 0.9; display: flex; align-items: center; justify-content: center; }
-.row-lock--on { color: var(--col-random); opacity: 1; }
 .row--active .kb { border-color: rgba(255,255,255,0.55); color: rgba(255,255,255,0.92); }
 .row--active .kb--tpx,
 .row--active .kb--xpt,
@@ -561,6 +560,18 @@ const RECOMPUTE_PROPS = new Set([
   'iShape','iLtype','iLimitA','gravStr','xptExcludes'
 ]);
 
+// Rafal Randomization locks (per-node, per-prop)
+const RAFAL_LOCKABLE_PROPS = new Set([
+  // TPX
+  'bits','seed','words','steps','stepLen','angle','twist','resetH','head','palSeed','drawMode','colMode',
+  // XPT
+  'gravStr','iShape','iLtype','iLimitA'
+]);
+function ensureNodeLocks(n){ if(n && !n.lock) n.lock = {}; }
+function isLocked(n, prop){ return !!(n?.lock && n.lock[prop]); }
+function toggleLock(n, prop){ ensureNodeLocks(n); n.lock[prop] = !n.lock[prop]; }
+
+
 
 
 const PROP_DEF = {
@@ -634,9 +645,8 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
-
   panX:-0.0420, panY:-0.0184, zoom:3.9624, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
-  accumulate:false, saveHistory:true, accClear:true, computing:true, computeProgress:0,
+  accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
@@ -652,6 +662,7 @@ const state = {
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
+  saveHistory:true,
   renderProps: []
 };
 
@@ -966,13 +977,12 @@ function historySnap() {
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
     panX: state.panX, panY: state.panY, zoom: state.zoom,
-    saveHistory: state.saveHistory,
   };
 }
 
 function snapshot(force=false) {
   if (historyLock) return;
-  if (!force && !state.saveHistory) return;
+  if (!state.saveHistory && !force) return;
   historyIdx++;
   history[historyIdx] = historySnap();
 
@@ -988,6 +998,7 @@ function applySnap(snap, newIdx) {
   historyLock = true;
   if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
+  ecs.nodes.forEach(n=>ensureNodeLocks(n));
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
   });
@@ -1000,7 +1011,6 @@ function applySnap(snap, newIdx) {
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
-  if (snap.saveHistory !== undefined) state.saveHistory = snap.saveHistory;
   syncECS(true); renderUI();
   historyLock = false;
 }
@@ -1181,7 +1191,7 @@ function addNode(type) {
     name  = 'xtp ' + typeCount;
     props = { gravStr:0.5, x:0, y:0, iShape:1, iLtype:1, iLimitA:0.5 };
   }
-  const newNode = { id, type, active:true, name, props, locks:{} };
+  const newNode = { id, type, active:true, name, props, lock:{} };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
@@ -1210,45 +1220,33 @@ function deleteNode(index) {
 }
 
 
-// ── Rafał randomization locks ─────────────────────────────────────────
-// Per-node locks: n.locks[propKey] = true  → rafal/random ignores this prop.
-const RAFAL_PROPS = {
-  tpx: new Set(['bits','seed','words','steps','stepLen','angle','twist','resetH','head','palSeed','drawMode','colMode']),
-  xpt: new Set(['gravStr','iShape','iLtype','iLimitA']),
-  stx: new Set([]),
-};
-function isRafalProp(n, propKey){ return !!(RAFAL_PROPS[n?.type] && RAFAL_PROPS[n.type].has(propKey)); }
-function isLocked(n, propKey){ return !!(n && n.locks && n.locks[propKey]); }
-function toggleLock(n, propKey){
-  if (!n) return;
-  n.locks = n.locks || {};
-  n.locks[propKey] = !n.locks[propKey];
-}
-
 function randomizeNode(n) {
   if (!n) return;
-  snapshot();
+  snapshot(); // obeys saveHistory toggle (unless user forced snapshot elsewhere)
+  ensureNodeLocks(n);
+
   if (n.type === 'tpx') {
-    if (!isLocked(n,'bits'))    n.props.bits    = Math.floor(Math.random() * lists.bits.length);
-    if (!isLocked(n,'seed'))    n.props.seed    = Date.now()>>>0;
-    if (!isLocked(n,'words'))   n.props.words   = 50 + Math.floor(Math.random()*500);
-    if (!isLocked(n,'steps'))   n.props.steps   = 200 + Math.floor(Math.random()*2000);
-    if (!isLocked(n,'stepLen')) n.props.stepLen = 0.005 + Math.random()*0.08;
-    if (!isLocked(n,'angle'))   n.props.angle   = Math.random()*360;
-    if (!isLocked(n,'twist'))   n.props.twist   = Math.random()>0.5;
-    if (!isLocked(n,'resetH'))  n.props.resetH  = Math.random()>0.5;
-    if (!isLocked(n,'head'))    n.props.head    = Math.random()*360;
-    if (!isLocked(n,'palSeed')) n.props.palSeed = Date.now()>>>0;
+    if (!isLocked(n,'bits'))     n.props.bits     = Math.floor(Math.random() * lists.bits.length);
+    if (!isLocked(n,'seed'))     n.props.seed     = Date.now()>>>0;
+    if (!isLocked(n,'words'))    n.props.words    = 50 + Math.floor(Math.random()*500);
+    if (!isLocked(n,'steps'))    n.props.steps    = 200 + Math.floor(Math.random()*2000);
+    if (!isLocked(n,'stepLen'))  n.props.stepLen  = 0.005 + Math.random()*0.08;
+    if (!isLocked(n,'angle'))    n.props.angle    = Math.random()*360;
+    if (!isLocked(n,'twist'))    n.props.twist    = Math.random()>0.5;
+    if (!isLocked(n,'resetH'))   n.props.resetH   = Math.random()>0.5;
+    if (!isLocked(n,'head'))     n.props.head     = Math.random()*360;
+    if (!isLocked(n,'palSeed'))  n.props.palSeed  = Date.now()>>>0;
     if (!isLocked(n,'drawMode')) n.props.drawMode = Math.floor(Math.random() * lists.draw.length);
     if (!isLocked(n,'colMode'))  n.props.colMode  = Math.floor(Math.random() * lists.col.length);
-    if (!isLocked(n,'palSeed')) n.colors = genPalColors(n.props.palSeed);
+
+    n.colors = genPalColors(n.props.palSeed);
     clampWords(n);
     syncECS(true);
   } else if (n.type === 'xpt') {
-    if (!isLocked(n,'gravStr')) n.props.gravStr = 0.05 + Math.random()*1.5;
-    if (!isLocked(n,'iShape'))  n.props.iShape  = Math.floor(Math.random() * (lists.shape.length - 1)) + 1;
-    if (!isLocked(n,'iLtype'))  n.props.iLtype  = 1 + Math.floor(Math.random() * 2);
-    if (!isLocked(n,'iLimitA')) n.props.iLimitA = +(0.1 + Math.random() * 1.4).toFixed(3);
+    if (!isLocked(n,'gravStr'))  n.props.gravStr = 0.05 + Math.random()*1.5;
+    if (!isLocked(n,'iShape'))   n.props.iShape  = Math.floor(Math.random() * (lists.shape.length - 1)) + 1;
+    if (!isLocked(n,'iLtype'))   n.props.iLtype  = 1 + Math.floor(Math.random() * 2);
+    if (!isLocked(n,'iLimitA'))  n.props.iLimitA = +(0.1 + Math.random() * 1.4).toFixed(3);
     syncECS(true);
   }
   renderUI();
@@ -1410,13 +1408,12 @@ function buildList(stack) {
       { type:'action', key:'h', label:'howaj', value:'TX 888 PL', noLR:true, act:'hud' },
       { type:'toggle', key:'i', label:'inwestygacja',
         get:()=>state.showGrid, set:v=>{ state.showGrid=v; syncECS(false); } },
+      { type:'toggle', key:'y', label:'save history',
+        get:()=>state.saveHistory, set:v=>{ state.saveHistory=v; } },
       { type:'action', key2:['z','x'], label:'historia',
         value:`${historyIdx+1}/${Math.max(history.length,1)}`,
         lrFn:d=>historyStep(d), noEnter:true },
       { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
-      { type:'toggle', key:'y', label:'save history',
-        get:()=>state.saveHistory,
-        set:v=>{ state.saveHistory=v; } },
     ]);
     push([
       { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx',
@@ -1551,9 +1548,6 @@ function buildList(stack) {
         value:`${historyIdx+1}/${Math.max(history.length,1)}`,
         lrFn:d=>historyStep(d), noEnter:true },
       { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
-      { type:'toggle', key:'y', label:'save history',
-        get:()=>state.saveHistory,
-        set:v=>{ state.saveHistory=v; } },
     ]);
     push([
       { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
@@ -1565,7 +1559,7 @@ function buildList(stack) {
     NODE_PROPS[n.type].forEach(pKey => {
       if (pKey.startsWith('_sep_')) { if (grp.length) { push([...grp]); grp=[]; } return; }
       const pd = PROP_DEF[pKey];
-      const base = { label:pd.lbl, _prop:pKey, _ni:ni, _lockable:isRafalProp(n,pKey) };
+      const base = { label:pd.lbl, _prop:pKey, _ni:ni, _lockable: RAFAL_LOCKABLE_PROPS.has(pKey) };
       const keys = pd.keys || [];
       if (pd.type === 'action') {
         const extraVal = (pKey==='seed') ? { value:()=>String(n.props.seed>>>0).slice(-6) }
@@ -1657,7 +1651,7 @@ const ACTIONS = {
     snapshot();
     const n = ecs.nodes[r._ni ?? ecs.listCursor];
     if (!n) return;
-    if (r._prop==='seed')    if (!isLocked(n,'seed'))    n.props.seed    = Date.now()>>>0;
+    if (r._prop==='seed')    n.props.seed    = Date.now()>>>0;
     if (r._prop==='palSeed') { n.props.palSeed=Date.now()>>>0; n.colors=genPalColors(n.props.palSeed); }
     syncECS(true); renderUI();
   },
@@ -1784,13 +1778,22 @@ function renderUI() {
     if (active) cls += ' row--active';
     if (muted)  cls += ' row--muted';
     if (r.type === 'header') cls += ' row--stat';
-    const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
-    const icon = r.icon ? `<span class="row-icon" ${r.iconAttrs||''}>${r.icon}</span>` : '<span class="row-icon"></span>';
-    const lock = r._lockable ? (()=>{ const n=ecs.nodes[r._ni ?? r.nodeIdx ?? ecs.listCursor]; const pk=r._prop; const on=isLocked(n,pk); const glyph=on?'🔒':'·'; const cls=on?'row-lock row-lock--on':'row-lock'; return `<span class="${cls}" data-zone="lock" data-lock-ni="${r._ni ?? r.nodeIdx ?? ecs.listCursor}" data-lock-prop="${pk}" title="LOCK RAFAŁA">${glyph}</span>`; })() : '<span class="row-lock"></span>';
     const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
     const skAttr = singleKey ? ' data-single-key="1"' : '';
     const layerAttr = r._nodeRow ? ' data-is-layer="1"' : '';
-    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(r.label||'')}</span><span class="${valCls}" data-zone="value">${val}</span>${lock}${icon}</div>`;
+    let iconInner = r.icon ? String(r.icon) : '';
+    let iconAttrs = r.iconAttrs || '';
+    let lockHtml = '';
+    if (r._lockable) {
+      const n = ecs.nodes[r._ni ?? r.nodeIdx ?? ecs.listCursor];
+      ensureNodeLocks(n);
+      const locked = !!n?.lock?.[r._prop];
+      lockHtml = `<span class="lk ${locked?'lk--on':''}" data-zone="lock" title="LOCK RAFAŁA">${locked?'L':' '}</span>`;
+    }
+    const icon = (iconInner || lockHtml)
+      ? `<span class="row-icon" ${iconAttrs}>${iconInner}${lockHtml}</span>`
+      : '<span class="row-icon"></span>';
+    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(r.label||'')}</span><span class="${valCls}" data-zone="value">${val}</span>${icon}</div>`;
   }
 
   let html = '';
@@ -2163,19 +2166,7 @@ hud.addEventListener('pointerdown', e => {
   }
 
   const rowEl = e.target.closest('[data-ri]');
-  if 
-  // Lock toggle (LOCK RAFAŁA) on prop rows
-  const lockEl = e.target.closest('[data-lock-prop]');
-  if (lockEl) {
-    snapshot();
-    const ni = +lockEl.dataset.lockNi;
-    const pk = lockEl.dataset.lockProp;
-    const n  = ecs.nodes[ni];
-    if (n && isRafalProp(n, pk)) { toggleLock(n, pk); }
-    renderUI(); return;
-  }
-
-(!rowEl) return;
+  if (!rowEl) return;
   const ri = +rowEl.dataset.ri;
   const flat = state.uiFlat || [];
   const r = flat[ri];
@@ -2184,6 +2175,15 @@ hud.addEventListener('pointerdown', e => {
   // Determine click zone
   const zoneEl = e.target.closest('[data-zone]');
   const zone   = zoneEl?.dataset.zone ?? 'label';  // default: label
+
+  // Zone: lock (LOCK RAFAŁA) — do not trigger row action
+  if (zone === 'lock') {
+    ecs.ui.cursor = ri;
+    const n = ecs.nodes[r._ni ?? r.nodeIdx ?? ecs.listCursor];
+    if (n && r._prop) { toggleLock(n, r._prop); }
+    renderUI();
+    return;
+  }
 
   // Zone: label → just focus, no action
   if (zone === 'label') {
@@ -2237,15 +2237,26 @@ canvas.addEventListener("pointerdown", e => {
     e.preventDefault();
     return;
   }
-  if (e.button === 0) { // left → set position of focused layer (TPX/XPT)
+
+  // left click → MOVE ACTIVE NODE (focused layer)
+  if (e.button === 0) {
     const selNode = ecs.nodes[ecs.listCursor];
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
-      snapshot();
+      const rect = canvas.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
+      const ny = 1 - (e.clientY - rect.top) / rect.height * 2;
       const asp = canvas.width / canvas.height;
-      selNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX;
-      selNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY;
-      syncECS(true); renderUI();
-      if (state.showGrid) drawInspect();
+      const wx = (nx * asp) / state.zoom - state.panX;
+      const wy = (ny) / state.zoom - state.panY;
+
+      snapshot(); // obeys saveHistory toggle
+      selNode.props.x = wx;
+      selNode.props.y = wy;
+      draggingNode = null; // no drag, only click-set
+      syncECS(true);
+      renderUI();
+      e.preventDefault();
+      return;
     }
   }
 });
@@ -2263,6 +2274,14 @@ canvas.addEventListener("pointermove", e => {
     // overlay must follow camera during pan
     drawInspect();
     return;
+  }
+  if (draggingNode && e.buttons===1) {
+    const asp = canvas.width / canvas.height;
+    draggingNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX;
+    draggingNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY;
+    syncECS(true); renderUI();
+  } else if (e.buttons===1 && !e.target.closest('.hud')) {
+    // left drag without node = nothing (middle mouse is pan now)
   }
   lastX = e.clientX; lastY = e.clientY;
 });
