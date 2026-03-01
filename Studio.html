@@ -28,154 +28,144 @@ Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa j
 */
 
 /* ═══════════════════════════════════════════════════════════════════════
- TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA (zgodna z kodem v17 RC)
+ TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA
  * ═══════════════════════════════════════════════════════════════════════
  *
- * TYPY WARSTW / WĘZŁÓW (ECS):
- *   TPX (Tempolux) = światło  = generator bitów + emitter + materiał rysowania
- *   XPT (Xulopmet) = dziura   = grawiton / punkt przyciągania
- *   (STX/Septix było kiedyś — w v17 usunięte z ECS i z UI; granice są „wrodzone”
- *    na TPX/XPT jako iShape/iLtype/iLimitA + globalna Rama)
+ * TYPY WARSTW:
+ *   TPX  (Tempolux) = światło  = bitgen + emitter + material w jednym
+ *   XPT  (Xulopmet) = dziura   = grawiton / punkt przyciągania
+ *   STX  (Septix)   = septix   = granica / kształt odbicia lub pochłaniania
  *
- * SHADER / GPU PIPELINE:
- *   WebGPU. Sloty sprzętowe:
- *     - emitters[8]  (TPX 0..7)
- *     - gravs[8]     (XPT 0..7)
- *     - limits[16]   (0..7 = XPT limity, 8..15 = TPX limity; dodatkowo „Rama” może użyć slotu 15)
+ * SHADER:
+ *   WebGPU, max 8 kanałów każdego typu (hardware limit)
+ *   MAX_PTS pts/kanał (user preset: 256k/512k/1M/2M), domyślnie 1M
+ *   posBuf = 8 * MAX_PTS * 16 bajtów
+ *   compute: Rnd / Fibo / Meta(LFSR) / TPX-machine / Zero / Jeden / Zebra / PI / Harm
+ *     - Rnd/Fibo/Meta/Zero/Jeden/Zebra: czysto GPU
+ *     - TPX/PI: CPU → cpuBitsBuf → GPU (TPXMachine / PIGenerator)
+ *     - Harm: bit = sign(sin(i * 2π * (word+1) / steps)) — każde słowo to harmoniczna
+ *   render: line-list lub point-list, 10 trybów koloru
+ *   present: accumulation buffer, grid bg, tryby mirror (brak/X/XY/Kald)
  *
- *   Budżet pamięci (per kanał = per TPX):
- *     MAX_PTS preset: 256k / 512k / 1M / 2M / 8M (domyślnie 1M)
- *     MAX_PTS dotyczy maksymalnej liczby punktów (words*steps) na aktywny strumień.
- *     clampWords(): words auto-clamp do floor(MAX_PTS / steps).
- *     Zmiana presetu pts = pełne reinitGPU (bufory + pipeline).
+ * UKŁAD WSPÓŁRZĘDNYCH:
+ *   Świat: X+ = prawo, Y+ = dół (canvas konwencja)
+ *   NDC w render shaderze: Y bez negacji → NDC Y+ = matematyczna góra
+ *   Present shader: UV.y = p.y*0.5+0.5 → flip przy wyświetleniu
+ *   Efekt: render shader i present shader razem dają poprawny obraz
+ *         (dwa flipy się niwelują) — overlay i GPU są zgodne
+ *   UWAGA EKSPORT: copyTextureToBuffer czyta raw accTex bez flipa present shadera
+ *         → eksport jest pionowo odbity względem ekranu (znany, nie ruszać)
  *
- *   Generatory bitów (TPX.props.bits, lists.bits):
- *     Rnd / Fibo / Meta / Zero / Jeden / Zebra / Harm  → czysto GPU
- *     TPX / PI → CPU generator (TPXMachine / PIGenerator) → upload do GPU
+ * PIPELINE DIRTY FLAGS:
+ *   computing       — trwa chunked compute (2000 words/frame)
+ *   computeProgress — ile words już obliczone (0..maxWords)
+ *   accClear        — jednorazowy clear accTex przy następnym render pass
+ *   redrawAll       — przerysuj od word 0 bez recompute (po pan/zoom/colMode)
+ *   presentDirty    — uruchom present pass bez nowych pikseli
+ *   accumulate      — user toggle: blokuje ustawienie accClear w syncECS
  *
- *   Render:
- *     - drawMode: Linie / Punkty / Plusy / 0/1 (line-list/point-list wg trybu)
- *     - colMode: Napięcie / Paleta / Szarość / ... / Hue / XYZ
- *     - blend: Alfa / Add / Multiply / Screen / Min / Max
- *     - present: accTex → ekran (zależnie od bgMode i mirror)
+ *   syncECS(true)  → computing=true, computeProgress=0, [accClear jeśli !accumulate]
+ *   syncECS(false) → redrawAll=true,                    [accClear jeśli !accumulate]
+ *   canvas resize  → redrawAll=true (bez accClear)
  *
- * UKŁAD WSPÓŁRZĘDNYCH / VIEW:
- *   „Świat” jest w jednostkach umownych (x,y w propsach i w state.panX/panY).
- *   Pan i zoom są parametrami widoku (nie zmieniają historii słów, tylko rzut).
- *   Overlay (ov canvas) jest obracany o sceneRot tak, żeby UI-inwestygacja zgadzała się z GPU renderem.
+ *   Tryby pętli per-frame:
+ *   COMPUTE: compute chunk → render chunk do accTex (loadOp=load, append)
+ *   REDRAW:  render all od 0 do computeProgress (loadOp=clear jeśli accClear)
+ *   IDLE:    tylko present pass jeśli presentDirty, potem zero GPU calls
  *
- * GRANICE (LIMITS):
- *   Każdy TPX i XPT ma własną „wrodzoną” granicę inspekcji/oddziaływania:
- *     iShape  = 0 brak, 1 koło, 3..12 N-gon (zgodne z ngon_sdf)
- *     iLtype  = Wolny / Ściana (odbicie) / Dziura (pochłanianie)
- *     iLimitA = promień / rozmiar (skala)
- *   Dodatkowo istnieje globalna „Rama” (state.ramaMode: Wolny / Odbicie / Dziura).
+ * ARCHITEKTURA ECS:
+ *   ecs.nodes = [{id, type:'tpx'|'xpt'|'stx', active, name, props, [colors]}]
+ *   engine.emitters[8], engine.gravs[8], engine.limits[8]
+ *   syncECS() → mapuje nodes na sloty GPU, buduje maski połączeń
  *
- * POLE (FIELD / TEMPERATURA / GRADIENT):
- *   FIELD_RES=512. Gdy fieldStr>0:
- *     accTex → Sobel → gradBuf (512×512) per-frame
- *     compute per-step próbuje gradBuf i lekko steruje krokiem (GPU→GPU).
- *   Uwaga: to jest warstwa eksperymentalna i ma działać bez psucia bazowego rysunku.
- *
- * PIPELINE / DIRTY FLAGS (sens działania pętli):
- *   state.computing       — trwa chunked compute (porcjami)
- *   state.computeProgress — ile słów już policzone (0..words)
- *   state.accClear        — jednorazowy clear akumulacji przy następnym przerysowaniu
- *   state.redrawAll       — przerysuj od zera bez recompute (np. pan/zoom/kolor)
- *   state.presentDirty    — odśwież present pass bez nowych pikseli
- *   state.accumulate      — user toggle: gdy true, syncECS nie czyści accTex
- *
- *   syncECS(true)  → start compute, computeProgress=0, [accClear jeśli !accumulate]
- *   syncECS(false) → tylko redraw (bez recompute),         [accClear jeśli !accumulate]
- *
- * ARCHITEKTURA ECS (minimum prawdy):
- *   ecs.nodes = [{id, type:'tpx'|'xpt', active, name, props, colors?}]
- *   engine.emitters[8], engine.gravs[8], engine.limits[16]
- *   syncECS() mapuje nodes na sloty GPU + buduje maski połączeń
- *
- * TPX PROPS (grupy):
+ * TPX PROPS (3 grupy danych):
  *   [GEN]  bits, seed
  *   [EMIT] words, steps, stepLen, angle, twist, resetH, pulsar, x, y, head
  *   [MAT]  drawMode, colMode, blend, alpha, lod, palSeed
- *   [LIM]  iShape, iLtype, iLimitA
- *   [CONN] xptExcludes[] (domyślnie połączone ze wszystkimi XPT)
+ *   [CONN] xptExcludes[], gtzExcludes[] — domyślnie wszystkie połączone
  *
- * XPT PROPS:
- *   gravStr, x, y, iShape, iLtype, iLimitA
+ * XPT PROPS: gravStr, x, y
+ * STX PROPS: shape, ltype, limitA, limitB, x, y
  *
- * HISTORIA (snapshot tape):
- *   history[] trzyma „snap” sceny + widoku, historyIdx = „teraz”.
- *   snapshot() jest wywoływany świadomie (np. eksporty) — nie przy każdym pan/zoom.
- *   HISTORY_MAX=1991 (cap z odcięciem najstarszych).
+ * PAMIĘĆ:
+ *   words auto-clamp do floor(MAX_PTS / steps) — bez crashy
+ *   zmiana presetu pts reinicjalizuje shadery + bufory (reinitGPU)
+ *   footer: X/8 │ Yk pts │ max Zk/em + ~MB dla aktywnego presetu
+ *         + zoom, x, y widoku (panX/panY w jednostkach świata)
  *
- * EKSPORT (on-demand z historii — bez trzymania tekstur w tle):
- *   - PNG       (bieżąca klatka)
- *   - Klisza    (N klatek historii w siatce do 2048×2048)
- *   - Naświetlisza (N klatek, lighter blend, pełny viewport)
- *   - Nagranie  (WebM, cała historia, MediaRecorder; fps 12/24/30/60)
- *   - .TPX      (czytelny tekst + RAW JSON na końcu; import czyta RAW)
- *   Ważne: eksporty robią snapshot() na wejściu, więc „to co widzisz” trafia do historii.
+ * NAWIGACJA UI:
+ *   ↑↓         — poruszanie po liście / wierszach propów
+ *   Enter      — lista→props / akcja
+ *   Esc        — props→lista
+ *   ←→         — zmiana wartości
+ *   Middle drag — pan
+ *   Left drag (poza HUD) — przesuwa node (jeśli ma x,y)
+ *   Scroll     — zoom
+ *   Z/X        — cofnij/naprzód w historii (do HISTORY_MAX=1991 klatek)
+ *   ,          — snapshot (dodaj klatkę do historii)
+ *   1/2/3      — dodaj TPX/XPT/STX (numerowane 1–8)
+ *   Del        — usuń node
+ *   H          — toggle HUD (mobile: zawsze widoczny przycisk "pokaż")
+ *   R          — randomizuj wszystkie węzły
+ *   '          — randomizuj aktywny node
+ *   I          — siatka inwestygacji on/off
+ *   S/E        — eksport .TPX / .PNG
  *
- * UI / NAWIGACJA (nowy framework — „lista + kontekst”):
- *   UI buduje płaską listę wierszy (state.uiFlat) na bazie ecs.ui.stack (kontekst).
- *   Zasada: WSZYSTKO przechodzi przez „wiersze”, a klawisze tylko wybierają wiersz i akcję.
- *
- *   Klawisze globalne:
- *     H            — toggle HUD
- *     Z / X        — wstecz / naprzód w historii (historyStep)
- *     ↑↓           — nawigacja po wierszach
- *     ←→           — zmiana wartości na aktywnym wierszu (lista/liczba/bool)
- *     Enter / Space— aktywuj wiersz (wejście w kontekst / akcja)
- *     Esc          — wyjście o jeden poziom kontekstu
- *     Del/Backspace— usuń node (gdy fokus na wierszu node)
- *
- *   Hotkeys per-row:
- *     Jeśli naciśniesz znak (np. 's'), UI szuka pierwszego wiersza, który ma ten klawisz w badge,
- *     i ustawia fokus / odpala akcję (zależnie od typu wiersza).
+ * EKSPORT:
+ *   .TPX        — sesja: czytelny tekst + RAW JSON za separatorem (import czyta tylko RAW)
+ *   .PNG obraz  — bieżąca klatka full-res
+ *   klisza 8×8  — 64 klatki historii → siatka 2048×2048px
+ *   naświetlisza— 64 klatki lighter blend → pełna rozdzielczość
+ *   wideo .WEBM — cała historia, 24fps, MediaRecorder VP9/VP8
+ *                 thumbnail wideo = ostatnia klatka historii
+ *   Nazwy plików zawierają sceneTag T{t}X{x}S{s} i datę, np. nagranie_T2X1S1_2026-02-23.webm
+ *   Wszystkie eksporty robią snapshot() na wejściu → bieżąca klatka zawsze w historii
  *
  * INWESTYGACJA (overlay):
- *   showGrid = adaptacyjna siatka (krok dobierany do zoom)
- *   osie + origin + glify węzłów (TPX/XPT) + dashed outline N-gon przy aktywnej granicy
+ *   Adaptacyjna siatka — step dobiera się do zoom (20–100px między liniami)
+ *   Etykiety z precyzją dopasowaną do MAJOR (0→4 miejsc po przecinku)
+ *   Osie X (niebieski) / Y (czerwony) / origin (biały punkt)
+ *   Węzły: ✻ TPX (krzyżyk + strzałka kierunku head), ⦵ XPT (kółko + crosshair),
+ *          ⧇ STX (przerywana granica kształtu) — glify zawsze widoczne,
+ *          bold + nazwa przy zaznaczonym
+ *
+ * THUMBNAILS TPX (badge):
+ *   Gradient h0→h1→h2 odzwierciedla tryb koloru (colMode):
+ *   0=Napięcie (niebieski→biały→czerwony), 1=Paleta (seed), 2=Szarość,
+ *   3=Młotek (czerwony→amber), 4=Zebra (B/W/B), 5=Kwas (zielony→magenta),
+ *   6=Kwant (indygo→cyan), 7=Bit (ciemny→jasny), 8=BitInv (jasny→ciemny),
+ *   9=Hue (stabilny kolor streamu z LUT)
+ *   Border orange = blend Add; glyph ─/· ; jasność = alpha
  *
  * INVARIANTY:
- *   max 8 TPX i max 8 XPT (guard w addNode)
- *   clampWords chroni GPU przed overflow MAX_PTS
- *   eksport nie odpala w tle — renderuje „z historii” i wraca do stanu live po zakończeniu
+ *   max 8 aktywnych TPX / XPT / STX (hard GPU limit, guard w addNode)
+ *   Klik w prop-row → cursor re-sync po buildRenderProps (brak utraty focusu)
+ *   stream.getTracks().stop() po zakończeniu nagrania (brak ghost tracków)
  * ═══════════════════════════════════════════════════════════════════════ */
 /*
 
  ══════════════════════════════════════════════════════════════════════
- CHANGELOG (v17 RC)
+ CHANGELOG
  ══════════════════════════════════════════════════════════════════════
- v17 RC | 2026-03-01 | Rafał + Amanda
-  [UI]      Nowy framework: UI budowane jako płaska lista wierszy + stos kontekstów (ecs.ui.stack).
-            Klawisze (↑↓←→ Enter/Esc) sterują WYŁĄCZNIE fokusem i wierszami; hotkey szuka wiersza po badge.
-            Del/Backspace usuwa node tylko gdy fokus jest na wierszu node.
-            Globalne: H (HUD), Z/X (historia).
-
-  [TYPES]   STX (Septix) usunięty z ECS i z UI — granice są wrodzone dla TPX/XPT:
-            iShape / iLtype / iLimitA + globalna Rama (state.ramaMode).
-
-  [DRAW]    drawMode:
-              2 = Plusy: 4 verts/pt (line-list), bit=1 → +, bit=0 → ─, aspect-corrected
-              3 = 0/1:   16 verts/pt (line-list), bit=0 → kółko (8 seg), bit=1 → kreska
-
+ v17 | 2026-03 | Rafał + Amanda
+  [EXPORT]  "do" row: brak "koniec", zawsze numer klatki; resolveToIdx(-1) → historyIdx
+  [DRAW]    drawMode 2 = Plusy: 4 verts/pt line-list, bit=1→+, bit=0→─; aspect-corrected
+  [DRAW]    drawMode 3 = 0/1: 16 verts/pt line-list, bit=0→kółko (8 seg), bit=1→kreska
   [COLOR]   colMode 10 = XYZ: R=posX, G=posY, B=bit (0.0 / 1.0)
-  [BLEND]   6 blend modes przez lists.blend + mkRPblend(entryPoint, topology, blendIdx)
-
-  [OVERLAY] sceneRot: overlay obracany jak scena (zgodność z GPU)
+  [BLEND]   6 blend modes via lists.blend: Alfa, Add, Multiply, Screen, Min, Max
+  mkRPblend(entryPoint, topology, blendIdx) — pattern dla nowych blend modes
+  [OVERLAY] sceneRot: całe canvas obrócone o sceneRot → zgodność z GPU render
   [OVERLAY] N-gon: vertex przy angle=0 (zgodnie z ngon_sdf), bez -π/2 offsetu
-  [OVERLAY] drawInspect: dashed outline N-gon dla TPX/XPT z aktywną granicą
-
-  [FIELD]   Gradient (FIELD_RES=512): accTex → Sobel → gradBuf; particle compute próbuje gradBuf
-            i lekko steruje krokiem (skok 0.01; level-0). Inwestygacja: heatmap + strzałki, fix y-flip.
-
-  [EXPORT]  On-demand export z historii:
-            - renderFramesFromHistory() iteruje po snapshotach, renderuje i łapie klatki bez cache tekstur
-            - Klisza / Naświetlisza / Nagranie / PNG / .TPX / Import
-            - „do” row: brak „koniec” — zawsze numer klatki; resolveToIdx(-1) = historyIdx
-
-  [MEM]     PTS preset: 256k/512k/1M/2M/8M; words auto-clamp = floor(MAX_PTS/steps)
+  [UI]      snap w node context; rafał + ziarno z wartościami (klikalne)
+  [CLEANUP] usunięto dead code: lists_rama
+  [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
+  [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 512×512, compute pass per-frame
+  [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU); skok 0.01; level-0 only
+  [FIELD]   inwestygacja: heatmap ImageData + strzałki kierunku; fix y-flip
+  [NGON]    STX (Septix) usunięty — XPT i TPX dostają innate granicę iShape/iLtype/iLimitA
+  [NGON]    GPU: lm[16] (XPT:0-7, TPX:8-15, Rama:15=AABB); tr[] na float 176
+  [NGON]    shapes: 0=Brak 1=Koło 3-12=N-gon (ngon_sdf+ngon_reflect); 255=AABB Rama
+  [NGON]    drawInspect: dashed N-gon outline dla TPX/XPT z aktywną granicą
  ══════════════════════════════════════════════════════════════════════
 */
 
@@ -590,7 +580,7 @@ const PROP_DEF = {
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['c'] },
   ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
-  // Legacy note: limitA/limitB zostały po dawnych eksperymentach (obecnie używamy iLimitA)
+  // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
   limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
@@ -2008,8 +1998,9 @@ function drawInspect() {
         ovCtx.arc(cx, cy, r, 0, Math.PI * 2);
       } else {
         const N = Math.max(3, shape);
+        const off = (Math.PI * 2) / (2 * N); // align with ngon_sdf (flat side at angle=0)
         for (let k = 0; k < N; k++) {
-          const a = (k / N) * Math.PI * 2;
+          const a = (k / N) * Math.PI * 2 + off;
           const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
           if (k === 0) ovCtx.moveTo(px, py); else ovCtx.lineTo(px, py);
         }
