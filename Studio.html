@@ -629,6 +629,8 @@ const state = {
     nagranie:     { fpsIdx:1, from:0, to:-1 },  // to:-1 = ostatnia
     klisza:       { framesIdx:2, to:-1 },
     naswietlisza: { framesIdx:2, to:-1 },
+    eksport:      { from:0, to:-1 },
+    import:       { from:0, to:-1 },
   },
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
@@ -996,11 +998,16 @@ function cycleRama(dir) {
   syncECS(true); renderUI();
 }
 
-function exportTpx() {
+function exportTpx(cfg) {
+  const c      = cfg || state.exportCfg.eksport;
+  const maxIdx = historyIdx;
+  const from   = Math.max(0, c.from ?? 0);
+  const to     = (c.to < 0) ? maxIdx : Math.min(c.to, maxIdx);
+  const fFrom  = Math.min(from, to), fTo = Math.max(from, to);
   const lines = [];
   lines.push('TEMPOLUX SESSION');
   lines.push('================');
-  lines.push(`historia: ${historyIdx + 1} klatek`);
+  lines.push(`historia: ${fTo - fFrom + 1} klatek (${fFrom+1}–${fTo+1} z ${maxIdx+1})`);
   lines.push('');
 
   const snapToLines = (snap, idx) => {
@@ -1044,14 +1051,15 @@ function exportTpx() {
     return out.join('\n');
   };
 
-  for (let i = 0; i <= historyIdx; i++) {
-    if (history[i]) lines.push(snapToLines(history[i], i));
+  for (let i = fFrom; i <= fTo; i++) {
+    if (history[i]) lines.push(snapToLines(history[i], i - fFrom));
   }
 
   // Dołącz surowy JSON na końcu (do importu)
   lines.push('');
   lines.push('=== RAW (nie edytuj poniżej tej linii) ===');
-  lines.push(JSON.stringify({ version:1, history: history.slice(0, historyIdx + 1), historyIdx }));
+  const slicedHistory = history.slice(fFrom, fTo + 1);
+  lines.push(JSON.stringify({ version:1, history: slicedHistory, historyIdx: slicedHistory.length - 1 }));
 
   const blob = new Blob([lines.join('\n')], { type:'text/plain' });
   const a = document.createElement('a');
@@ -1060,7 +1068,7 @@ function exportTpx() {
   a.click(); URL.revokeObjectURL(a.href);
 }
 
-function importTpx() {
+function importTpx(cfg) {
   const input = document.createElement('input');
   input.type = 'file'; input.accept = '.tpx,application/json,text/plain';
   input.onchange = e => {
@@ -1077,9 +1085,14 @@ function importTpx() {
           : text.trim();
         const payload = JSON.parse(jsonStr);
         if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
+        const ic   = cfg || state.exportCfg.import;
+        const iMax = payload.history.length - 1;
+        const iFrom = Math.max(0, ic.from ?? 0);
+        const iTo   = (ic.to < 0) ? iMax : Math.min(ic.to, iMax);
+        const slice = payload.history.slice(Math.min(iFrom,iTo), Math.max(iFrom,iTo) + 1);
         history.length = 0;
-        payload.history.forEach(s => history.push(s));
-        historyRestore(payload.historyIdx ?? history.length - 1);
+        slice.forEach(s => history.push(s));
+        historyRestore(slice.length - 1);
       } catch(err) { alert('Błąd importu: ' + err.message); }
     };
     reader.readAsText(file);
@@ -1420,7 +1433,9 @@ function buildList(stack) {
     const expPct = state.exportPct;
     push([
       { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
-      { type:'action', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport', value:'.TPX', noLR:true, act:'export' },
+      { type:'nav', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport',
+        value: (() => { const c=state.exportCfg.eksport; const maxH=Math.max(0,historyIdx); const t=(c.to<0)?maxH:Math.min(c.to,maxH); return `${c.from+1}→${t+1} .TPX ›`; })(),
+        ctx:{type:'export', act:'eksport'} },
       { type:'action', key:'e', info:{char:'e',color:'var(--col-export)'}, label:'obraz', value:expPct??'.PNG', hl:expPct!==null, noLR:true, act:'exportpng' },
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'klisza',
         value: expPct ?? `${lists.expFrames[state.exportCfg.klisza.framesIdx]}kl ›`,
@@ -1447,15 +1462,17 @@ function buildList(stack) {
     const maxH  = Math.max(0, historyIdx);  // 0-based max index
     const fmtKl = v => v < 0 ? 'koniec' : String(v + 1);  // display 1-based
 
-    if (act === 'nagranie') {
+    if (act === 'nagranie' || act === 'eksport' || act === 'import') {
       push([
-        { type:'list',   key:'f',  label:'fps',  opts:lists.expFps,
-          get:()=>cfg.fpsIdx, set:v=>{cfg.fpsIdx=v;} },
-        { type:'number', key:'[',  label:'od',   step:1, min:0, max:maxH,
+        ...(act === 'nagranie' ? [
+          { type:'list', key:'f', label:'fps', opts:lists.expFps,
+            get:()=>cfg.fpsIdx, set:v=>{cfg.fpsIdx=v;} },
+        ] : []),
+        { type:'number', key:'[', label:'od', step:1, min:0, max:maxH,
           get:()=>Math.max(0, cfg.from??0),
           set:v=>{ cfg.from=Math.round(v); if((cfg.to>=0)&&cfg.from>cfg.to) cfg.to=cfg.from; },
           fmt:v=>String(v+1) },
-        { type:'number', key:']',  label:'do',   step:1, min:-1, max:maxH,
+        { type:'number', key:']', label:'do', step:1, min:-1, max:maxH,
           get:()=>cfg.to??-1,
           set:v=>{ cfg.to=Math.round(v); if(cfg.to>=0&&cfg.from>cfg.to) cfg.from=cfg.to; },
           fmt:fmtKl },
@@ -1472,10 +1489,10 @@ function buildList(stack) {
       ]);
     }
 
+    const startVal = expPct ?? (act==='nagranie' ? '.WEBM' : act==='eksport'||act==='import' ? '.TPX' : '.PNG');
     push([
       { type:'action', key:'Enter', label:'start',
-        value: expPct ?? (act==='nagranie' ? '.WEBM' : '.PNG'),
-        hl: expPct !== null, noLR:true,
+        value: startVal, hl: expPct !== null, noLR:true,
         act:'startExport', _exportAct:act },
     ]);
   }
@@ -1598,9 +1615,11 @@ const ACTIONS = {
   startExport: (r) => {
     const act = r._exportAct;
     const cfg = state.exportCfg[act];
-    if (act==='nagranie')     exportNagranie(cfg);
+    if (act==='nagranie')          exportNagranie(cfg);
     else if (act==='klisza')       exportKlisza(cfg);
     else if (act==='naswietlisza') exportNaswietlisza(cfg);
+    else if (act==='eksport')      exportTpx(cfg);
+    else if (act==='import')       importTpx(cfg);
   },
 };
 
