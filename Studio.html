@@ -540,6 +540,7 @@ const RECOMPUTE_PROPS = new Set([
 //   [FIELD]   actionRow w globals z key2:[,] przez dispatchAction — nie w statstach
 //   [FIELD]   brak fieldMode — pole jest gradientem gęstości, siła=0 to wyłączenie
 //   [FIELD]   inwestygacja: heatmap + strzałki kierunku pola na overlay (async readback)
+//   [FIELD]   heatmap 512×512, fix y-flip (present shader odwraca texture y → overlay kompensuje)
 // ──────────────────────────────────────────────────────────────────────
 // v15 (experimental) — arrows viz, force field CPU prototype, fieldMode/fieldStr global
 // v12 — baza: WebGPU particle engine, 8 emitters, TPX/XPT/STX, UI system
@@ -611,7 +612,7 @@ const ecs = {
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
 
-const FIELD_RES = 128; // gradient field grid resolution (NxN)
+const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
   panX:-0.0420, panY:-0.0184, zoom:3.9624, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
@@ -1972,7 +1973,8 @@ function drawInspect() {
         // heat color: cold=blue → warm=red, matching accTex brightness → warmth
         const hue = (1 - mag) * 200; // high mag=red(0), low=blue(200)
         ovCtx.fillStyle = `hsla(${hue},100%,55%,${alpha.toFixed(3)})`;
-        ovCtx.fillRect(gx * cellW, gy * cellH, cellW + 0.5, cellH + 0.5);
+        // present shader flips texture y → invert gy to align with screen
+        ovCtx.fillRect(gx * cellW, (FIELD_RES - 1 - gy) * cellH, cellW + 0.5, cellH + 0.5);
       }
     }
     // arrow overlay for field direction (sparse grid, every 8 cells)
@@ -1984,10 +1986,11 @@ function drawInspect() {
         const vy = gradCpuData[(Math.floor(gy)*FIELD_RES+Math.floor(gx))*2+1];
         const mag = Math.sqrt(vx*vx + vy*vy) / maxM;
         if (mag < 0.05) continue;
-        const cx = (gx + 0.5) * cellW, cy = (gy + 0.5) * cellH;
+        const cx = (gx + 0.5) * cellW;
+        const cy = (FIELD_RES - 1 - gy + 0.5) * cellH; // same y-flip
         const len = Math.min(cellW * ARROW_STEP * 0.38, 14) * mag;
-        // gradient: atan2(-vy, vx) matches world→screen (y flipped)
-        const angle = Math.atan2(-vy, vx);
+        // in screen space (y-down) gradient direction is atan2(vy, vx)
+        const angle = Math.atan2(vy, vx);
         const ex = cx + Math.cos(angle) * len, ey = cy + Math.sin(angle) * len;
         ovCtx.strokeStyle = `rgba(255,255,255,${(0.5*mag).toFixed(3)})`;
         ovCtx.lineWidth = 0.8;
