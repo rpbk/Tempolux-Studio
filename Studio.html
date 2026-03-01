@@ -1778,6 +1778,7 @@ function renderUI() {
     if (active) cls += ' row--active';
     if (muted)  cls += ' row--muted';
     if (r.type === 'header') cls += ' row--stat';
+    const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
     const skAttr = singleKey ? ' data-single-key="1"' : '';
     const layerAttr = r._nodeRow ? ' data-is-layer="1"' : '';
