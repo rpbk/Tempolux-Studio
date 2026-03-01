@@ -626,9 +626,9 @@ const state = {
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   exportCfg: {
-    nagranie:     { fpsIdx:1 },       // 0=12 1=24 2=30 3=60
-    klisza:       { framesIdx:2 },    // 0=16 1=32 2=64 3=128
-    naswietlisza: { framesIdx:2 },    // 0=16 1=32 2=64 3=128
+    nagranie:     { fpsIdx:1, from:0, to:-1 },  // to:-1 = ostatnia
+    klisza:       { framesIdx:2, to:-1 },
+    naswietlisza: { framesIdx:2, to:-1 },
   },
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
@@ -717,22 +717,23 @@ function captureFrameGPU(forceTransBg = false) {
 
 // Iteruje przez ostatnie N klatek historii, renderuje każdą i oddaje ImageBitmap[].
 // Na koniec wraca do stanu sprzed eksportu.
-async function renderFramesFromHistory(N, onProgress, forceTransBg = false) {
-  const total = Math.min(N, historyIdx + 1);
+async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toIdx = -1) {
+  const endIdx  = (toIdx < 0 || toIdx > historyIdx) ? historyIdx : toIdx;
+  const total   = Math.min(N, endIdx + 1);
   if (total === 0) return [];
-  const savedIdx = historyIdx;
-  const liveSnap = historySnap(); // Zapisz aktualny "niezacommitowany" stan
-  const startIdx = Math.max(0, historyIdx - total + 1);
-  const frames = [];
+  const savedIdx  = historyIdx;
+  const liveSnap  = historySnap();
+  const startIdx  = Math.max(0, endIdx - total + 1);
+  const frames    = [];
   try {
-    for (let i = startIdx; i <= savedIdx; i++) {
+    for (let i = startIdx; i <= endIdx; i++) {
       historyRestore(i);
       await awaitNextIdle();
       frames.push(await captureFrameGPU(forceTransBg));
       if (onProgress) onProgress(frames.length, total);
     }
   } finally {
-    applySnap(liveSnap, savedIdx); // Przywróć stan
+    applySnap(liveSnap, savedIdx);
   }
   return frames;
 }
@@ -754,40 +755,47 @@ function exportPNG() {
   });
 }
 
-// ── Klisza: 8×8 grid z ostatnich 64 klatek historii, 2048×2048 ─────────────
+// ── Klisza: auto-grid z N klatek historii, 2048×2048 ────────────────────────
+function kliszaGrid(N) {
+  const cols = Math.ceil(Math.sqrt(N));
+  const rows = Math.ceil(N / cols);
+  return { cols, rows };
+}
 async function exportKlisza(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
   snapshot();
   state.exportPct = '0%'; renderUI();
-  const nFrames = [16,32,64,128][(cfg||state.exportCfg.klisza).framesIdx] ?? 64;
+  const c      = cfg || state.exportCfg.klisza;
+  const nFrames = [16,32,64,128][c.framesIdx] ?? 64;
+  const toIdx   = (c.to < 0) ? historyIdx : Math.min(c.to, historyIdx);
 
   let frames;
   try {
     frames = await renderFramesFromHistory(nFrames, (done, total) => {
       setExportStatus(Math.round(done/total*90) + '%');
-    });
+    }, false, toIdx);
   } catch(err) { setExportStatus(null); alert('Błąd: ' + err.message); return; }
 
-  const COLS = 8, N = frames.length;
-  const TILE = Math.ceil(N / COLS);
-  const OUT = KLISZA_OUT;
-  const COLS8 = 8;
-  const TILE8 = OUT / COLS8;
-  const out = document.createElement('canvas');
-  out.width = OUT; out.height = OUT;
-  const ctx = out.getContext('2d');
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, OUT, OUT);
+  const N = frames.length;
+  const { cols, rows } = kliszaGrid(N);
+  const OUT  = KLISZA_OUT;
+  const TILE = Math.floor(OUT / cols);
+  const out  = document.createElement('canvas');
+  out.width  = cols * TILE;
+  out.height = rows * TILE;
+  const ctx  = out.getContext('2d');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, out.width, out.height);
 
   for (let i = 0; i < N; i++) {
     const bmp = frames[N - 1 - i];
     if (!bmp) continue;
-    const col = i % COLS8, row = Math.floor(i / COLS8);
-    const cx = col * TILE8, cy = row * TILE8;
-    const scale = Math.min(TILE8 / bmp.width, TILE8 / bmp.height);
+    const col = i % cols, row = Math.floor(i / cols);
+    const cx = col * TILE, cy = row * TILE;
+    const scale = Math.min(TILE / bmp.width, TILE / bmp.height);
     const dw = bmp.width * scale, dh = bmp.height * scale;
-    ctx.fillStyle = '#000'; ctx.fillRect(cx, cy, TILE8, TILE8);
-    ctx.drawImage(bmp, cx + (TILE8-dw)/2, cy + (TILE8-dh)/2, dw, dh);
+    ctx.fillStyle = '#000'; ctx.fillRect(cx, cy, TILE, TILE);
+    ctx.drawImage(bmp, cx + (TILE-dw)/2, cy + (TILE-dh)/2, dw, dh);
     bmp.close();
   }
 
@@ -807,13 +815,15 @@ async function exportNaswietlisza(cfg) {
   if (historyIdx < 0) { alert('Brak historii.'); return; }
   snapshot();
   state.exportPct = '0%'; renderUI();
-  const nFrames = [16,32,64,128][(cfg||state.exportCfg.naswietlisza).framesIdx] ?? 64;
+  const c2     = cfg || state.exportCfg.naswietlisza;
+  const nFrames = [16,32,64,128][c2.framesIdx] ?? 64;
+  const toIdx2  = (c2.to < 0) ? historyIdx : Math.min(c2.to, historyIdx);
 
   let frames;
   try {
     frames = await renderFramesFromHistory(nFrames, (done, total) => {
       setExportStatus(Math.round(done/total*90) + '%');
-    }, true);
+    }, true, toIdx2);
   } catch(err) { setExportStatus(null); alert('Błąd: ' + err.message); return; }
 
   const N = frames.length;
@@ -852,16 +862,21 @@ async function exportNagranie(cfg) {
   if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
   snapshot();
 
-  const FPS = [12,24,30,60][(cfg||state.exportCfg.nagranie).fpsIdx] ?? 24;
+  const cn       = cfg || state.exportCfg.nagranie;
+  const FPS      = [12,24,30,60][cn.fpsIdx] ?? 24;
+  const fromIdx  = Math.max(0, Math.min(cn.from ?? 0, historyIdx));
+  const toIdx    = (cn.to < 0) ? historyIdx : Math.min(cn.to, historyIdx);
+  const startIdx = Math.min(fromIdx, toIdx);
+  const endIdx   = Math.max(fromIdx, toIdx);
   let mime = 'video/webm;codecs=vp9';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
   if (!MediaRecorder.isTypeSupported(mime)) { alert('Browser nie wspiera WebM.'); return; }
 
   const W = canvas.width, H = canvas.height;
-  const frameMs = 1000 / FPS;
-  const bitrate = Math.round((W * H) / (1920 * 1080) * 160_000_000);
-  const totalFrames = historyIdx + 1;
+  const frameMs    = 1000 / FPS;
+  const bitrate    = Math.round((W * H) / (1920 * 1080) * 160_000_000);
+  const totalFrames = endIdx - startIdx + 1;
 
   setExportStatus('0/' + totalFrames); renderUI();
 
@@ -882,14 +897,16 @@ async function exportNagranie(cfg) {
   rec.start();
 
   const savedIdx = historyIdx;
-  const liveSnap = historySnap(); // Zapisz aktualny stan
+  const liveSnap = historySnap();
   try {
-    for (let i = 0; i <= savedIdx; i++) {
+    let frameNum = 0;
+    for (let i = startIdx; i <= endIdx; i++) {
       historyRestore(i);
-      await awaitNextIdle();     // GPU done, klatka widoczna w viewporcie
-      outCtx.drawImage(canvas, 0, 0, W, H);  // kopiuj do stream canvas
-      await sleep(frameMs);      // czas na MediaRecorder żeby złapał klatkę
-      setExportStatus(`${i+1}/${totalFrames}`);
+      await awaitNextIdle();
+      outCtx.drawImage(canvas, 0, 0, W, H);
+      await sleep(frameMs);
+      frameNum++;
+      setExportStatus(`${frameNum}/${totalFrames}`);
     }
     // Ostatnia klatka trzymana przez 1s
     setExportStatus('end...');
@@ -1412,7 +1429,7 @@ function buildList(stack) {
         value: expPct ?? `${lists.expFrames[state.exportCfg.naswietlisza.framesIdx]}kl ›`,
         ctx:{type:'export', act:'naswietlisza'} },
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo',
-        value: expPct ?? `${lists.expFps[state.exportCfg.nagranie.fpsIdx]}fps ›`,
+        value: expPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(),
         ctx:{type:'export', act:'nagranie'} },
     ]);
   }
@@ -1427,16 +1444,31 @@ function buildList(stack) {
       { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
     ]);
 
+    const maxH  = Math.max(0, historyIdx);  // 0-based max index
+    const fmtKl = v => v < 0 ? 'koniec' : String(v + 1);  // display 1-based
+
     if (act === 'nagranie') {
       push([
-        { type:'list', key:'f', label:'fps', opts:lists.expFps,
+        { type:'list',   key:'f',  label:'fps',  opts:lists.expFps,
           get:()=>cfg.fpsIdx, set:v=>{cfg.fpsIdx=v;} },
+        { type:'number', key:'[',  label:'od',   step:1, min:0, max:maxH,
+          get:()=>Math.max(0, cfg.from??0),
+          set:v=>{ cfg.from=Math.round(v); if((cfg.to>=0)&&cfg.from>cfg.to) cfg.to=cfg.from; },
+          fmt:v=>String(v+1) },
+        { type:'number', key:']',  label:'do',   step:1, min:-1, max:maxH,
+          get:()=>cfg.to??-1,
+          set:v=>{ cfg.to=Math.round(v); if(cfg.to>=0&&cfg.from>cfg.to) cfg.from=cfg.to; },
+          fmt:fmtKl },
       ]);
     }
     if (act === 'klisza' || act === 'naswietlisza') {
       push([
-        { type:'list', key:'n', label:'klatki', opts:lists.expFrames,
+        { type:'list',   key:'n',  label:'klatki', opts:lists.expFrames,
           get:()=>cfg.framesIdx, set:v=>{cfg.framesIdx=v;} },
+        { type:'number', key:']',  label:'do',   step:1, min:-1, max:maxH,
+          get:()=>cfg.to??-1,
+          set:v=>{ cfg.to=Math.round(v); },
+          fmt:fmtKl },
       ]);
     }
 
