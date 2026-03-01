@@ -26,6 +26,149 @@ Tu są operacje logiczne na ciągach binarnych, ja się tego uczułem jak byłem
 Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa jako systemu. Ha.
 Światło i czas.
 */
+
+/* ═══════════════════════════════════════════════════════════════════════
+ TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * TYPY WARSTW:
+ *   TPX  (Tempolux) = światło  = bitgen + emitter + material w jednym
+ *   XPT  (Xulopmet) = dziura   = grawiton / punkt przyciągania
+ *   STX  (Septix)   = septix   = granica / kształt odbicia lub pochłaniania
+ *
+ * SHADER:
+ *   WebGPU, max 8 kanałów każdego typu (hardware limit)
+ *   MAX_PTS pts/kanał (user preset: 256k/512k/1M/2M), domyślnie 1M
+ *   posBuf = 8 * MAX_PTS * 16 bajtów
+ *   compute: Rnd / Fibo / Meta(LFSR) / TPX-machine / Zero / Jeden / Zebra / PI / Harm
+ *     - Rnd/Fibo/Meta/Zero/Jeden/Zebra: czysto GPU
+ *     - TPX/PI: CPU → cpuBitsBuf → GPU (TPXMachine / PIGenerator)
+ *     - Harm: bit = sign(sin(i * 2π * (word+1) / steps)) — każde słowo to harmoniczna
+ *   render: line-list lub point-list, 10 trybów koloru
+ *   present: accumulation buffer, grid bg, tryby mirror (brak/X/XY/Kald)
+ *
+ * UKŁAD WSPÓŁRZĘDNYCH:
+ *   Świat: X+ = prawo, Y+ = dół (canvas konwencja)
+ *   NDC w render shaderze: Y bez negacji → NDC Y+ = matematyczna góra
+ *   Present shader: UV.y = p.y*0.5+0.5 → flip przy wyświetleniu
+ *   Efekt: render shader i present shader razem dają poprawny obraz
+ *         (dwa flipy się niwelują) — overlay i GPU są zgodne
+ *   UWAGA EKSPORT: copyTextureToBuffer czyta raw accTex bez flipa present shadera
+ *         → eksport jest pionowo odbity względem ekranu (znany, nie ruszać)
+ *
+ * PIPELINE DIRTY FLAGS:
+ *   computing       — trwa chunked compute (2000 words/frame)
+ *   computeProgress — ile words już obliczone (0..maxWords)
+ *   accClear        — jednorazowy clear accTex przy następnym render pass
+ *   redrawAll       — przerysuj od word 0 bez recompute (po pan/zoom/colMode)
+ *   presentDirty    — uruchom present pass bez nowych pikseli
+ *   accumulate      — user toggle: blokuje ustawienie accClear w syncECS
+ *
+ *   syncECS(true)  → computing=true, computeProgress=0, [accClear jeśli !accumulate]
+ *   syncECS(false) → redrawAll=true,                    [accClear jeśli !accumulate]
+ *   canvas resize  → redrawAll=true (bez accClear)
+ *
+ *   Tryby pętli per-frame:
+ *   COMPUTE: compute chunk → render chunk do accTex (loadOp=load, append)
+ *   REDRAW:  render all od 0 do computeProgress (loadOp=clear jeśli accClear)
+ *   IDLE:    tylko present pass jeśli presentDirty, potem zero GPU calls
+ *
+ * ARCHITEKTURA ECS:
+ *   ecs.nodes = [{id, type:'tpx'|'xpt'|'stx', active, name, props, [colors]}]
+ *   engine.emitters[8], engine.gravs[8], engine.limits[8]
+ *   syncECS() → mapuje nodes na sloty GPU, buduje maski połączeń
+ *
+ * TPX PROPS (3 grupy danych):
+ *   [GEN]  bits, seed
+ *   [EMIT] words, steps, stepLen, angle, twist, resetH, pulsar, x, y, head
+ *   [MAT]  drawMode, colMode, blend, alpha, lod, palSeed
+ *   [CONN] xptExcludes[], gtzExcludes[] — domyślnie wszystkie połączone
+ *
+ * XPT PROPS: gravStr, x, y
+ * STX PROPS: shape, ltype, limitA, limitB, x, y
+ *
+ * PAMIĘĆ:
+ *   words auto-clamp do floor(MAX_PTS / steps) — bez crashy
+ *   zmiana presetu pts reinicjalizuje shadery + bufory (reinitGPU)
+ *   footer: X/8 │ Yk pts │ max Zk/em + ~MB dla aktywnego presetu
+ *         + zoom, x, y widoku (panX/panY w jednostkach świata)
+ *
+ * NAWIGACJA UI:
+ *   ↑↓         — poruszanie po liście / wierszach propów
+ *   Enter      — lista→props / akcja
+ *   Esc        — props→lista
+ *   ←→         — zmiana wartości
+ *   Middle drag — pan
+ *   Left drag (poza HUD) — przesuwa node (jeśli ma x,y)
+ *   Scroll     — zoom
+ *   Z/X        — cofnij/naprzód w historii (do HISTORY_MAX=1991 klatek)
+ *   ,          — snapshot (dodaj klatkę do historii)
+ *   1/2/3      — dodaj TPX/XPT/STX (numerowane 1–8)
+ *   Del        — usuń node
+ *   H          — toggle HUD (mobile: zawsze widoczny przycisk "pokaż")
+ *   R          — randomizuj wszystkie węzły
+ *   '          — randomizuj aktywny node
+ *   I          — siatka inwestygacji on/off
+ *   S/E        — eksport .TPX / .PNG
+ *
+ * EKSPORT:
+ *   .TPX        — sesja: czytelny tekst + RAW JSON za separatorem (import czyta tylko RAW)
+ *   .PNG obraz  — bieżąca klatka full-res
+ *   klisza 8×8  — 64 klatki historii → siatka 2048×2048px
+ *   naświetlisza— 64 klatki lighter blend → pełna rozdzielczość
+ *   wideo .WEBM — cała historia, 24fps, MediaRecorder VP9/VP8
+ *                 thumbnail wideo = ostatnia klatka historii
+ *   Nazwy plików zawierają sceneTag T{t}X{x}S{s} i datę, np. nagranie_T2X1S1_2026-02-23.webm
+ *   Wszystkie eksporty robią snapshot() na wejściu → bieżąca klatka zawsze w historii
+ *
+ * INWESTYGACJA (overlay):
+ *   Adaptacyjna siatka — step dobiera się do zoom (20–100px między liniami)
+ *   Etykiety z precyzją dopasowaną do MAJOR (0→4 miejsc po przecinku)
+ *   Osie X (niebieski) / Y (czerwony) / origin (biały punkt)
+ *   Węzły: ✻ TPX (krzyżyk + strzałka kierunku head), ⦵ XPT (kółko + crosshair),
+ *          ⧇ STX (przerywana granica kształtu) — glify zawsze widoczne,
+ *          bold + nazwa przy zaznaczonym
+ *
+ * THUMBNAILS TPX (badge):
+ *   Gradient h0→h1→h2 odzwierciedla tryb koloru (colMode):
+ *   0=Napięcie (niebieski→biały→czerwony), 1=Paleta (seed), 2=Szarość,
+ *   3=Młotek (czerwony→amber), 4=Zebra (B/W/B), 5=Kwas (zielony→magenta),
+ *   6=Kwant (indygo→cyan), 7=Bit (ciemny→jasny), 8=BitInv (jasny→ciemny),
+ *   9=Hue (stabilny kolor streamu z LUT)
+ *   Border orange = blend Add; glyph ─/· ; jasność = alpha
+ *
+ * INVARIANTY:
+ *   max 8 aktywnych TPX / XPT / STX (hard GPU limit, guard w addNode)
+ *   Klik w prop-row → cursor re-sync po buildRenderProps (brak utraty focusu)
+ *   stream.getTracks().stop() po zakończeniu nagrania (brak ghost tracków)
+ * ═══════════════════════════════════════════════════════════════════════ */
+/*
+
+ ══════════════════════════════════════════════════════════════════════
+ CHANGELOG
+ ══════════════════════════════════════════════════════════════════════
+ v17 | 2026-03 | Rafał + Amanda
+  [EXPORT]  "do" row: brak "koniec", zawsze numer klatki; resolveToIdx(-1) → historyIdx
+  [DRAW]    drawMode 2 = Plusy: 4 verts/pt line-list, bit=1→+, bit=0→─; aspect-corrected
+  [DRAW]    drawMode 3 = 0/1: 16 verts/pt line-list, bit=0→kółko (8 seg), bit=1→kreska
+  [COLOR]   colMode 10 = XYZ: R=posX, G=posY, B=bit (0.0 / 1.0)
+  [BLEND]   6 blend modes via lists.blend: Alfa, Add, Multiply, Screen, Min, Max
+  mkRPblend(entryPoint, topology, blendIdx) — pattern dla nowych blend modes
+  [OVERLAY] sceneRot: całe canvas obrócone o sceneRot → zgodność z GPU render
+  [OVERLAY] N-gon: vertex przy angle=0 (zgodnie z ngon_sdf), bez -π/2 offsetu
+  [UI]      snap w node context; rafał + ziarno z wartościami (klikalne)
+  [CLEANUP] usunięto dead code: lists_rama
+  [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
+  [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 512×512, compute pass per-frame
+  [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU); skok 0.01; level-0 only
+  [FIELD]   inwestygacja: heatmap ImageData + strzałki kierunku; fix y-flip
+  [NGON]    STX (Septix) usunięty — XPT i TPX dostają innate granicę iShape/iLtype/iLimitA
+  [NGON]    GPU: lm[16] (XPT:0-7, TPX:8-15, Rama:15=AABB); tr[] na float 176
+  [NGON]    shapes: 0=Brak 1=Koło 3-12=N-gon (ngon_sdf+ngon_reflect); 255=AABB Rama
+  [NGON]    drawInspect: dashed N-gon outline dla TPX/XPT z aktywną granicą
+ ══════════════════════════════════════════════════════════════════════
+*/
+
 /* ═══════════════════════════════════════════════════════════════════════
  * TEMPOLUX STUDIO — CSS
  * ───────────────────────────────────────────────────────────────────────
@@ -221,121 +364,6 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 <div class="hud" id="hud"></div>
 
 <script type="module">
-/* ═══════════════════════════════════════════════════════════════════════
- TEMPOLUX TXS888PL 1.0 v12a — SPEC TRACE
- * ═══════════════════════════════════════════════════════════════════════
- *
- * TYPY WARSTW:
- *   TPX  (Tempolux) = światło  = bitgen + emitter + material w jednym
- *   XPT  (Xulopmet) = dziura   = grawiton / punkt przyciągania
- *   STX  (Septix)   = septix   = granica / kształt odbicia lub pochłaniania
- *
- * SHADER:
- *   WebGPU, max 8 kanałów każdego typu (hardware limit)
- *   MAX_PTS pts/kanał (user preset: 256k/512k/1M/2M), domyślnie 1M
- *   posBuf = 8 * MAX_PTS * 16 bajtów
- *   compute: Rnd / Fibo / Meta(LFSR) / TPX-machine / Zero / Jeden / Zebra / PI / Harm
- *     - Rnd/Fibo/Meta/Zero/Jeden/Zebra: czysto GPU
- *     - TPX/PI: CPU → cpuBitsBuf → GPU (TPXMachine / PIGenerator)
- *     - Harm: bit = sign(sin(i * 2π * (word+1) / steps)) — każde słowo to harmoniczna
- *   render: line-list lub point-list, 10 trybów koloru
- *   present: accumulation buffer, grid bg, tryby mirror (brak/X/XY/Kald)
- *
- * UKŁAD WSPÓŁRZĘDNYCH:
- *   Świat: X+ = prawo, Y+ = dół (canvas konwencja)
- *   NDC w render shaderze: Y bez negacji → NDC Y+ = matematyczna góra
- *   Present shader: UV.y = p.y*0.5+0.5 → flip przy wyświetleniu
- *   Efekt: render shader i present shader razem dają poprawny obraz
- *         (dwa flipy się niwelują) — overlay i GPU są zgodne
- *   UWAGA EKSPORT: copyTextureToBuffer czyta raw accTex bez flipa present shadera
- *         → eksport jest pionowo odbity względem ekranu (znany, nie ruszać)
- *
- * PIPELINE DIRTY FLAGS:
- *   computing       — trwa chunked compute (2000 words/frame)
- *   computeProgress — ile words już obliczone (0..maxWords)
- *   accClear        — jednorazowy clear accTex przy następnym render pass
- *   redrawAll       — przerysuj od word 0 bez recompute (po pan/zoom/colMode)
- *   presentDirty    — uruchom present pass bez nowych pikseli
- *   accumulate      — user toggle: blokuje ustawienie accClear w syncECS
- *
- *   syncECS(true)  → computing=true, computeProgress=0, [accClear jeśli !accumulate]
- *   syncECS(false) → redrawAll=true,                    [accClear jeśli !accumulate]
- *   canvas resize  → redrawAll=true (bez accClear)
- *
- *   Tryby pętli per-frame:
- *   COMPUTE: compute chunk → render chunk do accTex (loadOp=load, append)
- *   REDRAW:  render all od 0 do computeProgress (loadOp=clear jeśli accClear)
- *   IDLE:    tylko present pass jeśli presentDirty, potem zero GPU calls
- *
- * ARCHITEKTURA ECS:
- *   ecs.nodes = [{id, type:'tpx'|'xpt'|'stx', active, name, props, [colors]}]
- *   engine.emitters[8], engine.gravs[8], engine.limits[8]
- *   syncECS() → mapuje nodes na sloty GPU, buduje maski połączeń
- *
- * TPX PROPS (3 grupy danych):
- *   [GEN]  bits, seed
- *   [EMIT] words, steps, stepLen, angle, twist, resetH, pulsar, x, y, head
- *   [MAT]  drawMode, colMode, blend, alpha, lod, palSeed
- *   [CONN] xptExcludes[], gtzExcludes[] — domyślnie wszystkie połączone
- *
- * XPT PROPS: gravStr, x, y
- * STX PROPS: shape, ltype, limitA, limitB, x, y
- *
- * PAMIĘĆ:
- *   words auto-clamp do floor(MAX_PTS / steps) — bez crashy
- *   zmiana presetu pts reinicjalizuje shadery + bufory (reinitGPU)
- *   footer: X/8 │ Yk pts │ max Zk/em + ~MB dla aktywnego presetu
- *         + zoom, x, y widoku (panX/panY w jednostkach świata)
- *
- * NAWIGACJA UI:
- *   ↑↓         — poruszanie po liście / wierszach propów
- *   Enter      — lista→props / akcja
- *   Esc        — props→lista
- *   ←→         — zmiana wartości
- *   Middle drag — pan
- *   Left drag (poza HUD) — przesuwa node (jeśli ma x,y)
- *   Scroll     — zoom
- *   Z/X        — cofnij/naprzód w historii (do HISTORY_MAX=1991 klatek)
- *   ,          — snapshot (dodaj klatkę do historii)
- *   1/2/3      — dodaj TPX/XPT/STX (numerowane 1–8)
- *   Del        — usuń node
- *   H          — toggle HUD (mobile: zawsze widoczny przycisk "pokaż")
- *   R          — randomizuj wszystkie węzły
- *   '          — randomizuj aktywny node
- *   I          — siatka inwestygacji on/off
- *   S/E        — eksport .TPX / .PNG
- *
- * EKSPORT:
- *   .TPX        — sesja: czytelny tekst + RAW JSON za separatorem (import czyta tylko RAW)
- *   .PNG obraz  — bieżąca klatka full-res
- *   klisza 8×8  — 64 klatki historii → siatka 2048×2048px
- *   naświetlisza— 64 klatki lighter blend → pełna rozdzielczość
- *   wideo .WEBM — cała historia, 24fps, MediaRecorder VP9/VP8
- *                 thumbnail wideo = ostatnia klatka historii
- *   Nazwy plików zawierają sceneTag T{t}X{x}S{s} i datę, np. nagranie_T2X1S1_2026-02-23.webm
- *   Wszystkie eksporty robią snapshot() na wejściu → bieżąca klatka zawsze w historii
- *
- * INWESTYGACJA (overlay):
- *   Adaptacyjna siatka — step dobiera się do zoom (20–100px między liniami)
- *   Etykiety z precyzją dopasowaną do MAJOR (0→4 miejsc po przecinku)
- *   Osie X (niebieski) / Y (czerwony) / origin (biały punkt)
- *   Węzły: ✻ TPX (krzyżyk + strzałka kierunku head), ⦵ XPT (kółko + crosshair),
- *          ⧇ STX (przerywana granica kształtu) — glify zawsze widoczne,
- *          bold + nazwa przy zaznaczonym
- *
- * THUMBNAILS TPX (badge):
- *   Gradient h0→h1→h2 odzwierciedla tryb koloru (colMode):
- *   0=Napięcie (niebieski→biały→czerwony), 1=Paleta (seed), 2=Szarość,
- *   3=Młotek (czerwony→amber), 4=Zebra (B/W/B), 5=Kwas (zielony→magenta),
- *   6=Kwant (indygo→cyan), 7=Bit (ciemny→jasny), 8=BitInv (jasny→ciemny),
- *   9=Hue (stabilny kolor streamu z LUT)
- *   Border orange = blend Add; glyph ─/· ; jasność = alpha
- *
- * INVARIANTY:
- *   max 8 aktywnych TPX / XPT / STX (hard GPU limit, guard w addNode)
- *   Klik w prop-row → cursor re-sync po buildRenderProps (brak utraty focusu)
- *   stream.getTracks().stop() po zakończeniu nagrania (brak ghost tracków)
- * ═══════════════════════════════════════════════════════════════════════ */
 
 const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
@@ -490,8 +518,6 @@ const KLISZA_N   = 64;      // ostatnich 64 klatek historii
 const KLISZA_OUT = 2048;    // 2048×2048 px, siatka 8×8
 const NASWIETLISZA_N = 64;  // ostatnich 64 klatek historii
 const NAGRANIE_FPS   = 24;  // klatkaż wideo
-const lists_rama = ['Wolny','Odbicie','Dziura']; // tryby Ramy
-
 const lists = {
   hyper: ['Grid', 'Smear'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
@@ -531,29 +557,7 @@ const RECOMPUTE_PROPS = new Set([
   'iShape','iLtype','iLimitA','gravStr','xptExcludes'
 ]);
 
-// ══════════════════════════════════════════════════════════════════════
-// CHANGELOG
-// ══════════════════════════════════════════════════════════════════════
-// v17 | 2026-03 | Rafał + Amanda
-//   [EXPORT]  "do" row: no more "koniec", always shows actual frame number; resolves -1 → current end
-//   [DRAW]    drawMode 2 = Plusy: 4-vertex line-list, bit=1→plus, bit=0→minus; uniform size
-//   [DRAW]    drawMode 3 = 0/1: 16-vertex line-list, bit=0→circle (8 segs), bit=1→vert bar
-//   [COLOR]   colMode 10 = XYZ: R=posX, G=posY, B=bit (0.0 or 1.0)
-//   [BLEND]   6 blend modes: Alfa, Add, Multiply, Screen, Min, Max (WebGPU native where possible)
-//             mkRPblend(entryPoint, topology, blendIdx) — extensible pattern via lists.blend
 
-//   [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
-//   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 512×512, compute pass per-frame
-//   [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU); skok 0.01; level-0 only
-//   [FIELD]   inwestygacja: heatmap ImageData + strzałki kierunku; fix y-flip
-//   [NGON]    STX (Septix) usunięty — XPT i TPX dostają innate granicę iShape/iLtype/iLimitA
-//   [NGON]    GPU: lm[16] (XPT:0-7, TPX:8-15, Rama:15=AABB); tr[] na float 176
-//   [NGON]    shapes: 0=Brak 1=Koło 3-12=N-gon (ngon_sdf+ngon_reflect); 255=AABB Rama
-//   [NGON]    drawInspect: dashed N-gon outline dla TPX/XPT z aktywną granicą
-// ──────────────────────────────────────────────────────────────────────
-// v15 (experimental) — arrows viz, force field CPU prototype, fieldMode/fieldStr global
-// v12 — baza: WebGPU particle engine, 8 emitters, TPX/XPT/STX, UI system
-// ══════════════════════════════════════════════════════════════════════
 
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['4','5'] },
