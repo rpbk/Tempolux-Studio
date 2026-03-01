@@ -213,6 +213,33 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-dim); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--txt-mute); }
+
+/* ── EXPORT MODAL ───────────────────────────────────────────────────── */
+.modal-backdrop{
+  position:fixed; inset:0;
+  background:rgba(0,0,0,0.55);
+  display:flex; align-items:center; justify-content:center;
+  z-index:9999;
+}
+.modal{
+  width:min(520px, calc(100vw - 24px));
+  background:rgba(0,0,0,0.90);
+  border:1px solid rgba(255,255,255,0.18);
+  border-radius:10px;
+  padding:8px;
+  box-shadow:0 20px 60px rgba(0,0,0,0.55);
+}
+.modal .ph{ border-radius:8px; overflow:hidden; }
+.modal .group{ padding-bottom:0; }
+.modal .row{ border-radius:6px; }
+.modal .row--active{ outline:1px solid rgba(255,255,255,0.85); }
+.modal-hint{
+  margin-top:6px;
+  font-size:12px;
+  color:rgba(255,255,255,0.45);
+  padding:0 6px 2px;
+}
+
 </style>
 </head>
 <body>
@@ -623,6 +650,7 @@ const state = {
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
+  modal:null,          // export mini-modal state
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
@@ -731,6 +759,125 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false) {
 }
 
 // ── Eksport PNG bieżącej klatki ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────────────────────────────
+// EXPORT MODAL + RANGE HELPERS
+// ─────────────────────────────────────────────────────────────────────
+function clampInt(v, a, b){
+  v = (v|0);
+  if (Number.isNaN(v)) v = a;
+  return Math.max(a, Math.min(b, v));
+}
+function historyCount(){ return historyIdx + 1; } // 0..N-1 => N frames
+
+function modalOpen(kind){
+  const n = historyCount();
+  const last = Math.max(1, n);
+  const def = { kind, cursor:0, fps:60 };
+
+  if (kind === 'klisza' || kind === 'naswietlisza'){
+    def.to   = last;
+    def.from = Math.max(1, last - 64 + 1);
+  } else if (kind === 'png'){
+    def.to = last;
+    def.from = last;
+  } else if (kind === 'nagranie' || kind === 'tpx'){
+    def.from = 1;
+    def.to   = last;
+  } else {
+    def.from = 1; def.to = last;
+  }
+
+  state.modal = def;
+  renderUI();
+}
+function modalClose(){
+  state.modal = null;
+  renderUI();
+}
+
+function modalRows(){
+  if (!state.modal) return [];
+  const m = state.modal;
+  const rows = [];
+  rows.push({ key:'from', lbl:'od klatki', val: String(m.from) });
+  rows.push({ key:'to',   lbl:'do klatki', val: String(m.to) });
+
+  if (m.kind === 'nagranie') rows.push({ key:'fps', lbl:'fps', val: String(m.fps) });
+
+  if (m.kind === 'klisza' || m.kind === 'naswietlisza'){
+    rows.push({ key:'last64', lbl:'ustaw: 64 ostatnie', val:'' });
+  }
+
+  rows.push({ key:'go',   lbl:'eksport', val:'' });
+  rows.push({ key:'cancel', lbl:'anuluj', val:'' });
+  return rows;
+}
+
+function modalAdjust(dir){
+  const m = state.modal; if (!m) return;
+  const n = historyCount();
+  const rows = modalRows();
+  const r = rows[m.cursor];
+  if (!r) return;
+
+  if (r.key === 'from'){
+    m.from = clampInt(m.from + dir, 1, Math.max(1,n));
+    if (m.from > m.to) m.to = m.from;
+  } else if (r.key === 'to'){
+    m.to = clampInt(m.to + dir, 1, Math.max(1,n));
+    if (m.to < m.from) m.from = m.to;
+  } else if (r.key === 'fps'){
+    m.fps = clampInt(m.fps + dir, 1, 240);
+  }
+  renderUI();
+}
+
+function modalConfirm(){
+  const m = state.modal; if (!m) return;
+  if (historyIdx < 0) { alert('Brak historii.'); modalClose(); return; }
+
+  const n = historyCount();
+  const from = clampInt(m.from, 1, n);
+  const to   = clampInt(m.to,   1, n);
+
+  modalClose();
+
+  if (m.kind === 'tpx')          exportTpxRange(from, to);
+  if (m.kind === 'png')          exportPNGFrame(from);
+  if (m.kind === 'klisza')       exportKliszaRange(from, to);
+  if (m.kind === 'naswietlisza') exportNaswietliszaRange(from, to);
+  if (m.kind === 'nagranie')     exportNagranieRange(from, to, m.fps);
+}
+
+async function renderFramesFromHistoryRange(from1, to1, maxFrames, onProgress, forceTransBg=false){
+  const n = historyCount();
+  if (n <= 0) return [];
+  let a = clampInt(from1, 1, n) - 1;
+  let b = clampInt(to1,   1, n) - 1;
+  if (a > b) [a,b] = [b,a];
+
+  const len = b - a + 1;
+  const take = Math.min(len, maxFrames|0);
+  const start = b - take + 1;
+  const end   = b;
+
+  const savedIdx = historyIdx;
+  const liveSnap = historySnap();
+  const frames = [];
+  try{
+    for (let i = start; i <= end; i++){
+      historyRestore(i);
+      await awaitNextIdle();
+      frames.push(await captureFrameGPU(forceTransBg));
+      if (onProgress) onProgress(frames.length, take);
+    }
+  } finally {
+    applySnap(liveSnap, savedIdx);
+  }
+  return frames;
+}
+
 function exportPNG() {
   if (state.exportPct !== null) return;
   const out = document.createElement('canvas');
@@ -1032,6 +1179,277 @@ function exportTpx() {
   a.download = `tempolux_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
   a.click(); URL.revokeObjectURL(a.href);
 }
+
+
+// ─────────────────────────────────────────────────────────────────────
+// EXPORTS (RANGE WRAPPERS) — bez zmiany mechaniki, tylko wybór klatek
+// ─────────────────────────────────────────────────────────────────────
+function exportPNGFrame(frame1){
+  if (state.exportPct !== null) return;
+  if (historyIdx < 0) { alert('Brak historii.'); return; }
+  snapshot();
+  const n = historyCount();
+  const idx = clampInt(frame1, 1, n) - 1;
+
+  const out = document.createElement('canvas');
+  out.width = canvas.width; out.height = canvas.height;
+  const ctx = out.getContext('2d');
+
+  const savedIdx = historyIdx;
+  const liveSnap = historySnap();
+
+  (async () => {
+    try{
+      historyRestore(idx);
+      await awaitNextIdle();
+      const bmp = await captureFrameGPU(false);
+      ctx.drawImage(bmp, 0, 0); bmp.close();
+      out.toBlob(blob => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `tpx_${sceneTag()}_f${idx+1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+        a.click(); URL.revokeObjectURL(a.href);
+      }, 'image/png');
+    } finally {
+      applySnap(liveSnap, savedIdx);
+    }
+  })();
+}
+
+function exportKliszaRange(from1, to1){
+  if (state.exportPct !== null) return;
+  if (historyIdx < 0) { alert('Brak historii.'); return; }
+  snapshot();
+  state.exportPct = '0%'; renderUI();
+
+  (async () => {
+    let frames;
+    try{
+      frames = await renderFramesFromHistoryRange(from1, to1, KLISZA_N, (done,total)=>{
+        setExportStatus(Math.round(done/total*90)+'%');
+      }, false);
+    } catch(err){
+      setExportStatus(null); alert('Błąd: '+err.message); return;
+    }
+
+    const N = frames.length, COLS = 8, TILE = KLISZA_OUT / COLS;
+    const out = document.createElement('canvas');
+    out.width = KLISZA_OUT; out.height = KLISZA_OUT;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#000'; ctx.fillRect(0,0,KLISZA_OUT,KLISZA_OUT);
+
+    for (let i=0;i<N;i++){
+      const bmp = frames[N-1-i];
+      const col = i % COLS, row = Math.floor(i / COLS);
+      const cx = col*TILE, cy = row*TILE;
+      const scale = Math.min(TILE / bmp.width, TILE / bmp.height);
+      const dw = bmp.width * scale, dh = bmp.height * scale;
+      ctx.fillStyle = '#000'; ctx.fillRect(cx,cy,TILE,TILE);
+      ctx.drawImage(bmp, cx+(TILE-dw)/2, cy+(TILE-dh)/2, dw, dh);
+      bmp.close();
+    }
+
+    setExportStatus('PNG...');
+    out.toBlob(blob=>{
+      setExportStatus(null);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `klisza_${sceneTag()}_${from1}-${to1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+      a.click(); URL.revokeObjectURL(a.href);
+    }, 'image/png');
+  })();
+}
+
+function exportNaswietliszaRange(from1, to1){
+  if (state.exportPct !== null) return;
+  if (historyIdx < 0) { alert('Brak historii.'); return; }
+  snapshot();
+  state.exportPct = '0%'; renderUI();
+
+  (async () => {
+    let frames;
+    try{
+      frames = await renderFramesFromHistoryRange(from1, to1, NASWIETLISZA_N, (done,total)=>{
+        setExportStatus(Math.round(done/total*90)+'%');
+      }, true);
+    } catch(err){
+      setExportStatus(null); alert('Błąd: '+err.message); return;
+    }
+
+    const N = frames.length;
+    if (!N) { setExportStatus(null); return; }
+    const W = frames[0].width, H = frames[0].height;
+
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const ctx = out.getContext('2d');
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1 / Math.sqrt(N);
+    for (const bmp of frames){
+      ctx.drawImage(bmp, 0,0,bmp.width,bmp.height, 0,0,W,H);
+      bmp.close();
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation = 'source-over';
+
+    setExportStatus('PNG...');
+    out.toBlob(blob=>{
+      setExportStatus(null);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `naswietlisza_${sceneTag()}_${from1}-${to1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
+      a.click(); URL.revokeObjectURL(a.href);
+    }, 'image/png');
+  })();
+}
+
+function exportTpxRange(from1, to1){
+  const n = historyCount();
+  if (n <= 0) { alert('Brak historii.'); return; }
+  const a = clampInt(from1,1,n)-1;
+  const b = clampInt(to1,1,n)-1;
+  const lo = Math.min(a,b), hi = Math.max(a,b);
+
+  const lines = [];
+  lines.push('TEMPOLUX SESSION');
+  lines.push('================');
+  lines.push(`historia: ${hi-lo+1} klatek (range ${lo+1}-${hi+1})`);
+  lines.push('');
+
+  const snapToLines = (s, idx) => {
+    const out = [];
+    out.push(`=== KLATKA ${idx + 1} ===`);
+    out.push(`[scena]`);
+    out.push(`tło: ${lists.bg[s.bgMode] ?? s.bgMode}`);
+    out.push(`mirror: ${lists.mirror[s.mirror] ?? s.mirror}`);
+    out.push(`zoom: ${s.zoom}`);
+    out.push(`panX: ${s.panX}  panY: ${s.panY}`);
+    out.push(`obrót: ${s.sceneRot}`);
+    out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
+    out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
+    out.push('');
+
+    const nodes = JSON.parse(s.nodes);
+    nodes.forEach(n => {
+      const dId = n.type.toUpperCase() + ' — ' + n.name;
+      out.push(`[${dId}]`);
+      out.push(`typ: ${n.type}  aktywny: ${n.active ? 'TAK' : 'nie'}`);
+      if (n.type === 'tpx') {
+        const p = n.props;
+        out.push(`algorytm: ${lists.bits[p.bits] ?? p.bits}`);
+        out.push(`ziarno: ${p.seed}`);
+        out.push(`luxy: ${p.words}  tempa: ${p.steps}  krok: ${p.stepLen}`);
+        out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
+        out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
+        out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
+        out.push(`blend: ${p.blend === 1 ? 'Add' : 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
+        out.push(`paleta: ${p.palSeed}`);
+      } else if (n.type === 'xpt') {
+        out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
+      }
+      out.push('');
+    });
+    return out.join('\n');
+  };
+
+  for (let i = lo; i <= hi; i++){
+    if (history[i]) lines.push(snapToLines(history[i], i));
+  }
+
+  lines.push('');
+  lines.push('=== RAW (nie edytuj poniżej tej linii) ===');
+  lines.push(JSON.stringify({
+    version:1,
+    history: history.slice(lo, hi+1),
+    historyIdx: (hi-lo)
+  }));
+
+  const blob = new Blob([lines.join('\n')], { type:'text/plain' });
+  const aEl = document.createElement('a');
+  aEl.href = URL.createObjectURL(blob);
+  aEl.download = `tempolux_${sceneTag()}_${lo+1}-${hi+1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
+  aEl.click(); URL.revokeObjectURL(aEl.href);
+}
+
+async function exportNagranieRange(from1, to1, fps){
+  if (state.exportPct !== null) return;
+  if (historyIdx < 0) { alert('Brak historii.'); return; }
+  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
+  snapshot();
+
+  let mime = 'video/webm;codecs=vp9';
+  if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
+  if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
+  if (!MediaRecorder.isTypeSupported(mime)) { alert('Browser nie wspiera WebM.'); return; }
+
+  const n = historyCount();
+  let a = clampInt(from1,1,n)-1;
+  let b = clampInt(to1,1,n)-1;
+  if (a > b) [a,b] = [b,a];
+
+  const W = canvas.width, H = canvas.height;
+  const FPS = clampInt(fps, 1, 240);
+  const frameMs = 1000 / FPS;
+  const bitrate = Math.round((W * H) / (1920 * 1080) * 160_000_000);
+  const totalFrames = (b - a + 1);
+
+  setExportStatus(`0/${totalFrames}`); renderUI();
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = W; outCanvas.height = H;
+  const outCtx = outCanvas.getContext('2d', { alpha: false });
+
+  const stream = outCanvas.captureStream(FPS);
+  const chunks = [];
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+  const recDone = new Promise((res, rej) => {
+    rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+    rec.onerror = rej; rec.onstop = res;
+  });
+  rec.start();
+
+  const savedIdx = historyIdx;
+  const liveSnap = historySnap();
+  try {
+    let k = 0;
+    for (let i = a; i <= b; i++){
+      historyRestore(i);
+      await awaitNextIdle();
+      outCtx.drawImage(canvas, 0, 0, W, H);
+      await sleep(frameMs);
+      k++;
+      setExportStatus(`${k}/${totalFrames}`);
+    }
+    setExportStatus('end...');
+  } catch(err) {
+    historyRestore(savedIdx);
+    await new Promise(r => setTimeout(r, 80));
+    rec.stop();
+    await recDone.catch(()=>{});
+    stream.getTracks().forEach(t => t.stop());
+    applySnap(liveSnap, savedIdx);
+    setExportStatus(null);
+    alert('Błąd nagrania: ' + err.message);
+    return;
+  }
+
+  applySnap(liveSnap, savedIdx);
+  rec.stop();
+  await recDone;
+  stream.getTracks().forEach(t => t.stop()); // ✅ cleanup na sukces
+  setExportStatus(null);
+
+  const blob = new Blob(chunks, { type: mime });
+  const aEl = document.createElement('a');
+  aEl.href = URL.createObjectURL(blob);
+  aEl.download = `nagranie_${sceneTag()}_${a+1}-${b+1}_${FPS}fps_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
+  aEl.click(); URL.revokeObjectURL(aEl.href);
+}
+
 
 function importTpx() {
   const input = document.createElement('input');
@@ -1819,6 +2237,57 @@ function renderUI() {
     <div class="stat-footer">${statFooterHtml}</div>
   </div>`;
 
+
+  // ── EXPORT MODAL OVERLAY ────────────────────────────────────────────
+  let modalEl = document.getElementById('modalRoot');
+  if (!modalEl){
+    modalEl = document.createElement('div');
+    modalEl.id = 'modalRoot';
+    document.body.appendChild(modalEl);
+  }
+  if (!state.modal){
+    modalEl.innerHTML = '';
+  } else {
+    const m = state.modal;
+    const rows = modalRows();
+    const titleMap = {
+      tpx:'Eksport .TPX',
+      png:'Eksport obraz',
+      klisza:'Eksport klisza 8×8',
+      naswietlisza:'Eksport naświetlisza',
+      nagranie:'Eksport wideo'
+    };
+    const title = titleMap[m.kind] || 'Eksport';
+
+    const rowHtml = rows.map((r, i) => {
+      const active = (i === m.cursor) ? ' row--active' : '';
+      const val = r.val ? `<span class="row-val row-val--hl">${r.val}</span>` : `<span class="row-val"></span>`;
+      return `
+        <div class="row${active}" data-modalrow="${i}">
+          <div class="row-keys"><span class="kb"></span></div>
+          <span class="row-lbl">${r.lbl}</span>
+          ${val}
+          <span class="row-icon"></span>
+        </div>
+      `;
+    }).join('');
+
+    modalEl.innerHTML = `
+      <div class="modal-backdrop" data-modalbg="1">
+        <div class="modal">
+          <div class="ph ph--active">
+            <div class="row-keys"><span class="kb kb--wide">EXPORT</span></div>
+            <span class="row-lbl">${title}</span>
+            <span class="row-val">${m.kind==='nagranie' ? (m.fps+'fps') : ''}</span>
+            <span class="row-icon"></span>
+          </div>
+          <div class="group">${rowHtml}</div>
+          <div class="modal-hint">↑↓ wybór • ←→ zmiana • Enter eksport • Esc anuluj</div>
+        </div>
+      </div>
+    `;
+  }
+
   drawInspect();
 }
 
@@ -2049,18 +2518,18 @@ function drawInspect() {
 
 // Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
 function dispatchAction(act, dir = 1) {
-  if (act === 'export')       { exportTpx(); return; }
+  if (act === 'export')       { modalOpen('tpx'); return; }
   if (act === 'snap')         { snapshot(); renderUI(); return; }
   if (act === 'import')       { importTpx(); return; }
-  if (act === 'exportpng')    { exportPNG(); return; }
-  if (act === 'klisza')       { exportKlisza(); return; }
-  if (act === 'naswietlisza') { exportNaswietlisza(); return; }
-  if (act === 'nagranie')     { exportNagranie(); return; }
+  if (act === 'exportpng')    { modalOpen('png'); return; }
+  if (act === 'klisza')       { modalOpen('klisza'); return; }
+  if (act === 'naswietlisza') { modalOpen('naswietlisza'); return; }
+  if (act === 'nagranie')     { modalOpen('nagranie'); return; }
   if (act === 'rama')         { cycleRama(dir); return; }
   // legacy shims
-  if (act === 'hyperpng_grid')  { exportKlisza(); return; }
-  if (act === 'hyperpng_smear') { exportNaswietlisza(); return; }
-  if (act === 'hypervid')       { exportNagranie(); return; }
+  if (act === 'hyperpng_grid')  { modalOpen('klisza'); return; }
+  if (act === 'hyperpng_smear') { modalOpen('naswietlisza'); return; }
+  if (act === 'hypervid')       { modalOpen('nagranie'); return; }
   if (act === 'random') { randomizeAll(); return; }
   if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
   if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
@@ -2105,6 +2574,31 @@ window.addEventListener("keydown", e => {
   // Normalize single characters to lowercase for matching.
   // Display layer shows uppercase — matching layer uses lowercase.
   const k = (kRaw.length === 1) ? kRaw.toLowerCase() : kRaw;
+
+  // ── MODAL HOTKEYS ────────────────────────────────────────────────────
+  if (state.modal){
+    const m = state.modal;
+    const rows = modalRows();
+    if (kRaw === 'Escape'){ e.preventDefault(); modalClose(); return; }
+    if (kRaw === 'ArrowUp'){ e.preventDefault(); m.cursor = (m.cursor - 1 + rows.length) % rows.length; renderUI(); return; }
+    if (kRaw === 'ArrowDown'){ e.preventDefault(); m.cursor = (m.cursor + 1) % rows.length; renderUI(); return; }
+    if (kRaw === 'ArrowLeft'){ e.preventDefault(); modalAdjust(-1); return; }
+    if (kRaw === 'ArrowRight'){ e.preventDefault(); modalAdjust(1); return; }
+    if (kRaw === 'Enter'){
+      e.preventDefault();
+      const r = rows[m.cursor];
+      if (r.key === 'cancel') { modalClose(); return; }
+      if (r.key === 'last64'){
+        const last = historyCount();
+        m.to = last; m.from = Math.max(1, last - 64 + 1);
+        renderUI(); return;
+      }
+      if (r.key === 'go') { modalConfirm(); return; }
+      modalConfirm(); return;
+    }
+    return; // block other shortcuts while modal is open
+  }
+
 
   // Ignore when typing in prompt (we don't use inputs, but keep future-proof)
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
