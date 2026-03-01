@@ -575,15 +575,16 @@ const PROP_DEF = {
   ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
   // STX: separate limitA / limitB props (no unified stxLimit virtual prop)
   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
-  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
+  limitA:  { lbl:'promień',  step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
+  lightGrow:{ lbl:'rośnie',  type:'bool', keys:['b'] },
   gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','w'] }
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
-  xpt:  ['gravStr','ltype','limitA','x','y']
+  xpt:  ['gravStr','ltype','limitA','lightGrow','x','y']
 };
 
 // ── Default scene ──────────────────────────────────────────────────────
@@ -609,7 +610,7 @@ const ecs = {
               drawMode:1, colMode:9, blend:0, alpha:0.38,
               lod:1, palSeed:2718281828, xptExcludes:[] } },
     { id:newId(), type:'xpt', active:true, name:'Czas',
-      props:{ gravStr:0.38, ltype:1, limitA:0.72, x:0.04, y:0.02 } }
+      props:{ gravStr:0.38, ltype:1, limitA:0.72, lightGrow:false, x:0.04, y:0.02 } }
   ]
 };
 // Init TPX colors
@@ -1204,7 +1205,7 @@ function addNode(type) {
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[] };
   } else if (type === 'xpt') {
     name  = 'xpt ' + typeCount;
-    props = { gravStr:0.5, ltype:0, limitA:0.5, x:0, y:0 };
+    props = { gravStr:0.5, ltype:0, limitA:0.5, lightGrow:false, x:0, y:0 };
   }
   const newNode = { id, type, active:true, name, props };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -2166,6 +2167,11 @@ function drawInspect() {
         ovCtx.save();
         ovCtx.setLineDash([4,4]);
         ovCtx.lineWidth = isSel ? 1.5 : 0.75;
+        // pulsing color when lightGrow is active
+        if (n.props.lightGrow) {
+          const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 300);
+          ovCtx.strokeStyle = `hsla(${40 + pulse*40},100%,${50+pulse*20}%,${0.6+pulse*0.3})`;
+        }
         ovCtx.beginPath(); ovCtx.arc(gx, gy, lr, 0, Math.PI*2); ovCtx.stroke();
         ovCtx.setLineDash([]);
         ovCtx.restore();
@@ -2982,6 +2988,55 @@ function updateUniforms(baseWord) {
 }
 
 // ══════════════════════════════════════════════════════════════════════
+// LIGHT-GROW: sample pixel luminance on XPT circle → nudge limitA
+// ══════════════════════════════════════════════════════════════════════
+const lgCanvas = document.createElement('canvas'); lgCanvas.width = lgCanvas.height = 1;
+const lgCtx = lgCanvas.getContext('2d', { willReadFrequently: true });
+let lgFrame = 0;
+const LG_INTERVAL = 6;     // sample every N frames
+const LG_SAMPLES  = 32;    // points around circle
+const LG_RATE     = 0.003; // limitA change per frame when fully lit
+const LG_TARGET   = 0.18;  // luminance threshold: above = grow, below = shrink
+const LG_MIN      = 0.02;
+const LG_MAX      = 3.0;
+
+function sampleXptLight() {
+  const asp = canvas.width / canvas.height;
+  function w2sx(wx, wy) {
+    return [
+      ((wx + state.panX) * state.zoom / asp + 1) / 2 * canvas.width,
+      (1 - (wy + state.panY) * state.zoom) / 2 * canvas.height
+    ];
+  }
+  function w2sRadius(r) {
+    return r * state.zoom / asp * canvas.width / 2;
+  }
+
+  let changed = false;
+  for (const n of ecs.nodes) {
+    if (n.type !== 'xpt' || !n.active || !n.props.lightGrow || n.props.ltype === 0) continue;
+    const [cx, cy] = w2sx(n.props.x, n.props.y);
+    const sr = w2sRadius(n.props.limitA);
+    let lumSum = 0;
+    for (let k = 0; k < LG_SAMPLES; k++) {
+      const angle = (k / LG_SAMPLES) * Math.PI * 2;
+      const px = Math.round(cx + Math.cos(angle) * sr);
+      const py = Math.round(cy + Math.sin(angle) * sr);
+      if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) continue;
+      lgCtx.drawImage(canvas, px, py, 1, 1, 0, 0, 1, 1);
+      const d = lgCtx.getImageData(0, 0, 1, 1).data;
+      // perceived luminance
+      lumSum += (d[0]*0.2126 + d[1]*0.7152 + d[2]*0.0722) / 255;
+    }
+    const avgLum = lumSum / LG_SAMPLES;
+    const delta = (avgLum - LG_TARGET) * LG_RATE * LG_INTERVAL;
+    n.props.limitA = Math.max(LG_MIN, Math.min(LG_MAX, n.props.limitA + delta));
+    changed = true;
+  }
+  if (changed) syncECS(false); // rewrite limits uniforms, no recompute
+}
+
+// ══════════════════════════════════════════════════════════════════════
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
 buildRenderProps();
@@ -3112,6 +3167,13 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 
     device.queue.submit([enc.finish()]);
     state.presentDirty=false;
+
+    // Light-grow: sample XPT circle luminance every LG_INTERVAL frames
+    lgFrame++;
+    if (lgFrame >= LG_INTERVAL) {
+      lgFrame = 0;
+      sampleXptLight();
+    }
 
     // Hook dla eksportu on-demand: gdy GPU skończy liczyć i present pass gotowy
     if (captureResolve && !state.computing) {
