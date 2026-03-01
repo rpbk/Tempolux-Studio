@@ -497,7 +497,7 @@ const lists = {
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
   draw:   ['Linie', 'Punkty'],
   col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
-  shape:  ['Wolna', 'Kwadrat', 'Koło'],
+  shape:  ['Brak', 'Koło', 'Linia', 'Trójkąt', 'Kwadrat', 'Pięciokąt', 'Sześciokąt', 'Siedmiokąt', 'Ośmiokąt', 'Dziewięciokąt', 'Dziesięciokąt', 'Jedenastokąt', 'Dwunastokąt'],
   ltype:  ['Wolny', 'Ściana', 'Dziura'],
   bg:     ['Czarne', 'Białe', 'Trans', 'Losowe'],
   mirror: ['nie', 'X', 'XY', 'Kald'],
@@ -509,8 +509,8 @@ const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
 // Per-type badge letters & display IDs
-const TYPE_LETTER = { tpx:'T', xpt:'X', stx:'S' };
-const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
+const TYPE_LETTER = { tpx:'T', xpt:'X' };
+const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet' };
 
 function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
@@ -525,7 +525,7 @@ function getTpxOrdinal(node) {
 // Which props trigger full recompute vs just visual redraw
 const RECOMPUTE_PROPS = new Set([
   'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head',
-  'shape','ltype','limitA','limitB','gravStr','xptExcludes','gtzExcludes'
+  'iShape','iLtype','iLimitA','gravStr','xptExcludes'
 ]);
 
 // ══════════════════════════════════════════════════════════════════════
@@ -533,14 +533,13 @@ const RECOMPUTE_PROPS = new Set([
 // ══════════════════════════════════════════════════════════════════════
 // v16 | 2026-03 | Rafał + Amanda
 //   [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
-//   [PULSAR]  dodany do RECOMPUTE_PROPS — toggle triggeruje recompute
-//   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 128×128, compute pass per-frame
-//   [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU, zero bus transfer)
-//   [FIELD]   state.fieldStr: siła pola [0..1], skok 0.01, klawisz [ ] tylko level 0 (fix b1)
-//   [FIELD]   actionRow w globals z key2:[,] przez dispatchAction — nie w statstach
-//   [FIELD]   brak fieldMode — pole jest gradientem gęstości, siła=0 to wyłączenie
-//   [FIELD]   inwestygacja: heatmap + strzałki kierunku pola na overlay (async readback)
-//   [FIELD]   heatmap 512×512, fix y-flip (present shader odwraca texture y → overlay kompensuje)
+//   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 512×512, compute pass per-frame
+//   [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU); skok 0.01; level-0 only
+//   [FIELD]   inwestygacja: heatmap ImageData + strzałki kierunku; fix y-flip
+//   [NGON]    STX (Septix) usunięty — XPT i TPX dostają innate granicę iShape/iLtype/iLimitA
+//   [NGON]    GPU: lm[16] (XPT:0-7, TPX:8-15, Rama:15=AABB); tr[] na float 176
+//   [NGON]    shapes: 0=Brak 1=Koło 3-12=N-gon (ngon_sdf+ngon_reflect); 255=AABB Rama
+//   [NGON]    drawInspect: dashed N-gon outline dla TPX/XPT z aktywną granicą
 // ──────────────────────────────────────────────────────────────────────
 // v15 (experimental) — arrows viz, force field CPU prototype, fieldMode/fieldStr global
 // v12 — baza: WebGPU particle engine, 8 emitters, TPX/XPT/STX, UI system
@@ -571,14 +570,16 @@ const PROP_DEF = {
   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
   limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
-  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','w'] }
+  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','w'] },
+  iShape:  { lbl:'forma',   type:'list', opts:lists.shape, keys:['j'] },
+  iLtype:  { lbl:'granica', type:'list', opts:lists.ltype, keys:['n'] },
+  iLimitA: { lbl:'promień', step:0.01, min:0, max:8, format:v=>v.toFixed(3), keys:['o','l'] },
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
 const NODE_PROPS = {
-  tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
-  xpt:  ['gravStr','x','y'],
-  stx:  ['shape','ltype','limitA','limitB','x','y']
+  tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed', '_sep_lim', 'iShape','iLtype','iLimitA'],
+  xpt:  ['gravStr','x','y', '_sep_lim', 'iShape','iLtype','iLimitA'],
 };
 
 // ── Default scene ──────────────────────────────────────────────────────
@@ -596,17 +597,17 @@ const ecs = {
               angle:137.5, twist:true, resetH:false, pulsar:false,
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.22,
-              lod:1, palSeed:1618033988, xptExcludes:[], gtzExcludes:[] } },
+              lod:1, palSeed:1618033988, xptExcludes:[],
+              iShape:0, iLtype:1, iLimitA:0.5 } },
     { id:newId(), type:'tpx', active:true, name:'Cień',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.011,
               angle:317.5, twist:true, resetH:true, pulsar:false,
               x:0.31, y:-0.08, head:180,
               drawMode:1, colMode:9, blend:0, alpha:0.38,
-              lod:1, palSeed:2718281828, xptExcludes:[], gtzExcludes:[] } },
+              lod:1, palSeed:2718281828, xptExcludes:[],
+              iShape:0, iLtype:1, iLimitA:0.5 } },
     { id:newId(), type:'xpt', active:true, name:'Czas',
-      props:{ gravStr:0.38, x:0.04, y:0.02 } },
-    { id:newId(), type:'stx', active:true, name:'Granica',
-      props:{ shape:2, ltype:1, limitA:0.72, limitB:0.72, x:0, y:0 } }
+      props:{ gravStr:0.38, x:0.04, y:0.02, iShape:1, iLtype:1, iLimitA:0.72 } },
   ]
 };
 // Init TPX colors
@@ -629,9 +630,9 @@ const state = {
 };
 
 const engine = {
-  emitters: Array.from({length:8}, ()=>({active:false})),
-  limits:   Array.from({length:8}, ()=>({active:false})),
-  gravs:    Array.from({length:8}, ()=>({active:false}))
+  emitters: Array.from({length:8},  ()=>({active:false})),
+  limits:   Array.from({length:16}, ()=>({active:false})),
+  gravs:    Array.from({length:8},  ()=>({active:false}))
 };
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1090,8 +1091,7 @@ function formatPts(n) {
 function sceneTag() {
   const t = ecs.nodes.filter(n=>n.type==='tpx'&&n.active).length;
   const x = ecs.nodes.filter(n=>n.type==='xpt'&&n.active).length;
-  const s = ecs.nodes.filter(n=>n.type==='stx'&&n.active).length;
-  return `T${t}X${x}S${s}`;
+  return `T${t}X${x}`;
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1115,13 +1115,11 @@ function addNode(type) {
     name  = 'tpx ' + typeCount;
     props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
-              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[], gtzExcludes:[] };
+              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[],
+              iShape:0, iLtype:1, iLimitA:0.5 };
   } else if (type === 'xpt') {
     name  = 'xtp ' + typeCount;
-    props = { gravStr:0.5, x:0, y:0 };
-  } else if (type === 'stx') {
-    name  = 'stx ' + typeCount;
-    props = { shape:1, ltype:1, limitA:0.5, limitB:0.5, x:0, y:0 };
+    props = { gravStr:0.5, x:0, y:0, iShape:1, iLtype:1, iLimitA:0.5 };
   }
   const newNode = { id, type, active:true, name, props };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -1137,11 +1135,10 @@ function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
   snapshot();
   const deadId = ecs.nodes[index].id;
-  // remove from any xptExcludes/gtzExcludes in other TPX nodes
+  // remove from any xptExcludes in other TPX nodes
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
     n.props.xptExcludes = (n.props.xptExcludes||[]).filter(id => id !== deadId);
-    n.props.gtzExcludes = (n.props.gtzExcludes||[]).filter(id => id !== deadId);
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
@@ -1172,12 +1169,9 @@ function randomizeNode(n) {
     syncECS(true);
   } else if (n.type === 'xpt') {
     n.props.gravStr = 0.05 + Math.random()*1.5;
-    syncECS(true);
-  } else if (n.type === 'stx') {
-    n.props.shape  = Math.floor(Math.random()*lists.shape.length);
-    n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
-    n.props.limitA = 0.1 + Math.random()*0.8;
-    n.props.limitB = 0.1 + Math.random()*0.8;
+    n.props.iShape  = Math.floor(Math.random() * (lists.shape.length - 1)) + 1;
+    n.props.iLtype  = 1 + Math.floor(Math.random() * 2);
+    n.props.iLimitA = +(0.1 + Math.random() * 1.4).toFixed(3);
     syncECS(true);
   }
   buildRenderProps(); renderUI();
@@ -1198,31 +1192,44 @@ function syncECS(doCompute = false) {
   engine.limits.forEach(l => l.active = false);
   engine.gravs.forEach(g => g.active = false);
 
-  let emIdx = 0, limIdx = 0, gravIdx = 0;
-  const gtzSlotMap = {};
+  let emIdx = 0, gravIdx = 0;
   const xptSlotMap = {};
 
-  // Map GTZ → limit slots  (guard with explicit break — filter+forEach is buggy when counter is closure)
+  // XPT innate limits → lm slots 0–7 (one per XPT node)
+  let xptLimIdx = 0;
   for (const n of ecs.nodes) {
-    if (limIdx >= 8) break;
-    if (n.type !== 'stx' || !n.active) continue;
-    const l = engine.limits[limIdx];
-    l.active=true; l.shape=n.props.shape; l.type=n.props.ltype;
-    l.limitA=n.props.limitA; l.limitB=n.props.limitB; l.x=n.props.x; l.y=n.props.y;
-    gtzSlotMap[n.id] = limIdx++;
+    if (xptLimIdx >= 8) break;
+    if (n.type !== 'xpt' || !n.active) continue;
+    if ((n.props.iShape||0) > 0 && (n.props.iLtype||0) > 0) {
+      const l = engine.limits[xptLimIdx];
+      l.active=true; l.shape=n.props.iShape; l.type=n.props.iLtype;
+      l.limitA=n.props.iLimitA||0.5; l.x=n.props.x; l.y=n.props.y;
+    }
+    xptLimIdx++;
   }
 
-  // Rama: globalna granica viewportu (następny wolny slot)
-  // Obliczamy w przestrzeni scene żeby dokładnie pokrywała viewport
-  if (state.ramaMode > 0 && limIdx < 8) {
+  // TPX innate limits → lm slots 8–15 (one per TPX node)
+  let tpxLimIdx = 0;
+  for (const n of ecs.nodes) {
+    if (tpxLimIdx >= 8) break;
+    if (n.type !== 'tpx' || !n.active) continue;
+    if ((n.props.iShape||0) > 0 && (n.props.iLtype||0) > 0) {
+      const l = engine.limits[8 + tpxLimIdx];
+      l.active=true; l.shape=n.props.iShape; l.type=n.props.iLtype;
+      l.limitA=n.props.iLimitA||0.5; l.x=n.props.x; l.y=n.props.y;
+    }
+    tpxLimIdx++;
+  }
+
+  // Rama: globalna granica viewportu — lm slot 15 (last, overrides if active)
+  if (state.ramaMode > 0) {
     const asp = canvas.width / canvas.height;
-    const l = engine.limits[limIdx];
-    l.active=true; l.shape=1; // Kwadrat
-    l.type=state.ramaMode;    // 1=Ściana(odbicie), 2=Dziura(absorb)
-    l.limitA = asp / state.zoom;   // szerokość w scene units = aspect/zoom
-    l.limitB = 1.0 / state.zoom;   // wysokość w scene units = 1/zoom
-    l.x = -state.panX; l.y = -state.panY; // środek = obecny pan
-    limIdx++;
+    const l = engine.limits[15];
+    l.active=true; l.shape=255; // AABB special case (Rama)
+    l.type=state.ramaMode;
+    l.limitA = asp / state.zoom;
+    l.limitB = 1.0 / state.zoom;
+    l.x = -state.panX; l.y = -state.panY;
   }
 
   // Map XPT → grav slots
@@ -1241,28 +1248,21 @@ function syncECS(doCompute = false) {
     clampWords(n);
     const e = engine.emitters[emIdx];
     e.active=true; e.tpxId=n.id;
-    // gen
     e.bits=n.props.bits; e.seed=n.props.seed;
     if (doCompute) state.tpxMachines[emIdx] = (n.props.bits===7) ? new PIGenerator() : new TPXMachine(n.props.seed);
-    // emit
     e.x=n.props.x; e.y=n.props.y; e.head=n.props.head;
     e.words=n.props.words; e.steps=n.props.steps; e.stepLen=n.props.stepLen;
     e.angle=n.props.angle; e.twist=n.props.twist; e.resetH=n.props.resetH; e.pulsar=n.props.pulsar||false;
-    // mat
     e.drawMode=n.props.drawMode; e.colMode=n.props.colMode;
     e.blend=n.props.blend; e.alpha=n.props.alpha; e.lod=n.props.lod;
     if (n.colors) Object.assign(e, n.colors);
-    // Hue mode: use stable stream LUT color (instead of random palette seed)
     if (n.props.colMode === 9) {
       const ord = Math.max(0, getTpxOrdinal(n));
       const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length];
       Object.assign(e, hueGradientFromBase(base));
     }
-    // mask: bit k = GTZ slot k excluded; bit k+8 = XPT slot k excluded
+    // mask: bit k+8 = XPT slot k excluded
     e.mask = 0;
-    for (const gid of (n.props.gtzExcludes||[])) {
-      if (gtzSlotMap[gid] !== undefined) e.mask |= (1 << gtzSlotMap[gid]);
-    }
     for (const xid of (n.props.xptExcludes||[])) {
       if (xptSlotMap[xid] !== undefined) e.mask |= (1 << (xptSlotMap[xid] + 8));
     }
@@ -1330,8 +1330,7 @@ function buildRenderProps() {
   // Connections for TPX
   if (n.type === 'tpx') {
     const xpts = ecs.nodes.filter(x => x.type==='xpt');
-    const gtzs = ecs.nodes.filter(g => g.type==='stx');
-    if (xpts.length || gtzs.length) {
+    if (xpts.length) {
       state.renderProps.push({ logic:'groupbreak' });
       xpts.forEach(xpt => {
         const excl = (n.props.xptExcludes||[]).includes(xpt.id);
@@ -1341,25 +1340,17 @@ function buildRenderProps() {
           lbl:xpt.name, valStr:excl?'nie':'TAK', hl:!excl
         });
       });
-      gtzs.forEach(gtz => {
-        const excl = (n.props.gtzExcludes||[]).includes(gtz.id);
-        state.renderProps.push({
-          logic:'toggle_gtz', targetId:gtz.id,
-          badge:{ text:getDisplayId(gtz), type:'stx' },
-          lbl:gtz.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
-      });
     }
   }
-  // Connections for XPT/GTZ: show which TPX are affected
-  if (n.type === 'xpt' || n.type === 'stx') {
+  // Connections for XPT: show which TPX are affected
+  if (n.type === 'xpt') {
     const tpxs = ecs.nodes.filter(t => t.type==='tpx');
     if (tpxs.length) {
       state.renderProps.push({ logic:'groupbreak' });
       tpxs.forEach(tpx => {
-        const excl = (tpx.props[n.type==='xpt'?'xptExcludes':'gtzExcludes']||[]).includes(n.id);
+        const excl = (tpx.props.xptExcludes||[]).includes(n.id);
         state.renderProps.push({
-          logic: n.type==='xpt' ? 'toggle_xpt_from' : 'toggle_gtz_from',
+          logic: 'toggle_xpt_from',
           targetId:tpx.id,
           badge:{ text:getDisplayId(tpx), type:'tpx', colors:tpx.colors },
           lbl:tpx.name, valStr:excl?'nie':'TAK', hl:!excl
@@ -1420,30 +1411,12 @@ function handleLogicAction(item, dir, forceAction) {
     if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
     syncECS(true);
   }
-  // Toggle GTZ connection from TPX perspective
-  if (item.logic === 'toggle_gtz' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const arr = n.props.gtzExcludes = (n.props.gtzExcludes||[]);
-    const idx = arr.indexOf(item.targetId);
-    if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
-    syncECS(true);
-  }
-  // Toggle from XPT/GTZ perspective (affects the TPX node)
+  // Toggle from XPT perspective (affects the TPX node)
   if (item.logic === 'toggle_xpt_from' && (dir !== 0 || forceAction)) {
     snapshot();
     const tpx = ecs.nodes.find(t => t.id === item.targetId);
     if (tpx) {
       const arr = tpx.props.xptExcludes = (tpx.props.xptExcludes||[]);
-      const idx = arr.indexOf(n.id);
-      if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
-      syncECS(true);
-    }
-  }
-  if (item.logic === 'toggle_gtz_from' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const tpx = ecs.nodes.find(t => t.id === item.targetId);
-    if (tpx) {
-      const arr = tpx.props.gtzExcludes = (tpx.props.gtzExcludes||[]);
       const idx = arr.indexOf(n.id);
       if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
       syncECS(true);
@@ -1463,7 +1436,7 @@ function renderUI() {
       <div class="row" data-lnav="0" data-action="hud" style="cursor:pointer">
         <div class="row-keys"><span class="kb">H</span></div>
         <span class="row-lbl">odhowaj</span>
-        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">✻</span><span style="color:var(--col-xpt);font-size:14px">⦵</span><span style="color:var(--col-stx);font-size:14px">⧇</span>
+        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">✻</span><span style="color:var(--col-xpt);font-size:14px">⦵</span>
         <span class="row-icon"></span>
       </div>
     </div></div></div>`;
@@ -1547,16 +1520,15 @@ function renderUI() {
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
-  const TYPE_ORDER = ['tpx','xpt','stx'];
-  const TYPE_LABEL = { tpx:'✻', xpt:'⦵', stx:'⧇' };
+  const TYPE_ORDER = ['tpx','xpt'];
+  const TYPE_LABEL = { tpx:'✻', xpt:'⦵' };
 
   const groups = [];
   const flat = [];
   const pushGroup = rows => { groups.push(rows); for (const r of rows) flat.push(r); };
 
-  // Amanda's type colors for second-slot glyph
-  const TYPE_COL   = { tpx:'var(--col-tpx)', xpt:'var(--col-xpt)', stx:'var(--col-stx)' };
-  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵', stx:'⧇' };
+  const TYPE_COL   = { tpx:'var(--col-tpx)', xpt:'var(--col-xpt)' };
+  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵' };
 
   function nodeRow(nodeIdx) {
     const n = ecs.nodes[nodeIdx];
@@ -1637,10 +1609,6 @@ function renderUI() {
         singleKey:true,
         value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
         rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3', info:{char:'⧇', color:'var(--col-stx)'}}, label:`stx`,
-        singleKey:true,
-        value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
-        rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
 
     // layers grouped by type
@@ -2033,14 +2001,30 @@ function drawInspect() {
     ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : 0.75;
     ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
 
-    if (n.type === 'stx') {
-      const [cx,cy] = w2s(n.props.x, n.props.y);
-      ovCtx.setLineDash([4,4]); ovCtx.beginPath();
-      if (n.props.shape === 2) ovCtx.arc(cx,cy,w2sr(n.props.limitA),0,Math.PI*2);
-      else { const rw=w2sr(n.props.limitA),rh=w2sr(n.props.limitB); ovCtx.rect(cx-rw,cy-rh,rw*2,rh*2); }
-      ovCtx.stroke(); ovCtx.setLineDash([]);
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, cx+6, cy-6);
+    // innate limit N-gon overlay for tpx and xpt
+    if ((n.type === 'tpx' || n.type === 'xpt') && (n.props.iShape||0) > 0) {
+      const [cx, cy] = w2s(n.props.x, n.props.y);
+      const r = w2sr(n.props.iLimitA || 0.5);
+      const shape = n.props.iShape;
+      ovCtx.setLineDash([4, 4]);
+      ovCtx.beginPath();
+      if (shape === 1) {
+        // Koło
+        ovCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      } else {
+        // N-gon (shape = N sides, minimum 3)
+        const N = Math.max(3, shape);
+        for (let k = 0; k < N; k++) {
+          const a = (k / N) * Math.PI * 2 - Math.PI / 2;
+          const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
+          if (k === 0) ovCtx.moveTo(px, py); else ovCtx.lineTo(px, py);
+        }
+        ovCtx.closePath();
+      }
+      ovCtx.stroke();
+      ovCtx.setLineDash([]);
     }
+
     if (n.type === 'xpt') {
       const [gx,gy] = w2s(n.props.x, n.props.y);
       const r = 10 + Math.abs(n.props.gravStr)*8;
@@ -2287,7 +2271,6 @@ window.addEventListener("keydown", e => {
     }
     if (k === '1') { addNode('tpx'); return; }
     if (k === '2') { addNode('xpt'); return; }
-    if (k === '3') { addNode('stx'); return; }
     if (k === 'n') {
       const hit = (state.uiFlat||[]).find(r => r.act === 'rama');
       if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
@@ -2534,9 +2517,27 @@ function buildShaderPipelines() {
   const structs = `
 struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>};
 struct Limit{d0:vec4<f32>,d1:vec4<f32>};
-struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,8>,tr:array<Trk,8>};
+struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,16>,tr:array<Trk,8>};
 fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
-fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}`;
+fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}
+fn ngon_sdf(p:vec2<f32>,n:u32,r:f32)->f32{
+  // signed distance to regular N-gon (positive = outside)
+  let a=6.28318530718/f32(n);let hp=atan2(p.y,p.x);
+  let sector=floor(hp/a+0.5);let ang=sector*a;
+  let c=cos(ang);let s2=sin(ang);let lp=vec2<f32>(p.x*c+p.y*s2,-p.x*s2+p.y*c);
+  return lp.x-r*cos(3.14159265359/f32(n));
+}
+fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
+  // reflect rel position off nearest edge of regular N-gon
+  let a=6.28318530718/f32(n_sides);let hp=atan2(rel.y,rel.x);
+  let sector=floor(hp/a+0.5);let ang=sector*a;
+  let c=cos(ang);let s2=sin(ang);
+  let lp=vec2<f32>(rel.x*c+rel.y*s2,-rel.x*s2+rel.y*c);
+  let edge_x=r*cos(3.14159265359/f32(n_sides));
+  let lp_ref=vec2<f32>(2.0*edge_x-lp.x,lp.y);
+  // rotate back
+  return vec2<f32>(lp_ref.x*c-lp_ref.y*s2,lp_ref.x*s2+lp_ref.y*c);
+}`;
 
   const comp = structs + `
 @group(0) @binding(0) var<uniform> P:Glob;
@@ -2589,19 +2590,35 @@ fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu
       }
     }
     let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
-    for(var k=0u;k<8u;k++){
-      if((mask&(1u<<k))!=0u){continue;}
+    // lm[0..7]=XPT innate, lm[8..15]=TPX innate (lm[15]=Rama)
+    for(var k=0u;k<16u;k++){
       let L0=P.lm[k].d0;let L1=P.lm[k].d1;
       let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
-      let center=L1.xy;let rel_old=old_p-center;var new_rel=p-center;var hit=false;
-      if(shp==2u){let d_old=length(rel_old);let d_new=length(new_rel);let R=L0.z;if((d_old-R)*(d_new-R)<0.0){hit=true;if(typ==1u){new_rel=(new_rel/max(0.0001,d_new))*(2.0*R-d_new);}}}
-      else{let W=L0.z;let H=L0.w;
+      let R=L0.z;let center=L1.xy;
+      let rel_old=old_p-center;var new_rel=p-center;var hit=false;
+      // shp 1=koło, 3+= N-gon (N=shp), 2=linia(TODO), 4=kwadrat(N=4 special)
+      if(shp==1u){
+        // circle
+        let d_old=length(rel_old);let d_new=length(new_rel);
+        if((d_old-R)*(d_new-R)<0.0){hit=true;if(typ==1u){new_rel=(new_rel/max(0.0001,d_new))*(2.0*R-d_new);}}
+      } else if(shp==255u){
+        // AABB (used for Rama/viewport)
+        let W=R;let H=L0.w;
         var dx=new_rel.x-rel_old.x;if(abs(dx)<0.000001){dx=select(-0.000001,0.000001,dx>=0.0);}
         var dy=new_rel.y-rel_old.y;if(abs(dy)<0.000001){dy=select(-0.000001,0.000001,dy>=0.0);}
         if((rel_old.x-W)*(new_rel.x-W)<0.0){let t=(W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=2.0*W-new_rel.x;hit=true;}}
         else if((rel_old.x+W)*(new_rel.x+W)<0.0){let t=(-W-rel_old.x)/dx;if(abs(rel_old.y+t*dy)<=H){new_rel.x=-2.0*W-new_rel.x;hit=true;}}
         if((rel_old.y-H)*(new_rel.y-H)<0.0){let t=(H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=2.0*H-new_rel.y;hit=true;}}
         else if((rel_old.y+H)*(new_rel.y+H)<0.0){let t=(-H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=-2.0*H-new_rel.y;hit=true;}}
+      } else {
+        // N-gon: shp==4 → square (special AABB for Rama), shp>=3 → regular polygon
+        var n_sides=shp;
+        let sdf_old=ngon_sdf(rel_old,n_sides,R);
+        let sdf_new=ngon_sdf(new_rel,n_sides,R);
+        if(sdf_old*sdf_new<0.0){
+          hit=true;
+          if(typ==1u){new_rel=ngon_reflect(new_rel,n_sides,R);}
+        }
       }
       if(hit){if(typ==2u){p=center;}else{p=center+new_rel;}}
     }
@@ -2762,13 +2779,13 @@ function updateUniforms(baseWord) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
   }
-  for (let i=0;i<8;i++) {
+  for (let i=0;i<16;i++) {
     const l=engine.limits[i], o=48+i*8;
     uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0;
     uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
   }
   for (let i=0;i<8;i++) {
-    const e=engine.emitters[i], o=112+i*36;
+    const e=engine.emitters[i], o=176+i*36; // tr starts at float 176 (after 16×8 lm slots)
     uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
     uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0; uArr[o+6]=e.pulsar?1:0;
     uArr[o+8]=e.bits||0; uArr[o+9]=e.seed||0; uArr[o+10]=e.colMode||0; uArr[o+11]=e.alpha||0.5;
