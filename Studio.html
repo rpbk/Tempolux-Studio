@@ -917,6 +917,7 @@ function historySnap() {
     sceneRot:    state.sceneRot,
     accumulate:  state.accumulate,
     ramaMode:    state.ramaMode,
+    fieldStr:    state.fieldStr,
     panX: state.panX, panY: state.panY, zoom: state.zoom,
   };
 }
@@ -948,6 +949,7 @@ function applySnap(snap, newIdx) {
   state.sceneRot  = snap.sceneRot;
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
+  state.fieldStr  = snap.fieldStr ?? 0;
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
   syncECS(true); buildRenderProps(); renderUI();
   historyLock = false;
@@ -2082,7 +2084,7 @@ function dispatchAction(act, dir = 1) {
   if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
   if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
   if (act === 'rot')      { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
-  if (act === 'fieldStr') { state.fieldStr = Math.max(0, Math.min(1, +(state.fieldStr + dir*0.01).toFixed(3))); syncECS(true); renderUI(); return; }
+  if (act === 'fieldStr') { snapshot(); state.fieldStr = Math.max(0, Math.min(1, +(state.fieldStr + dir*0.01).toFixed(3))); syncECS(true); renderUI(); return; }
   if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
   if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
