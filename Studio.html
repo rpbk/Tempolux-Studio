@@ -528,6 +528,21 @@ const RECOMPUTE_PROPS = new Set([
   'shape','ltype','limitA','limitB','gravStr','xptExcludes','gtzExcludes'
 ]);
 
+// ══════════════════════════════════════════════════════════════════════
+// CHANGELOG
+// ══════════════════════════════════════════════════════════════════════
+// v16 | 2026-03 | Rafał + Amanda
+//   [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
+//   [PULSAR]  dodany do RECOMPUTE_PROPS — toggle triggeruje recompute
+//   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 128×128, compute pass per-frame
+//   [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU, zero bus transfer)
+//   [FIELD]   state.fieldStr: siła pola [0..1], klawisz [ ] tylko level 0 (fix b1)
+//   [FIELD]   brak fieldMode — pole jest zawsze gradientem gęstości, siła=0 to wyłączenie
+// ──────────────────────────────────────────────────────────────────────
+// v15 (experimental) — arrows viz, force field CPU prototype, fieldMode/fieldStr global
+// v12 — baza: WebGPU particle engine, 8 emitters, TPX/XPT/STX, UI system
+// ══════════════════════════════════════════════════════════════════════
+
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['4','5'] },
   seed:    { lbl:'ziarno',   type:'action', keys:['.'] },
@@ -594,11 +609,14 @@ const ecs = {
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
 
+const FIELD_RES = 128; // gradient field grid resolution (NxN)
+
 const state = {
   panX:-0.0420, panY:-0.0184, zoom:3.9624, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
+  fieldStr:0.0,           // gradient field strength [0..1], 0=off
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
@@ -1817,6 +1835,7 @@ function renderUI() {
     row({ stat:true, label:'zoom', value: state.zoom.toFixed(3) }),
     row({ stat:true, label:'x', value: (-state.panX).toFixed(4) }),
     row({ stat:true, label:'y', value: (-state.panY).toFixed(4) }),
+    row({ stat:true, label:'pole [ ]', value: state.fieldStr > 0 ? state.fieldStr.toFixed(2)+' ●' : 'nie' }),
   ].join('');
 
   hud.innerHTML = `<div class="col col--single">
@@ -2179,6 +2198,9 @@ window.addEventListener("keydown", e => {
 
   // ── Level 0 single-key shortcuts ────────────────────────────────────
   if (ecs.ui.level === 0 && kRaw.length === 1) {
+    // [ ] = gradient field strength (only at level 0 — at level 1, [ ] = lod)
+    if (k === '[') { state.fieldStr = Math.max(0, +(state.fieldStr - 0.05).toFixed(3)); state.flashMsg='pole: '+state.fieldStr.toFixed(2); syncECS(true); renderUI(); return; }
+    if (k === ']') { state.fieldStr = Math.min(1, +(state.fieldStr + 0.05).toFixed(3)); state.flashMsg='pole: '+state.fieldStr.toFixed(2); syncECS(true); renderUI(); return; }
     if (k === '1') { addNode('tpx'); return; }
     if (k === '2') { addNode('xpt'); return; }
     if (k === '3') { addNode('stx'); return; }
@@ -2393,6 +2415,7 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
+let fGradPipe, fGradBG, gradBuf; // gradient field pass
 let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
 let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
 let accTex, accView;
@@ -2409,6 +2432,7 @@ function recreateAcc() {
     usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
   accView = accTex.createView();
   state.accClear = true;
+  if (fGradPipe) buildFieldBindGroup();
 }
 
 function updatePres() {
@@ -2431,6 +2455,7 @@ fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu
 @group(0) @binding(0) var<uniform> P:Glob;
 @group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>;
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
+@group(0) @binding(3) var<storage,read> gradField:array<vec2<f32>>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
   let tIdx=id.y;let localWord=id.x;if(tIdx>=8u){return;}
   let T=P.tr[tIdx];if(T.g.w<0.5){return;}
@@ -2461,6 +2486,20 @@ fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu
     for(var j=0u;j<8u;j++){
       if((mask&(1u<<(j+8u)))!=0u){continue;}if(P.gr[j].z<0.5){continue;}
       let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w;}
+    }
+    let fStr=P.g4.x;
+    if(fStr>0.0001){
+      let pu=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
+      let pv=clamp(0.5+(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
+      let gx=u32(pu*f32(${FIELD_RES}u));let gy=u32(pv*f32(${FIELD_RES}u));
+      let gxi=min(gx,${FIELD_RES}u-1u);let gyi=min(gy,${FIELD_RES}u-1u);
+      let gv=gradField[gyi*${FIELD_RES}u+gxi];
+      let glen=length(gv);
+      if(glen>0.001){
+        var gAngle=atan2(-gv.y,gv.x);
+        var fdif=gAngle-head;fdif-=6.2831853*floor(fdif/6.2831853+0.5);
+        head+=fdif*fStr;
+      }
     }
     let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
     for(var k=0u;k<8u;k++){
@@ -2543,6 +2582,28 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
   pMod = device.createShaderModule({code:pres});
   cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod,entryPoint:'main'}});
 
+  // ── Gradient field pass ─────────────────────────────────────────────
+  const fGrad = `
+@group(0) @binding(0) var acc:texture_2d<f32>;
+@group(0) @binding(1) var<storage,read_write> grad:array<vec2<f32>>;
+fn lum(c:vec4<f32>)->f32{return dot(c.rgb,vec3<f32>(0.299,0.587,0.114));}
+fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
+  return lum(textureLoad(acc,vec2<i32>(clamp(px,0,dim.x-1),clamp(py,0,dim.y-1)),0));
+}
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){
+  let gx=id.x;let gy=id.y;
+  if(gx>=${FIELD_RES}u||gy>=${FIELD_RES}u){return;}
+  let dim=vec2<i32>(textureDimensions(acc));
+  let cx=i32(gx)*dim.x/i32(${FIELD_RES});let cy=i32(gy)*dim.y/i32(${FIELD_RES});
+  let p00=smp(cx-1,cy-1,dim);let p10=smp(cx,cy-1,dim);let p20=smp(cx+1,cy-1,dim);
+  let p01=smp(cx-1,cy,  dim);                          let p21=smp(cx+1,cy,  dim);
+  let p02=smp(cx-1,cy+1,dim);let p12=smp(cx,cy+1,dim);let p22=smp(cx+1,cy+1,dim);
+  let gvx= -p00+p20 + (-2.0*p01+2.0*p21) + -p02+p22;
+  let gvy= -p00-2.0*p10-p20 + p02+2.0*p12+p22;
+  grad[gy*${FIELD_RES}u+gx]=vec2<f32>(gvx,gvy);
+}`;
+  fGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:fGrad}),entryPoint:'main'}});
+
   function mkRP(isLines, isAdd) {
     return device.createRenderPipeline({
       layout:'auto',
@@ -2565,17 +2626,24 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
 function buildBuffers() {
   if (posBuf)     posBuf.destroy();
   if (cpuBitsBuf) cpuBitsBuf.destroy();
+  if (gradBuf)    gradBuf.destroy();
   posBuf     = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
   cpuBitsBuf = device.createBuffer({size:8*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
+  gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE}); // vec2f per cell
 }
 
 function buildBindGroups() {
-  cBG        = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}},{binding:2,resource:{buffer:cpuBitsBuf}}]});
+  cBG        = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}},{binding:2,resource:{buffer:cpuBitsBuf}},{binding:3,resource:{buffer:gradBuf}}]});
   rBGL_Alpha = device.createBindGroup({layout:rPipeL_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGL_Add   = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGP_Add   = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+}
+
+function buildFieldBindGroup() {
+  fGradBG = device.createBindGroup({layout:fGradPipe.getBindGroupLayout(0),
+    entries:[{binding:0,resource:accView},{binding:1,resource:{buffer:gradBuf}}]});
 }
 
 function reinitGPU(newMaxPts) {
@@ -2586,6 +2654,7 @@ function reinitGPU(newMaxPts) {
   buildBuffers();
   buildBindGroups();
   recreateAcc();
+  buildFieldBindGroup(); // needs accView + gradBuf, both ready here
   updatePres();
   GPU_INITIALIZED = true;
   syncECS(true);
@@ -2599,6 +2668,7 @@ function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
+  uArr[12]=state.fieldStr||0; // g4.x — gradient field strength
   for (let i=0;i<8;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
@@ -2715,6 +2785,11 @@ function loop() {
     if (needGPU) {
       if (doCompute) {
         updateUniforms(state.computeProgress);
+        // gradient field pass — reads accTex (previous frame), writes gradBuf
+        if (state.fieldStr > 0 && fGradBG) {
+          const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
+          fp.dispatchWorkgroups(FIELD_RES/8, FIELD_RES/8); fp.end();
+        }
         const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
         const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
         if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),8);
