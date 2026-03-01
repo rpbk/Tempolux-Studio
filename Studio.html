@@ -536,8 +536,10 @@ const RECOMPUTE_PROPS = new Set([
 //   [PULSAR]  dodany do RECOMPUTE_PROPS — toggle triggeruje recompute
 //   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 128×128, compute pass per-frame
 //   [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU, zero bus transfer)
-//   [FIELD]   state.fieldStr: siła pola [0..1], klawisz [ ] tylko level 0 (fix b1)
-//   [FIELD]   brak fieldMode — pole jest zawsze gradientem gęstości, siła=0 to wyłączenie
+//   [FIELD]   state.fieldStr: siła pola [0..1], skok 0.01, klawisz [ ] tylko level 0 (fix b1)
+//   [FIELD]   actionRow w globals z key2:[,] przez dispatchAction — nie w statstach
+//   [FIELD]   brak fieldMode — pole jest gradientem gęstości, siła=0 to wyłączenie
+//   [FIELD]   inwestygacja: heatmap + strzałki kierunku pola na overlay (async readback)
 // ──────────────────────────────────────────────────────────────────────
 // v15 (experimental) — arrows viz, force field CPU prototype, fieldMode/fieldStr global
 // v12 — baza: WebGPU particle engine, 8 emitters, TPX/XPT/STX, UI system
@@ -1655,6 +1657,10 @@ function renderUI() {
     g.push(actionRow({label:'tło', key:'t', act:'bg', value: lists.bg[state.bgMode]}));
     g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
     g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
+    g.push({ kind:'action', act:'fieldStr', _key:'[',
+      front:{type:'key2', texts:['[',']']},
+      label:'pole', value: state.fieldStr > 0 ? state.fieldStr.toFixed(2)+' ●' : 'nie',
+      rawAttrs:`data-action="fieldStr" style="cursor:pointer"` });
     g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
     pushGroup(g);
 
@@ -1835,7 +1841,6 @@ function renderUI() {
     row({ stat:true, label:'zoom', value: state.zoom.toFixed(3) }),
     row({ stat:true, label:'x', value: (-state.panX).toFixed(4) }),
     row({ stat:true, label:'y', value: (-state.panY).toFixed(4) }),
-    row({ stat:true, label:'pole [ ]', value: state.fieldStr > 0 ? state.fieldStr.toFixed(2)+' ●' : 'nie' }),
   ].join('');
 
   hud.innerHTML = `<div class="col col--single">
@@ -1947,6 +1952,57 @@ function drawInspect() {
     ovCtx.restore();
   }
 
+  // ── Gradient field temperature overlay ────────────────────────────
+  if (state.fieldStr > 0 && gradCpuData) {
+    const cellW = ov.width  / FIELD_RES;
+    const cellH = ov.height / FIELD_RES;
+    // find max magnitude for normalization
+    let maxM = 0.0001;
+    for (let i = 0; i < FIELD_RES * FIELD_RES; i++) {
+      const gx = gradCpuData[i*2], gy = gradCpuData[i*2+1];
+      maxM = Math.max(maxM, Math.sqrt(gx*gx + gy*gy));
+    }
+    for (let gy = 0; gy < FIELD_RES; gy++) {
+      for (let gx = 0; gx < FIELD_RES; gx++) {
+        const vx = gradCpuData[(gy*FIELD_RES+gx)*2];
+        const vy = gradCpuData[(gy*FIELD_RES+gx)*2+1];
+        const mag = Math.sqrt(vx*vx + vy*vy) / maxM; // 0..1
+        if (mag < 0.01) continue;
+        const alpha = mag * 0.38 * state.fieldStr;
+        // heat color: cold=blue → warm=red, matching accTex brightness → warmth
+        const hue = (1 - mag) * 200; // high mag=red(0), low=blue(200)
+        ovCtx.fillStyle = `hsla(${hue},100%,55%,${alpha.toFixed(3)})`;
+        ovCtx.fillRect(gx * cellW, gy * cellH, cellW + 0.5, cellH + 0.5);
+      }
+    }
+    // arrow overlay for field direction (sparse grid, every 8 cells)
+    const ARROW_STEP = 8;
+    ovCtx.save();
+    for (let gy = ARROW_STEP/2; gy < FIELD_RES; gy += ARROW_STEP) {
+      for (let gx = ARROW_STEP/2; gx < FIELD_RES; gx += ARROW_STEP) {
+        const vx = gradCpuData[(Math.floor(gy)*FIELD_RES+Math.floor(gx))*2];
+        const vy = gradCpuData[(Math.floor(gy)*FIELD_RES+Math.floor(gx))*2+1];
+        const mag = Math.sqrt(vx*vx + vy*vy) / maxM;
+        if (mag < 0.05) continue;
+        const cx = (gx + 0.5) * cellW, cy = (gy + 0.5) * cellH;
+        const len = Math.min(cellW * ARROW_STEP * 0.38, 14) * mag;
+        // gradient: atan2(-vy, vx) matches world→screen (y flipped)
+        const angle = Math.atan2(-vy, vx);
+        const ex = cx + Math.cos(angle) * len, ey = cy + Math.sin(angle) * len;
+        ovCtx.strokeStyle = `rgba(255,255,255,${(0.5*mag).toFixed(3)})`;
+        ovCtx.lineWidth = 0.8;
+        ovCtx.beginPath(); ovCtx.moveTo(cx, cy); ovCtx.lineTo(ex, ey); ovCtx.stroke();
+      }
+    }
+    ovCtx.restore();
+    // label
+    ovCtx.save();
+    ovCtx.font = '10px Menlo,monospace';
+    ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
+    ovCtx.fillText(`temperatura · pole ${state.fieldStr.toFixed(2)}`, 6, ov.height - 6);
+    ovCtx.restore();
+  }
+
   ecs.nodes.forEach((n, i) => {
     if (!n.active) return;
     const isSel = i === ecs.listCursor;
@@ -2004,7 +2060,8 @@ function dispatchAction(act, dir = 1) {
   if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
   if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
   if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-  if (act === 'rot')    { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
+  if (act === 'rot')      { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
+  if (act === 'fieldStr') { state.fieldStr = Math.max(0, Math.min(1, +(state.fieldStr + dir*0.01).toFixed(3))); syncECS(true); renderUI(); return; }
   if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
   if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
 }
@@ -2198,9 +2255,13 @@ window.addEventListener("keydown", e => {
 
   // ── Level 0 single-key shortcuts ────────────────────────────────────
   if (ecs.ui.level === 0 && kRaw.length === 1) {
-    // [ ] = gradient field strength (only at level 0 — at level 1, [ ] = lod)
-    if (k === '[') { state.fieldStr = Math.max(0, +(state.fieldStr - 0.05).toFixed(3)); state.flashMsg='pole: '+state.fieldStr.toFixed(2); syncECS(true); renderUI(); return; }
-    if (k === ']') { state.fieldStr = Math.min(1, +(state.fieldStr + 0.05).toFixed(3)); state.flashMsg='pole: '+state.fieldStr.toFixed(2); syncECS(true); renderUI(); return; }
+    // [ ] = gradient field strength (level 0 only; level 1 uses [ ] for lod)
+    if (k === '[' || k === ']') {
+      const hit = (state.uiFlat||[]).find(r => r.act === 'fieldStr');
+      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
+      dispatchAction('fieldStr', k === ']' ? 1 : -1);
+      return;
+    }
     if (k === '1') { addNode('tpx'); return; }
     if (k === '2') { addNode('xpt'); return; }
     if (k === '3') { addNode('stx'); return; }
@@ -2415,7 +2476,8 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
-let fGradPipe, fGradBG, gradBuf; // gradient field pass
+let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field pass
+let gradCpuData = null; // last readback Float32Array (FIELD_RES*FIELD_RES*2)
 let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
 let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
 let accTex, accView;
@@ -2630,7 +2692,9 @@ function buildBuffers() {
   posBuf     = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
   cpuBitsBuf = device.createBuffer({size:8*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
-  gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE}); // vec2f per cell
+  gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}); // vec2f per cell
+  if (gradReadBuf) gradReadBuf.destroy();
+  gradReadBuf = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
 }
 
 function buildBindGroups() {
@@ -2789,6 +2853,10 @@ function loop() {
         if (state.fieldStr > 0 && fGradBG) {
           const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
           fp.dispatchWorkgroups(FIELD_RES/8, FIELD_RES/8); fp.end();
+          // readback for inspect overlay (async, result available next frame)
+          if (state.showGrid && gradReadBuf && gradReadBuf.mapState === 'unmapped') {
+            enc.copyBufferToBuffer(gradBuf, 0, gradReadBuf, 0, FIELD_RES*FIELD_RES*8);
+          }
         }
         const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
         const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
@@ -2814,6 +2882,15 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 
     device.queue.submit([enc.finish()]);
     state.presentDirty=false;
+
+    // async readback for gradient inspect overlay
+    if (state.showGrid && state.fieldStr > 0 && gradReadBuf && gradReadBuf.mapState === 'unmapped') {
+      gradReadBuf.mapAsync(GPUMapMode.READ).then(() => {
+        gradCpuData = new Float32Array(gradReadBuf.getMappedRange().slice(0));
+        gradReadBuf.unmap();
+        if (state.showGrid) drawInspect();
+      });
+    }
 
     // Hook dla eksportu on-demand: gdy GPU skończy liczyć i present pass gotowy
     if (captureResolve && !state.computing) {
