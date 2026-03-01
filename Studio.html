@@ -2195,6 +2195,11 @@ window.addEventListener("keydown", e => {
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
 
+  // hudMode 0 — collapsed, single row = toggle HUD
+  if (state.hudMode === 0) {
+    state.hudMode = 1; renderUI(); return;
+  }
+
   // Vis toggle on layer row icon (●/○)
   const visEl = e.target.closest('[data-vis-idx]');
   if (visEl) {
