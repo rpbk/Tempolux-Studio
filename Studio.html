@@ -904,6 +904,57 @@ function pickerOpenNumber({ title, value, min=null, max=null, step=null, onCommi
   });
 }
 
+
+function isPropNumericDef(def){
+  if (!def) return false;
+  return (def.step != null) || (typeof def.min === 'number') || (typeof def.max === 'number');
+}
+function openPickerForPropItem(item){
+  if (!item) return;
+  if (state.modal || state.picker) return;
+  const def = item.def || {};
+  const n = ecs.nodes?.[ecs.listCursor];
+  if (!n) return;
+
+  // LIST picker
+  if (def.type === 'list' && Array.isArray(def.opts)){
+    const curVal = (item.key != null) ? (n.props[item.key] | 0) : 0;
+    pickerOpenList({
+      title: def.lbl || item.lbl || item.key || 'lista',
+      items: def.opts.slice(),
+      cursor: Math.max(0, Math.min(def.opts.length-1, curVal)),
+      onPick: (ix) => {
+        const delta = ix - curVal;
+        if (delta !== 0) handleLogicAction(item, delta, false);
+        pickerClose();
+      }
+    });
+    return true;
+  }
+
+  // NUMBER picker
+  if (isPropNumericDef(def) && item.key != null){
+    const cur = n.props[item.key];
+    pickerOpenNumber({
+      title: def.lbl || item.lbl || item.key || 'wartość',
+      value: cur,
+      min: (def.min !== undefined) ? def.min : null,
+      max: (def.max !== undefined) ? def.max : null,
+      step: (def.step !== undefined) ? def.step : null,
+      onCommit: (val) => {
+        snapshot();
+        n.props[item.key] = val;
+        clampWords(n);
+        syncECS(RECOMPUTE_PROPS.has(item.key));
+        buildRenderProps();
+        pickerClose();
+      }
+    });
+    return true;
+  }
+  return false;
+}
+
 function openContextForRowEl(rowEl){
   if (!rowEl) return;
   if (state.modal || state.picker) return;
@@ -2934,17 +2985,25 @@ window.addEventListener("keydown", e => {
         renderUI();
         return;
       }
-      if (cur.kind === 'prop') {
+      
+if (cur.kind === 'prop') {
         const item = state.renderProps[cur.pidx];
         if (!item) return;
         const t = item.def?.type;
+
+        // For lists & numeric values: Enter opens picker/input
+        if (t === 'list' || isPropNumericDef(item.def)) {
+          openPickerForPropItem(item);
+          return;
+        }
+
+        // Actions / toggles
         if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random') {
           handleLogicAction(item, 1, true);
           return;
         }
-        if (t === 'list') { handleLogicAction(item, 1, false); return; }
       }
-    }
+}
     return;
   }
 
@@ -3057,41 +3116,19 @@ function cancelLongPress(){
   lpPid = null; lpRowEl = null;
 }
 
-// Disable native context menu on HUD and use our picker instead
-hud.addEventListener('contextmenu', (e) => {
-  // Only intercept if we're on a prop row (level 1) — otherwise keep default
-  const rowEl = e.target.closest('.row[data-pidx]');
-  if (!rowEl) return;
-  e.preventDefault();
-  openContextForRowEl(rowEl);
-});
+// (context menu disabled for HUD — we use left-click/Enter based pickers)
 
 
 // HUD mouse events (delegation)
+
+// Prevent Chrome context menu inside HUD (optional safety)
+window.__tpx_ctxblock = true;
+window.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('.hud') || state?.modal || state?.picker) e.preventDefault();
+}, {capture:true});
+
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
-
-  // Right click opens picker (lists / inputs)
-  if (e.button === 2){
-    e.preventDefault();
-    const rowEl = e.target.closest('.row[data-pidx]');
-    if (rowEl) { openContextForRowEl(rowEl); return; }
-  }
-
-  // Touch long-press opens picker
-  cancelLongPress();
-  if (e.pointerType === 'touch'){
-    const rowEl = e.target.closest('.row[data-pidx]');
-    if (rowEl){
-      lpPid = e.pointerId;
-      lpRowEl = rowEl;
-      lpTimer = setTimeout(() => {
-        if (lpRowEl) openContextForRowEl(lpRowEl);
-        cancelLongPress();
-      }, 450);
-    }
-  }
-
 
   // Vis toggle on layer row icon
   const visEl = e.target.closest('[data-vis-idx]');
@@ -3164,13 +3201,16 @@ hud.addEventListener('pointerdown', e => {
     dispatchAction(actionBtn.dataset.action, 1); return;
   }
 
+  
   // Prop row click
   const propRow = e.target.closest('.row[data-pidx]');
   if (propRow) {
     if (ecs.ui.level !== 1) return;
+
     const pidx = +propRow.dataset.pidx;
     const item = state.renderProps[pidx];
     if (!item) return;
+
     // move cursor to clicked row
     const lnav = propRow.dataset.lnav ? +propRow.dataset.lnav : 0;
     ecs.ui.cursor = lnav;
@@ -3182,10 +3222,30 @@ hud.addEventListener('pointerdown', e => {
       renderUI(); return;
     }
 
+    // Click split: label focuses only; value opens picker (for list/value)
+    const inLabel = !!e.target.closest('.row-lbl');
+    const inValue = !!e.target.closest('.row-val');
+
+    // Always just focus on label click
+    if (inLabel && !inValue) { renderUI(); return; }
+
     const t = item.def?.type;
-    if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') handleLogicAction(item, 1, true);
-    else if (t === 'list') handleLogicAction(item, 1, false);
-    // re-find cursor by pidx — buildRenderProps wewnątrz handleLogicAction odbudowuje flat list
+
+    // Value click on list/value opens picker / input
+    if (inValue && (t === 'list' || isPropNumericDef(item.def))) {
+      openPickerForPropItem(item);
+      return;
+    }
+
+    // Otherwise behave like Enter (actions/toggles/bool/rename etc.)
+    if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') {
+      handleLogicAction(item, 1, true);
+    } else if (t === 'list') {
+      // Fallback (shouldn't happen because value click opens picker): cycle
+      handleLogicAction(item, 1, false);
+    }
+
+    // re-find cursor by pidx — buildRenderProps inside handleLogicAction rebuilds flat list
     const reFind = (state.uiFlat||[]).findIndex(r => r.pidx === pidx);
     if (reFind >= 0) ecs.ui.cursor = reFind;
     renderUI();
