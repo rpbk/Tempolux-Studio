@@ -885,6 +885,57 @@ function modalConfirm(){
 // ══════════════════════════════════════════════════════════════════════
 // PICKER (Right Click / Long Press) — list menu + numeric input
 // ══════════════════════════════════════════════════════════════════════
+
+function pickerMove(d){
+  const p = state.picker; if (!p) return;
+  if (p.kind === 'list'){
+    const n = p.items?.length || 1;
+    p.cursor = (p.cursor + d + n) % n;
+    renderUI();
+  }
+}
+function pickerAdjust(d){
+  const p = state.picker; if (!p) return;
+  if (p.kind === 'list'){
+    pickerMove(d);
+    return;
+  }
+  if (p.kind === 'number'){
+    const step = (p.step != null) ? p.step : 1;
+    const v = (typeof p.value === 'number') ? p.value : parseFloat(p.value) || 0;
+    let nv = v + d*step;
+    if (p.min != null) nv = Math.max(p.min, nv);
+    if (p.max != null) nv = Math.min(p.max, nv);
+    p.value = nv;
+    // update input field if present
+    const el = document.getElementById('pickerInput');
+    if (el && document.activeElement !== el) el.value = String(nv);
+    renderUI();
+  }
+}
+function pickerConfirm(){
+  const p = state.picker; if (!p) return;
+  if (p.kind === 'list'){
+    p.onPick?.(p.cursor|0);
+    return;
+  }
+  if (p.kind === 'number'){
+    const el = document.getElementById('pickerInput');
+    let v = (el ? el.value : p.value);
+    v = (typeof v === 'number') ? v : parseFloat(String(v).replace(',', '.'));
+    if (!Number.isFinite(v)) { pickerClose(); return; }
+    if (p.min != null) v = Math.max(p.min, v);
+    if (p.max != null) v = Math.min(p.max, v);
+    if (p.step != null && p.step > 0){
+      v = Math.round(v / p.step) * p.step;
+      // avoid -0
+      if (Object.is(v, -0)) v = 0;
+    }
+    p.onCommit?.(v);
+    return;
+  }
+}
+
 function pickerClose(){
   state.picker = null;
   renderUI();
@@ -900,7 +951,25 @@ function pickerOpenNumber({ title, value, min=null, max=null, step=null, onCommi
   renderUI();
   requestAnimationFrame(() => {
     const el = document.getElementById('pickerInput');
-    if (el) { el.focus(); el.select(); }
+    if (el) {
+      el.focus(); el.select();
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault();
+
+      // Level 0: if focused row is an action with list/value semantics, open picker/input
+      const cur0 = state.uiFlat?.[ecs.ui.cursor];
+      if (ecs.ui.level === 0 && cur0?.kind === 'action') {
+        const act = cur0.act;
+        if (act === 'mirror') { pickerOpenList({ title:'lustra', items:lists.mirror.slice(), cursor:state.mirror|0, onPick:(ix)=>{ dispatchAction('mirror', ix-(state.mirror|0)); pickerClose(); } }); return; }
+        if (act === 'bg')     { pickerOpenList({ title:'tło', items:lists.bg.slice(), cursor:state.bgMode|0, onPick:(ix)=>{ dispatchAction('bg', ix-(state.bgMode|0)); pickerClose(); } }); return; }
+        if (act === 'rama')   { pickerOpenList({ title:'rama', items:lists.rama.slice(), cursor:state.ramaMode|0, onPick:(ix)=>{ dispatchAction('rama', ix-(state.ramaMode|0)); pickerClose(); } }); return; }
+        if (act === 'rot')    { pickerOpenNumber({ title:'obrót (°)', value:state.sceneRot, min:0, max:315, step:45, onCommit:(v)=>{ const cur=((state.sceneRot|0)%360+360)%360; const nv=((v|0)%360+360)%360; const deltaSteps=(((nv-cur+360)%360)/45)|0; dispatchAction('rot', deltaSteps); pickerClose(); } }); return; }
+        if (act === 'fieldStr'){ pickerOpenNumber({ title:'fieldStr', value:state.fieldStr, min:0, max:1, step:0.01, onCommit:(v)=>{ snapshot(); state.fieldStr=Math.max(0,Math.min(1,+v.toFixed(3))); syncECS(true); renderUI(); pickerClose(); } }); return; }
+      }
+ e.stopPropagation(); pickerConfirm(); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pickerClose(); }
+      }, { capture:true });
+    }
   });
 }
 
@@ -3193,12 +3262,92 @@ hud.addEventListener('pointerdown', e => {
     addNode(addRow.dataset.addtype); return;
   }
 
-  // Action — update cursor then dispatch
+  
+  // Action — update cursor then dispatch / open picker (lists & numeric inputs)
   const actionBtn = e.target.closest('[data-action]');
   if (actionBtn) {
     const lnav = actionBtn.dataset.lnav !== undefined ? +actionBtn.dataset.lnav : ecs.ui.cursor;
     ecs.ui.cursor = lnav;
-    dispatchAction(actionBtn.dataset.action, 1); return;
+
+    const act = actionBtn.dataset.action;
+
+    // click split: label focuses only, value opens picker/input where appropriate
+    const inLabel = !!e.target.closest('.row-lbl');
+    const inValue = !!e.target.closest('.row-val');
+
+    if (inLabel && !inValue) { renderUI(); return; }
+
+    // only on root level actions (level 0)
+    if (ecs.ui.level === 0 && inValue) {
+      // list-type globals
+      if (act === 'mirror') {
+        pickerOpenList({
+          title: 'lustra',
+          items: lists.mirror.slice(),
+          cursor: state.mirror|0,
+          onPick: (ix) => { dispatchAction('mirror', ix - (state.mirror|0)); pickerClose(); }
+        });
+        return;
+      }
+      if (act === 'bg') {
+        pickerOpenList({
+          title: 'tło',
+          items: lists.bg.slice(),
+          cursor: state.bgMode|0,
+          onPick: (ix) => { dispatchAction('bg', ix - (state.bgMode|0)); pickerClose(); }
+        });
+        return;
+      }
+      if (act === 'rama') {
+        pickerOpenList({
+          title: 'rama',
+          items: lists.rama.slice(),
+          cursor: state.ramaMode|0,
+          onPick: (ix) => { dispatchAction('rama', ix - (state.ramaMode|0)); pickerClose(); }
+        });
+        return;
+      }
+
+      // numeric-type globals
+      if (act === 'rot') {
+        pickerOpenNumber({
+          title: 'obrót (°)',
+          value: state.sceneRot,
+          min: 0,
+          max: 315,
+          step: 45,
+          onCommit: (v) => {
+            // commit via the same quantized mechanic (45° steps)
+            const cur = ((state.sceneRot|0) % 360 + 360) % 360;
+            const nv = ((v|0) % 360 + 360) % 360;
+            const deltaSteps = (((nv - cur + 360) % 360) / 45) | 0;
+            dispatchAction('rot', deltaSteps);
+            pickerClose();
+          }
+        });
+        return;
+      }
+      if (act === 'fieldStr') {
+        pickerOpenNumber({
+          title: 'fieldStr',
+          value: state.fieldStr,
+          min: 0,
+          max: 1,
+          step: 0.01,
+          onCommit: (v) => {
+            // use same mechanic: snapshot + clamp + syncECS(true)
+            snapshot();
+            state.fieldStr = Math.max(0, Math.min(1, +v.toFixed(3)));
+            syncECS(true); renderUI();
+            pickerClose();
+          }
+        });
+        return;
+      }
+    }
+
+    // default: behave like Enter
+    dispatchAction(act, 1); return;
   }
 
   
