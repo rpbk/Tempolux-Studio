@@ -2018,9 +2018,22 @@ function drawInspect() {
   ecs.nodes.forEach((n, i) => {
     if (!n.active) return;
     const isSel = i === ecs.listCursor;
+    const isDrag = (draggingNode === n);
     const col = isSel ? '#ef4444' : 'rgba(255,255,255,0.35)';
     ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : 0.75;
     ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
+
+    // subtle drag highlight (center halo)
+    if (isDrag) {
+      const [hx, hy] = w2s(n.props.x, n.props.y);
+      ovCtx.save();
+      ovCtx.setLineDash([]);
+      ovCtx.lineWidth = 1.0;
+      ovCtx.strokeStyle = 'rgba(255,255,255,0.35)';
+      ovCtx.fillStyle = 'rgba(255,255,255,0.06)';
+      ovCtx.beginPath(); ovCtx.arc(hx, hy, 14, 0, Math.PI * 2); ovCtx.fill(); ovCtx.stroke();
+      ovCtx.restore();
+    }
 
     // innate limit N-gon overlay for tpx and xpt
     if ((n.type === 'tpx' || n.type === 'xpt') && (n.props.iShape||0) > 0) {
@@ -2227,6 +2240,21 @@ hud.addEventListener('pointerdown', e => {
 
 // Canvas interaction
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0;
+const SNAP_STEP = 0.1;
+
+function clientToWorld(e) {
+  const rect = canvas.getBoundingClientRect();
+  const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
+  const ny = 1 - (e.clientY - rect.top) / rect.height * 2;
+  const asp = canvas.width / canvas.height;
+  let wx = (nx * asp) / state.zoom - state.panX;
+  let wy = (ny) / state.zoom - state.panY;
+  if (e.shiftKey) {
+    wx = Math.round(wx / SNAP_STEP) * SNAP_STEP;
+    wy = Math.round(wy / SNAP_STEP) * SNAP_STEP;
+  }
+  return { wx, wy };
+}
 
 canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
@@ -2239,32 +2267,32 @@ canvas.addEventListener("pointerdown", e => {
     return;
   }
 
-  // left click → MOVE ACTIVE NODE (focused layer)
+  // LMB: move + drag active node (focused layer)
   if (e.button === 0) {
     const selNode = ecs.nodes[ecs.listCursor];
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
-      const rect = canvas.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
-      const ny = 1 - (e.clientY - rect.top) / rect.height * 2;
-      const asp = canvas.width / canvas.height;
-      const wx = (nx * asp) / state.zoom - state.panX;
-      const wy = (ny) / state.zoom - state.panY;
+      draggingNode = selNode;
+      const { wx, wy } = clientToWorld(e);
 
-      snapshot(); // obeys saveHistory toggle
+      snapshot(); // obeys saveHistory toggle (manual snap still works elsewhere)
       selNode.props.x = wx;
       selNode.props.y = wy;
-      draggingNode = null; // no drag, only click-set
+
       syncECS(true);
       renderUI();
+      drawInspect(); // immediate feedback (highlight + limits)
       e.preventDefault();
       return;
     }
   }
 });
+
 window.addEventListener("pointerup", e => {
   draggingNode = null;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
+  drawInspect();
 });
+
 canvas.addEventListener("pointermove", e => {
   if (isPanning) {
     const asp = canvas.width / canvas.height;
@@ -2276,16 +2304,19 @@ canvas.addEventListener("pointermove", e => {
     drawInspect();
     return;
   }
-  if (draggingNode && e.buttons===1) {
-    const asp = canvas.width / canvas.height;
-    draggingNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX;
-    draggingNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY;
-    syncECS(true); renderUI();
-  } else if (e.buttons===1 && !e.target.closest('.hud')) {
-    // left drag without node = nothing (middle mouse is pan now)
+
+  if (draggingNode && (e.buttons & 1)) {
+    const { wx, wy } = clientToWorld(e);
+    draggingNode.props.x = wx;
+    draggingNode.props.y = wy;
+    syncECS(true);
+    renderUI();
+    drawInspect();
   }
+
   lastX = e.clientX; lastY = e.clientY;
 });
+
 canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
