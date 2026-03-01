@@ -213,65 +213,6 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-dim); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--txt-mute); }
-
-/* ── EXPORT MODAL ───────────────────────────────────────────────────── */
-.modal-backdrop{
-  position:fixed; inset:0;
-  background:rgba(0,0,0,0.55);
-  display:flex; align-items:center; justify-content:center;
-  z-index:9999;
-}
-.modal{
-  width:min(520px, calc(100vw - 24px));
-  background:rgba(0,0,0,0.90);
-  border:1px solid rgba(255,255,255,0.18);
-  border-radius:10px;
-  padding:8px;
-  box-shadow:0 20px 60px rgba(0,0,0,0.55);
-}
-.modal .ph{ border-radius:8px; overflow:hidden; }
-.modal .group{ padding-bottom:0; }
-.modal .row{ border-radius:6px; }
-.modal .row--active{ outline:1px solid rgba(255,255,255,0.85); }
-.modal-hint{
-  margin-top:6px;
-  font-size:12px;
-  color:rgba(255,255,255,0.45);
-  padding:0 6px 2px;
-}
-
-
-/* ── PICKER MODAL (right-click / long-press) ───────────────────────── */
-.picker{
-  width:min(520px, calc(100vw - 24px));
-  background:rgba(0,0,0,0.92);
-  border:1px solid rgba(255,255,255,0.18);
-  border-radius:10px;
-  padding:8px;
-  box-shadow:0 20px 60px rgba(0,0,0,0.55);
-}
-.picker .ph{ border-radius:8px; overflow:hidden; }
-.picker .group{ padding-bottom:0; max-height:min(52vh, 520px); overflow:auto; }
-.picker input.picker-input{
-  width:100%;
-  background:rgba(255,255,255,0.06);
-  color:rgba(255,255,255,0.92);
-  border:1px solid rgba(255,255,255,0.16);
-  border-radius:8px;
-  padding:10px 12px;
-  font:13px/1.2 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  outline:none;
-}
-.picker input.picker-input:focus{
-  border-color: rgba(255,255,255,0.55);
-}
-.picker-hint{
-  margin-top:6px;
-  font-size:12px;
-  color:rgba(255,255,255,0.45);
-  padding:0 6px 2px;
-}
-
 </style>
 </head>
 <body>
@@ -561,6 +502,8 @@ const lists = {
   bg:     ['Czarne', 'Białe', 'Trans', 'Losowe'],
   mirror: ['nie', 'X', 'XY', 'Kald'],
   rama:   ['Wolny', 'Odbicie', 'Dziura'],
+  expFps:    ['12', '24', '30', '60'],
+  expFrames: ['16', '32', '64', '128'],
 };
 
 // Memory / limit presets
@@ -646,10 +589,10 @@ let idCounter = 100;
 function newId() { return 'n' + (idCounter++); }
 
 const ecs = {
-  // listCursor = selected node (node index)
+  // listCursor = selected node index (kept in sync by buildList)
   listCursor: 0,
-  // unified UI navigation: one pane + one cursor
-  ui:{ level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null, exportCursor:0 },
+  // UI: context stack + cursor. stack=[] means root.
+  ui:{ stack:[], cursor:0 },
   nodes: [
     { id:newId(), type:'tpx', active:true, name:'Światło',
       props:{ bits:3, seed:1836311903, words:420, steps:1440, stepLen:0.018,
@@ -682,7 +625,11 @@ const state = {
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
-  modal:null,          // export mini-modal state
+  exportCfg: {
+    nagranie:     { fpsIdx:1 },       // 0=12 1=24 2=30 3=60
+    klisza:       { framesIdx:2 },    // 0=16 1=32 2=64 3=128
+    naswietlisza: { framesIdx:2 },    // 0=16 1=32 2=64 3=128
+  },
   hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
@@ -791,321 +738,6 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false) {
 }
 
 // ── Eksport PNG bieżącej klatki ─────────────────────────────────────────────
-
-// ─────────────────────────────────────────────────────────────────────
-// EXPORT MODAL + RANGE HELPERS
-// ─────────────────────────────────────────────────────────────────────
-function clampInt(v, a, b){
-  v = (v|0);
-  if (Number.isNaN(v)) v = a;
-  return Math.max(a, Math.min(b, v));
-}
-function historyCount(){ return historyIdx + 1; } // 0..N-1 => N frames
-
-function modalOpen(kind){
-  const n = historyCount();
-  const last = Math.max(1, n);
-  const def = { kind, cursor:0, fps:60 };
-
-  if (kind === 'klisza' || kind === 'naswietlisza'){
-    def.to   = last;
-    def.from = Math.max(1, last - 64 + 1);
-  } else if (kind === 'png'){
-    def.to = last;
-    def.from = last;
-  } else if (kind === 'nagranie' || kind === 'tpx'){
-    def.from = 1;
-    def.to   = last;
-  } else {
-    def.from = 1; def.to = last;
-  }
-
-  state.modal = def;
-  renderUI();
-}
-function modalClose(){
-  state.modal = null;
-  renderUI();
-}
-
-function modalRows(){
-  if (!state.modal) return [];
-  const m = state.modal;
-  const rows = [];
-  rows.push({ key:'from', lbl:'od klatki', val: String(m.from) });
-  rows.push({ key:'to',   lbl:'do klatki', val: String(m.to) });
-
-  if (m.kind === 'nagranie') rows.push({ key:'fps', lbl:'fps', val: String(m.fps) });
-
-  if (m.kind === 'klisza' || m.kind === 'naswietlisza'){
-    rows.push({ key:'last64', lbl:'ustaw: 64 ostatnie', val:'' });
-  }
-
-  rows.push({ key:'go',   lbl:'eksport', val:'' });
-  rows.push({ key:'cancel', lbl:'anuluj', val:'' });
-  return rows;
-}
-
-function modalAdjust(dir){
-  const m = state.modal; if (!m) return;
-  const n = historyCount();
-  const rows = modalRows();
-  const r = rows[m.cursor];
-  if (!r) return;
-
-  if (r.key === 'from'){
-    m.from = clampInt(m.from + dir, 1, Math.max(1,n));
-    if (m.from > m.to) m.to = m.from;
-  } else if (r.key === 'to'){
-    m.to = clampInt(m.to + dir, 1, Math.max(1,n));
-    if (m.to < m.from) m.from = m.to;
-  } else if (r.key === 'fps'){
-    m.fps = clampInt(m.fps + dir, 1, 240);
-  }
-  renderUI();
-}
-
-function modalConfirm(){
-  const m = state.modal; if (!m) return;
-  if (historyIdx < 0) { alert('Brak historii.'); modalClose(); return; }
-
-  const n = historyCount();
-  const from = clampInt(m.from, 1, n);
-  const to   = clampInt(m.to,   1, n);
-
-  modalClose();
-
-  if (m.kind === 'tpx')          exportTpxRange(from, to);
-  if (m.kind === 'png')          exportPNGFrame(from);
-  if (m.kind === 'klisza')       exportKliszaRange(from, to);
-  if (m.kind === 'naswietlisza') exportNaswietliszaRange(from, to);
-  if (m.kind === 'nagranie')     exportNagranieRange(from, to, m.fps);
-}
-
-// ══════════════════════════════════════════════════════════════════════
-// PICKER (Right Click / Long Press) — list menu + numeric input
-// ══════════════════════════════════════════════════════════════════════
-
-function pickerMove(d){
-  const p = state.picker; if (!p) return;
-  if (p.kind === 'list'){
-    const n = p.items?.length || 1;
-    p.cursor = (p.cursor + d + n) % n;
-    renderUI();
-  }
-}
-function pickerAdjust(d){
-  const p = state.picker; if (!p) return;
-  if (p.kind === 'list'){
-    pickerMove(d);
-    return;
-  }
-  if (p.kind === 'number'){
-    const step = (p.step != null) ? p.step : 1;
-    const v = (typeof p.value === 'number') ? p.value : parseFloat(p.value) || 0;
-    let nv = v + d*step;
-    if (p.min != null) nv = Math.max(p.min, nv);
-    if (p.max != null) nv = Math.min(p.max, nv);
-    p.value = nv;
-    // update input field if present
-    const el = document.getElementById('pickerInput');
-    if (el && document.activeElement !== el) el.value = String(nv);
-    renderUI();
-  }
-}
-function pickerConfirm(){
-  const p = state.picker; if (!p) return;
-  if (p.kind === 'list'){
-    p.onPick?.(p.cursor|0);
-    return;
-  }
-  if (p.kind === 'number'){
-    const el = document.getElementById('pickerInput');
-    let v = (el ? el.value : p.value);
-    v = (typeof v === 'number') ? v : parseFloat(String(v).replace(',', '.'));
-    if (!Number.isFinite(v)) { pickerClose(); return; }
-    if (p.min != null) v = Math.max(p.min, v);
-    if (p.max != null) v = Math.min(p.max, v);
-    if (p.step != null && p.step > 0){
-      v = Math.round(v / p.step) * p.step;
-      // avoid -0
-      if (Object.is(v, -0)) v = 0;
-    }
-    p.onCommit?.(v);
-    return;
-  }
-}
-
-function pickerClose(){
-  state.picker = null;
-  renderUI();
-}
-
-function pickerOpenList({ title, items, cursor=0, onPick }){
-  state.picker = { kind:'list', title, items, cursor: Math.max(0, Math.min((items?.length||1)-1, cursor|0)), onPick };
-  renderUI();
-}
-
-function pickerOpenNumber({ title, value, min=null, max=null, step=null, onCommit }){
-  state.picker = { kind:'number', title, value, min, max, step, onCommit };
-  renderUI();
-  requestAnimationFrame(() => {
-    const el = document.getElementById('pickerInput');
-    if (el) {
-      el.focus(); el.select();
-      el.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault();
-
-      // Level 0: if focused row is an action with list/value semantics, open picker/input
-      const cur0 = state.uiFlat?.[ecs.ui.cursor];
-      if (ecs.ui.level === 0 && cur0?.kind === 'action') {
-        const act = cur0.act;
-        if (act === 'mirror') { pickerOpenList({ title:'lustra', items:lists.mirror.slice(), cursor:state.mirror|0, onPick:(ix)=>{ dispatchAction('mirror', ix-(state.mirror|0)); pickerClose(); } }); return; }
-        if (act === 'bg')     { pickerOpenList({ title:'tło', items:lists.bg.slice(), cursor:state.bgMode|0, onPick:(ix)=>{ dispatchAction('bg', ix-(state.bgMode|0)); pickerClose(); } }); return; }
-        if (act === 'rama')   { pickerOpenList({ title:'rama', items:lists.rama.slice(), cursor:state.ramaMode|0, onPick:(ix)=>{ dispatchAction('rama', ix-(state.ramaMode|0)); pickerClose(); } }); return; }
-        if (act === 'rot')    { pickerOpenNumber({ title:'obrót (°)', value:state.sceneRot, min:0, max:315, step:45, onCommit:(v)=>{ const cur=((state.sceneRot|0)%360+360)%360; const nv=((v|0)%360+360)%360; const deltaSteps=(((nv-cur+360)%360)/45)|0; dispatchAction('rot', deltaSteps); pickerClose(); } }); return; }
-        if (act === 'fieldStr'){ pickerOpenNumber({ title:'fieldStr', value:state.fieldStr, min:0, max:1, step:0.01, onCommit:(v)=>{ snapshot(); state.fieldStr=Math.max(0,Math.min(1,+v.toFixed(3))); syncECS(true); renderUI(); pickerClose(); } }); return; }
-      }
- e.stopPropagation(); pickerConfirm(); }
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pickerClose(); }
-      }, { capture:true });
-    }
-  });
-}
-
-
-function isPropNumericDef(def){
-  if (!def) return false;
-  return (def.step != null) || (typeof def.min === 'number') || (typeof def.max === 'number');
-}
-function openPickerForPropItem(item){
-  if (!item) return;
-  if (state.modal || state.picker) return;
-  const def = item.def || {};
-  const n = ecs.nodes?.[ecs.listCursor];
-  if (!n) return;
-
-  // LIST picker
-  if (def.type === 'list' && Array.isArray(def.opts)){
-    const curVal = (item.key != null) ? (n.props[item.key] | 0) : 0;
-    pickerOpenList({
-      title: def.lbl || item.lbl || item.key || 'lista',
-      items: def.opts.slice(),
-      cursor: Math.max(0, Math.min(def.opts.length-1, curVal)),
-      onPick: (ix) => {
-        const delta = ix - curVal;
-        if (delta !== 0) handleLogicAction(item, delta, false);
-        pickerClose();
-      }
-    });
-    return true;
-  }
-
-  // NUMBER picker
-  if (isPropNumericDef(def) && item.key != null){
-    const cur = n.props[item.key];
-    pickerOpenNumber({
-      title: def.lbl || item.lbl || item.key || 'wartość',
-      value: cur,
-      min: (def.min !== undefined) ? def.min : null,
-      max: (def.max !== undefined) ? def.max : null,
-      step: (def.step !== undefined) ? def.step : null,
-      onCommit: (val) => {
-        snapshot();
-        n.props[item.key] = val;
-        clampWords(n);
-        syncECS(RECOMPUTE_PROPS.has(item.key));
-        buildRenderProps();
-        pickerClose();
-      }
-    });
-    return true;
-  }
-  return false;
-}
-
-function openContextForRowEl(rowEl){
-  if (!rowEl) return;
-  if (state.modal || state.picker) return;
-
-  const pidxStr = rowEl.getAttribute('data-pidx');
-  if (pidxStr == null) return;
-
-  const pidx = +pidxStr;
-  const item = state.renderProps?.[pidx];
-  if (!item) return;
-
-  const def = item.def || {};
-  const t = def.type;
-  const n = ecs.nodes?.[ecs.listCursor];
-
-  // LIST picker
-  if (t === 'list' && Array.isArray(def.opts)){
-    const curVal = (n && item.key != null) ? (n.props[item.key] | 0) : 0;
-    pickerOpenList({
-      title: def.lbl || item.lbl || item.key || 'lista',
-      items: def.opts.slice(),
-      cursor: Math.max(0, Math.min(def.opts.length-1, curVal)),
-      onPick: (ix) => {
-        const delta = ix - curVal;
-        if (delta !== 0) handleLogicAction(item, delta, false);
-        pickerClose();
-      }
-    });
-    return;
-  }
-
-  // NUMBER picker
-  const isNumeric = (def.step != null) || (typeof def.min === 'number') || (typeof def.max === 'number');
-  if (isNumeric && n && item.key != null){
-    const cur = n.props[item.key];
-    pickerOpenNumber({
-      title: def.lbl || item.lbl || item.key || 'wartość',
-      value: cur,
-      min: (def.min !== undefined) ? def.min : null,
-      max: (def.max !== undefined) ? def.max : null,
-      step: (def.step !== undefined) ? def.step : null,
-      onCommit: (val) => {
-        snapshot();
-        n.props[item.key] = val;
-        clampWords(n);
-        syncECS(RECOMPUTE_PROPS.has(item.key));
-        buildRenderProps();
-        pickerClose();
-      }
-    });
-    return;
-  }
-}
-
-async function renderFramesFromHistoryRange(from1, to1, maxFrames, onProgress, forceTransBg=false){
-  const n = historyCount();
-  if (n <= 0) return [];
-  let a = clampInt(from1, 1, n) - 1;
-  let b = clampInt(to1,   1, n) - 1;
-  if (a > b) [a,b] = [b,a];
-
-  const len = b - a + 1;
-  const take = Math.min(len, maxFrames|0);
-  const start = b - take + 1;
-  const end   = b;
-
-  const savedIdx = historyIdx;
-  const liveSnap = historySnap();
-  const frames = [];
-  try{
-    for (let i = start; i <= end; i++){
-      historyRestore(i);
-      await awaitNextIdle();
-      frames.push(await captureFrameGPU(forceTransBg));
-      if (onProgress) onProgress(frames.length, take);
-    }
-  } finally {
-    applySnap(liveSnap, savedIdx);
-  }
-  return frames;
-}
-
 function exportPNG() {
   if (state.exportPct !== null) return;
   const out = document.createElement('canvas');
@@ -1123,36 +755,39 @@ function exportPNG() {
 }
 
 // ── Klisza: 8×8 grid z ostatnich 64 klatek historii, 2048×2048 ─────────────
-async function exportKlisza() {
+async function exportKlisza(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
-  snapshot(); // commit current live state into history before export
+  snapshot();
   state.exportPct = '0%'; renderUI();
+  const nFrames = [16,32,64,128][(cfg||state.exportCfg.klisza).framesIdx] ?? 64;
 
   let frames;
   try {
-    frames = await renderFramesFromHistory(KLISZA_N, (done, total) => {
+    frames = await renderFramesFromHistory(nFrames, (done, total) => {
       setExportStatus(Math.round(done/total*90) + '%');
     });
   } catch(err) { setExportStatus(null); alert('Błąd: ' + err.message); return; }
 
-  const N = frames.length, COLS = 8, TILE = KLISZA_OUT / COLS;
+  const COLS = 8, N = frames.length;
+  const TILE = Math.ceil(N / COLS);
+  const OUT = KLISZA_OUT;
+  const COLS8 = 8;
+  const TILE8 = OUT / COLS8;
   const out = document.createElement('canvas');
-  out.width = KLISZA_OUT; out.height = KLISZA_OUT;
+  out.width = OUT; out.height = OUT;
   const ctx = out.getContext('2d');
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, KLISZA_OUT, KLISZA_OUT);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, OUT, OUT);
 
-  // Wypełniamy od newest→oldest (newest = lewy górny)
   for (let i = 0; i < N; i++) {
     const bmp = frames[N - 1 - i];
     if (!bmp) continue;
-    const col = i % COLS, row = Math.floor(i / COLS);
-    const cx = col * TILE, cy = row * TILE;
-    // Letterbox: zachowaj proporcje, wypełnij czarnym
-    const scale = Math.min(TILE / bmp.width, TILE / bmp.height);
+    const col = i % COLS8, row = Math.floor(i / COLS8);
+    const cx = col * TILE8, cy = row * TILE8;
+    const scale = Math.min(TILE8 / bmp.width, TILE8 / bmp.height);
     const dw = bmp.width * scale, dh = bmp.height * scale;
-    ctx.fillStyle = '#000'; ctx.fillRect(cx, cy, TILE, TILE);
-    ctx.drawImage(bmp, cx + (TILE-dw)/2, cy + (TILE-dh)/2, dw, dh);
+    ctx.fillStyle = '#000'; ctx.fillRect(cx, cy, TILE8, TILE8);
+    ctx.drawImage(bmp, cx + (TILE8-dw)/2, cy + (TILE8-dh)/2, dw, dh);
     bmp.close();
   }
 
@@ -1167,16 +802,16 @@ async function exportKlisza() {
 }
 
 // ── Naświetlisza: 64 klatek, lighter blend, rozdzielczość viewportu ──────────
-async function exportNaswietlisza() {
+async function exportNaswietlisza(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
-  snapshot(); // commit current live state into history before export
+  snapshot();
   state.exportPct = '0%'; renderUI();
+  const nFrames = [16,32,64,128][(cfg||state.exportCfg.naswietlisza).framesIdx] ?? 64;
 
   let frames;
   try {
-    // forceTransBg=true → każda klatka bez tła (tylko cząstki)
-    frames = await renderFramesFromHistory(NASWIETLISZA_N, (done, total) => {
+    frames = await renderFramesFromHistory(nFrames, (done, total) => {
       setExportStatus(Math.round(done/total*90) + '%');
     }, true);
   } catch(err) { setExportStatus(null); alert('Błąd: ' + err.message); return; }
@@ -1211,19 +846,19 @@ async function exportNaswietlisza() {
 }
 
 // ── HiperNagranie: CAŁA historia, render live w viewporcie ───────────────────
-async function exportNagranie() {
+async function exportNagranie(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
   if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
-  snapshot(); // commit current live state into history before export
+  snapshot();
 
+  const FPS = [12,24,30,60][(cfg||state.exportCfg.nagranie).fpsIdx] ?? 24;
   let mime = 'video/webm;codecs=vp9';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
   if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
   if (!MediaRecorder.isTypeSupported(mime)) { alert('Browser nie wspiera WebM.'); return; }
 
   const W = canvas.width, H = canvas.height;
-  const FPS = NAGRANIE_FPS;
   const frameMs = 1000 / FPS;
   const bitrate = Math.round((W * H) / (1920 * 1080) * 160_000_000);
   const totalFrames = historyIdx + 1;
@@ -1327,7 +962,7 @@ function applySnap(snap, newIdx) {
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
-  syncECS(true); buildRenderProps(); renderUI();
+  syncECS(true); renderUI();
   historyLock = false;
 }
 
@@ -1407,277 +1042,6 @@ function exportTpx() {
   a.download = `tempolux_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
   a.click(); URL.revokeObjectURL(a.href);
 }
-
-
-// ─────────────────────────────────────────────────────────────────────
-// EXPORTS (RANGE WRAPPERS) — bez zmiany mechaniki, tylko wybór klatek
-// ─────────────────────────────────────────────────────────────────────
-function exportPNGFrame(frame1){
-  if (state.exportPct !== null) return;
-  if (historyIdx < 0) { alert('Brak historii.'); return; }
-  snapshot();
-  const n = historyCount();
-  const idx = clampInt(frame1, 1, n) - 1;
-
-  const out = document.createElement('canvas');
-  out.width = canvas.width; out.height = canvas.height;
-  const ctx = out.getContext('2d');
-
-  const savedIdx = historyIdx;
-  const liveSnap = historySnap();
-
-  (async () => {
-    try{
-      historyRestore(idx);
-      await awaitNextIdle();
-      const bmp = await captureFrameGPU(false);
-      ctx.drawImage(bmp, 0, 0); bmp.close();
-      out.toBlob(blob => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `tpx_${sceneTag()}_f${idx+1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
-        a.click(); URL.revokeObjectURL(a.href);
-      }, 'image/png');
-    } finally {
-      applySnap(liveSnap, savedIdx);
-    }
-  })();
-}
-
-function exportKliszaRange(from1, to1){
-  if (state.exportPct !== null) return;
-  if (historyIdx < 0) { alert('Brak historii.'); return; }
-  snapshot();
-  state.exportPct = '0%'; renderUI();
-
-  (async () => {
-    let frames;
-    try{
-      frames = await renderFramesFromHistoryRange(from1, to1, KLISZA_N, (done,total)=>{
-        setExportStatus(Math.round(done/total*90)+'%');
-      }, false);
-    } catch(err){
-      setExportStatus(null); alert('Błąd: '+err.message); return;
-    }
-
-    const N = frames.length, COLS = 8, TILE = KLISZA_OUT / COLS;
-    const out = document.createElement('canvas');
-    out.width = KLISZA_OUT; out.height = KLISZA_OUT;
-    const ctx = out.getContext('2d');
-    ctx.fillStyle = '#000'; ctx.fillRect(0,0,KLISZA_OUT,KLISZA_OUT);
-
-    for (let i=0;i<N;i++){
-      const bmp = frames[N-1-i];
-      const col = i % COLS, row = Math.floor(i / COLS);
-      const cx = col*TILE, cy = row*TILE;
-      const scale = Math.min(TILE / bmp.width, TILE / bmp.height);
-      const dw = bmp.width * scale, dh = bmp.height * scale;
-      ctx.fillStyle = '#000'; ctx.fillRect(cx,cy,TILE,TILE);
-      ctx.drawImage(bmp, cx+(TILE-dw)/2, cy+(TILE-dh)/2, dw, dh);
-      bmp.close();
-    }
-
-    setExportStatus('PNG...');
-    out.toBlob(blob=>{
-      setExportStatus(null);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `klisza_${sceneTag()}_${from1}-${to1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
-      a.click(); URL.revokeObjectURL(a.href);
-    }, 'image/png');
-  })();
-}
-
-function exportNaswietliszaRange(from1, to1){
-  if (state.exportPct !== null) return;
-  if (historyIdx < 0) { alert('Brak historii.'); return; }
-  snapshot();
-  state.exportPct = '0%'; renderUI();
-
-  (async () => {
-    let frames;
-    try{
-      frames = await renderFramesFromHistoryRange(from1, to1, NASWIETLISZA_N, (done,total)=>{
-        setExportStatus(Math.round(done/total*90)+'%');
-      }, true);
-    } catch(err){
-      setExportStatus(null); alert('Błąd: '+err.message); return;
-    }
-
-    const N = frames.length;
-    if (!N) { setExportStatus(null); return; }
-    const W = frames[0].width, H = frames[0].height;
-
-    const out = document.createElement('canvas');
-    out.width = W; out.height = H;
-    const ctx = out.getContext('2d');
-
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 1 / Math.sqrt(N);
-    for (const bmp of frames){
-      ctx.drawImage(bmp, 0,0,bmp.width,bmp.height, 0,0,W,H);
-      bmp.close();
-    }
-
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'destination-over';
-    ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
-    ctx.globalCompositeOperation = 'source-over';
-
-    setExportStatus('PNG...');
-    out.toBlob(blob=>{
-      setExportStatus(null);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `naswietlisza_${sceneTag()}_${from1}-${to1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
-      a.click(); URL.revokeObjectURL(a.href);
-    }, 'image/png');
-  })();
-}
-
-function exportTpxRange(from1, to1){
-  const n = historyCount();
-  if (n <= 0) { alert('Brak historii.'); return; }
-  const a = clampInt(from1,1,n)-1;
-  const b = clampInt(to1,1,n)-1;
-  const lo = Math.min(a,b), hi = Math.max(a,b);
-
-  const lines = [];
-  lines.push('TEMPOLUX SESSION');
-  lines.push('================');
-  lines.push(`historia: ${hi-lo+1} klatek (range ${lo+1}-${hi+1})`);
-  lines.push('');
-
-  const snapToLines = (s, idx) => {
-    const out = [];
-    out.push(`=== KLATKA ${idx + 1} ===`);
-    out.push(`[scena]`);
-    out.push(`tło: ${lists.bg[s.bgMode] ?? s.bgMode}`);
-    out.push(`mirror: ${lists.mirror[s.mirror] ?? s.mirror}`);
-    out.push(`zoom: ${s.zoom}`);
-    out.push(`panX: ${s.panX}  panY: ${s.panY}`);
-    out.push(`obrót: ${s.sceneRot}`);
-    out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
-    out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
-    out.push('');
-
-    const nodes = JSON.parse(s.nodes);
-    nodes.forEach(n => {
-      const dId = n.type.toUpperCase() + ' — ' + n.name;
-      out.push(`[${dId}]`);
-      out.push(`typ: ${n.type}  aktywny: ${n.active ? 'TAK' : 'nie'}`);
-      if (n.type === 'tpx') {
-        const p = n.props;
-        out.push(`algorytm: ${lists.bits[p.bits] ?? p.bits}`);
-        out.push(`ziarno: ${p.seed}`);
-        out.push(`luxy: ${p.words}  tempa: ${p.steps}  krok: ${p.stepLen}`);
-        out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
-        out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
-        out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
-        out.push(`blend: ${p.blend === 1 ? 'Add' : 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
-        out.push(`paleta: ${p.palSeed}`);
-      } else if (n.type === 'xpt') {
-        out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
-      }
-      out.push('');
-    });
-    return out.join('\n');
-  };
-
-  for (let i = lo; i <= hi; i++){
-    if (history[i]) lines.push(snapToLines(history[i], i));
-  }
-
-  lines.push('');
-  lines.push('=== RAW (nie edytuj poniżej tej linii) ===');
-  lines.push(JSON.stringify({
-    version:1,
-    history: history.slice(lo, hi+1),
-    historyIdx: (hi-lo)
-  }));
-
-  const blob = new Blob([lines.join('\n')], { type:'text/plain' });
-  const aEl = document.createElement('a');
-  aEl.href = URL.createObjectURL(blob);
-  aEl.download = `tempolux_${sceneTag()}_${lo+1}-${hi+1}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
-  aEl.click(); URL.revokeObjectURL(aEl.href);
-}
-
-async function exportNagranieRange(from1, to1, fps){
-  if (state.exportPct !== null) return;
-  if (historyIdx < 0) { alert('Brak historii.'); return; }
-  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
-  snapshot();
-
-  let mime = 'video/webm;codecs=vp9';
-  if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8';
-  if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
-  if (!MediaRecorder.isTypeSupported(mime)) { alert('Browser nie wspiera WebM.'); return; }
-
-  const n = historyCount();
-  let a = clampInt(from1,1,n)-1;
-  let b = clampInt(to1,1,n)-1;
-  if (a > b) [a,b] = [b,a];
-
-  const W = canvas.width, H = canvas.height;
-  const FPS = clampInt(fps, 1, 240);
-  const frameMs = 1000 / FPS;
-  const bitrate = Math.round((W * H) / (1920 * 1080) * 160_000_000);
-  const totalFrames = (b - a + 1);
-
-  setExportStatus(`0/${totalFrames}`); renderUI();
-
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = W; outCanvas.height = H;
-  const outCtx = outCanvas.getContext('2d', { alpha: false });
-
-  const stream = outCanvas.captureStream(FPS);
-  const chunks = [];
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
-  const recDone = new Promise((res, rej) => {
-    rec.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
-    rec.onerror = rej; rec.onstop = res;
-  });
-  rec.start();
-
-  const savedIdx = historyIdx;
-  const liveSnap = historySnap();
-  try {
-    let k = 0;
-    for (let i = a; i <= b; i++){
-      historyRestore(i);
-      await awaitNextIdle();
-      outCtx.drawImage(canvas, 0, 0, W, H);
-      await sleep(frameMs);
-      k++;
-      setExportStatus(`${k}/${totalFrames}`);
-    }
-    setExportStatus('end...');
-  } catch(err) {
-    historyRestore(savedIdx);
-    await new Promise(r => setTimeout(r, 80));
-    rec.stop();
-    await recDone.catch(()=>{});
-    stream.getTracks().forEach(t => t.stop());
-    applySnap(liveSnap, savedIdx);
-    setExportStatus(null);
-    alert('Błąd nagrania: ' + err.message);
-    return;
-  }
-
-  applySnap(liveSnap, savedIdx);
-  rec.stop();
-  await recDone;
-  stream.getTracks().forEach(t => t.stop()); // ✅ cleanup na sukces
-  setExportStatus(null);
-
-  const blob = new Blob(chunks, { type: mime });
-  const aEl = document.createElement('a');
-  aEl.href = URL.createObjectURL(blob);
-  aEl.download = `nagranie_${sceneTag()}_${a+1}-${b+1}_${FPS}fps_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.webm`;
-  aEl.click(); URL.revokeObjectURL(aEl.href);
-}
-
 
 function importTpx() {
   const input = document.createElement('input');
@@ -1771,10 +1135,9 @@ function addNode(type) {
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
-  ecs.ui.level = 0;
-  ecs.ui.focusNodeIdx = ecs.listCursor;
+  ecs.ui.stack = [];  // back to root so new node appears
   ecs.ui.cursor = 0;
-  syncECS(true); buildRenderProps(); renderUI();
+  syncECS(true); renderUI();
 }
 
 function deleteNode(index) {
@@ -1788,10 +1151,12 @@ function deleteNode(index) {
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
-  ecs.ui.level = 0;
-  ecs.ui.focusNodeIdx = ecs.listCursor;
+  // Pop node context if we deleted the node we were viewing
+  if (ecs.ui.stack.length > 0 && ecs.ui.stack[ecs.ui.stack.length-1].type === 'node') {
+    ecs.ui.stack.pop();
+  }
   ecs.ui.cursor = 0;
-  syncECS(true); buildRenderProps(); renderUI();
+  syncECS(true); renderUI();
 }
 
 function randomizeNode(n) {
@@ -1820,7 +1185,7 @@ function randomizeNode(n) {
     n.props.iLimitA = +(0.1 + Math.random() * 1.4).toFixed(3);
     syncECS(true);
   }
-  buildRenderProps(); renderUI();
+  renderUI();
 }
 
 function randomizeAll() {
@@ -1925,152 +1290,343 @@ function syncECS(doCompute = false) {
 }
 
 // ══════════════════════════════════════════════════════════════════════
-// BUILD RENDER PROPS
+// UI SYSTEM — context stack, typed rows, single dispatch
+// Row types: nav | action | toggle | list | number | header
 // ══════════════════════════════════════════════════════════════════════
-function buildRenderProps() {
-  state.renderProps = [];
-  const n = ecs.nodes[ecs.listCursor];
-  if (!n) return;
 
-    // Header row 0: [Esc] Wróć — back to list
-  state.renderProps.push({ logic:'action_back', lbl:'Wróć', valStr:'', keys:['Escape'],
-    rawAttrs:`data-pidx="0" style="cursor:pointer"`, _backRow: true
-  });
-  // Header row 0b: Historia (z/x) — visible in level 1 too
-  {
-    const ht = Math.max(history.length, 1);
-    const hc = historyIdx + 1;
-    state.renderProps.push({ logic:'historia_l1', lbl:'Historia', valStr:`${hc}/${ht}`, keys:[],
-      front:{type:'wide', text:'z / x'},
-      rawAttrs:`data-hist="1" style="cursor:pointer"`, _histRow: true
+// Global visual helpers used by buildList and renderUI
+function kb(text, cls) {
+  const display = (text && text.length === 1) ? text.toUpperCase() : text;
+  return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
+}
+function kbChar(char, color) { return `<span class="kb--char" style="color:${color}">${char}</span>`; }
+function thumbStyle(colors) {
+  if (!colors?.h0) return 'background:#222';
+  const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
+  return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
+}
+function colModeThumb(n) {
+  const ord = Math.max(0, getTpxOrdinal(n));
+  switch (n.props.colMode) {
+    case 0: return { h0:[0.10,0.20,0.90], h1:[1.00,1.00,1.00], h2:[0.95,0.15,0.15] };
+    case 1: return n.colors;
+    case 2: return { h0:[0.04,0.04,0.04], h1:[0.50,0.50,0.50], h2:[0.95,0.95,0.95] };
+    case 3: return { h0:[0.55,0.05,0.00], h1:[0.95,0.50,0.05], h2:[1.00,0.95,0.55] };
+    case 4: return { h0:[0.00,0.00,0.00], h1:[1.00,1.00,1.00], h2:[0.00,0.00,0.00] };
+    case 5: return { h0:[0.10,0.90,0.10], h1:[0.95,0.95,0.00], h2:[0.90,0.05,0.90] };
+    case 6: return { h0:[0.05,0.00,0.55], h1:[0.55,0.05,0.90], h2:[0.00,0.85,1.00] };
+    case 7: return { h0:[0.03,0.03,0.03], h1:[0.45,0.45,0.45], h2:[0.92,0.92,0.92] };
+    case 8: return { h0:[0.92,0.92,0.92], h1:[0.45,0.45,0.45], h2:[0.03,0.03,0.03] };
+    case 9: return hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
+    default: return n.colors;
+  }
+}
+function tpxBadge(n) {
+  const bg = thumbStyle(colModeThumb(n));
+  const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
+  const glyph = n.props.drawMode === 0 ? '─' : '·';
+  const glyphBright = Math.round(85 + n.props.alpha * 170);
+  const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
+  return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
+}
+
+
+
+function buildList(stack) {
+  const ctx = stack.length > 0 ? stack[stack.length - 1] : { type:'root' };
+  const groups = [], flat = [];
+  const push = rows => { if (!rows.length) return; groups.push(rows); rows.forEach(r => flat.push(r)); };
+
+  // ── ROOT ────────────────────────────────────────────────────────────
+  if (ctx.type === 'root') {
+    push([
+      { type:'action', key:'h', label:'howaj', value:'TX 888 PL', noLR:true, act:'hud' },
+      { type:'toggle', key:'i', label:'inwestygacja',
+        get:()=>state.showGrid, set:v=>{ state.showGrid=v; syncECS(false); } },
+      { type:'action', key2:['z','x'], label:'historia',
+        value:`${historyIdx+1}/${Math.max(history.length,1)}`,
+        lrFn:d=>historyStep(d), noEnter:true },
+      { type:'action', key:',', label:'snap', value:'', noLR:true, act:'snap' },
+    ]);
+    push([
+      { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx',
+        value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true,
+        act:'addNode', nodeType:'tpx' },
+      { type:'action', key:'2', info:{char:'⦵',color:'var(--col-xpt)'}, label:'xpt',
+        value:String(ecs.nodes.filter(n=>n.type==='xpt').length), noLR:true,
+        act:'addNode', nodeType:'xpt' },
+    ]);
+    for (const t of ['tpx','xpt']) {
+      const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
+      if (!idxs.length) continue;
+      push(idxs.map(ni => {
+        const n = ecs.nodes[ni];
+        const dId = getDisplayId(n);
+        const typeGlyph = t==='tpx'?'✻':'⦵';
+        const typeColor = t==='tpx'?'var(--col-tpx)':'var(--col-xpt)';
+        const front = (t==='tpx'&&n.colors) ? { type:'thumb', html:tpxBadge(n) }
+          : { type:'key', text:dId, ktype:t, info:{char:typeGlyph, color:typeColor} };
+        return { type:'nav', label:n.name,
+          value:`<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`,
+          _valueIsHtml:true,
+          front, icon: n.active?'●':'○',
+          iconAttrs:`data-vis-idx="${ni}" style="cursor:pointer"`,
+          ctx:{type:'node', nodeIdx:ni, _retCursor:0/* filled at push time */},
+          nodeIdx:ni, _nodeRow:true };
+      }));
+    }
+    push([
+      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', noLR:true, act:'random' },
+      { type:'toggle', key:';', label:'akumuluj',
+        get:()=>state.accumulate,
+        set:v=>{ state.accumulate=v; if(!v) state.accClear=true; syncECS(false); } },
+      { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
+      { type:'list', key:'l', label:'lustra', opts:lists.mirror,
+        get:()=>state.mirror, set:v=>{ state.mirror=v; syncECS(false); } },
+      { type:'list', key:'t', label:'tło', opts:lists.bg,
+        get:()=>state.bgMode,
+        set:v=>{ state.bgMode=v; if(v===3)state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); } },
+      { type:'list', key:'n', label:'rama', opts:lists.rama,
+        get:()=>state.ramaMode, set:v=>{ state.ramaMode=v; syncECS(false); } },
+      { type:'number', key:'o', label:'obrót', step:45,
+        get:()=>state.sceneRot, set:v=>{ state.sceneRot=((v%360)+360)%360; syncECS(false); },
+        fmt:v=>`${Math.round(v)}°` },
+      { type:'number', key2:['[',']'], label:'pole', step:0.01, min:0, max:1, snapH:true,
+        get:()=>state.fieldStr,
+        set:v=>{ state.fieldStr=+v.toFixed(3); syncECS(true); },
+        fmt:v=>v>0?v.toFixed(2)+' ●':'nie' },
+      { type:'number', key:'m', label:'limit', step:1, snapH:false,
+        get:()=>PTS_PRESETS.indexOf(MAX_PTS),
+        set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
+        fmt:()=>formatPts(MAX_PTS) },
+    ]);
+    const expPct = state.exportPct;
+    push([
+      { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
+      { type:'action', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport', value:'.TPX', noLR:true, act:'export' },
+      { type:'action', key:'e', info:{char:'e',color:'var(--col-export)'}, label:'obraz', value:expPct??'.PNG', hl:expPct!==null, noLR:true, act:'exportpng' },
+      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'klisza',
+        value: expPct ?? `${lists.expFrames[state.exportCfg.klisza.framesIdx]}kl ›`,
+        ctx:{type:'export', act:'klisza'} },
+      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'naświetlisza',
+        value: expPct ?? `${lists.expFrames[state.exportCfg.naswietlisza.framesIdx]}kl ›`,
+        ctx:{type:'export', act:'naswietlisza'} },
+      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo',
+        value: expPct ?? `${lists.expFps[state.exportCfg.nagranie.fpsIdx]}fps ›`,
+        ctx:{type:'export', act:'nagranie'} },
+    ]);
+  }
+
+  // ── EXPORT CONFIG ────────────────────────────────────────────────────
+  if (ctx.type === 'export') {
+    const act  = ctx.act;
+    const cfg  = state.exportCfg[act];
+    const expPct = state.exportPct;
+
+    push([
+      { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
+    ]);
+
+    if (act === 'nagranie') {
+      push([
+        { type:'list', key:'f', label:'fps', opts:lists.expFps,
+          get:()=>cfg.fpsIdx, set:v=>{cfg.fpsIdx=v;} },
+      ]);
+    }
+    if (act === 'klisza' || act === 'naswietlisza') {
+      push([
+        { type:'list', key:'n', label:'klatki', opts:lists.expFrames,
+          get:()=>cfg.framesIdx, set:v=>{cfg.framesIdx=v;} },
+      ]);
+    }
+
+    push([
+      { type:'action', key:'Enter', label:'start',
+        value: expPct ?? (act==='nagranie' ? '.WEBM' : '.PNG'),
+        hl: expPct !== null, noLR:true,
+        act:'startExport', _exportAct:act },
+    ]);
+  }
+
+  // ── NODE ────────────────────────────────────────────────────────────
+  if (ctx.type === 'node') {
+    const ni = ctx.nodeIdx;
+    const n = ecs.nodes[ni];
+    if (!n) { stack.pop(); return buildList(stack); }
+    ecs.listCursor = ni;
+
+    push([
+      { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
+      { type:'action', key2:['z','x'], label:'historia',
+        value:`${historyIdx+1}/${Math.max(history.length,1)}`,
+        lrFn:d=>historyStep(d), noEnter:true },
+    ]);
+    push([
+      { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
+      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', noLR:true, act:'randomNode' },
+    ]);
+
+    // Props from NODE_PROPS via PROP_DEF → typed rows
+    let grp = [];
+    NODE_PROPS[n.type].forEach(pKey => {
+      if (pKey.startsWith('_sep_')) { if (grp.length) { push([...grp]); grp=[]; } return; }
+      const pd = PROP_DEF[pKey];
+      const base = { label:pd.lbl, _prop:pKey, _ni:ni };
+      const keys = pd.keys || [];
+      if (pd.type === 'action') {
+        grp.push({ ...base, type:'action', key:keys[0], act:'propAction', noLR:true });
+      } else if (pd.type === 'bool') {
+        grp.push({ ...base, type:'toggle', key:keys[0], snapH:true,
+          get:()=>n.props[pKey],
+          set:v=>{ n.props[pKey]=v; clampWords(n); syncECS(RECOMPUTE_PROPS.has(pKey)); } });
+      } else if (pd.type === 'list') {
+        grp.push({ ...base, type:'list', key:keys[0], opts:pd.opts, snapH:true,
+          get:()=>n.props[pKey],
+          set:v=>{ n.props[pKey]=v; clampWords(n); syncECS(RECOMPUTE_PROPS.has(pKey)); } });
+      } else {
+        grp.push({ ...base, type:'number',
+          key2: keys.length>=2 ? keys : null,
+          key:  keys.length===1 ? keys[0] : null,
+          step:pd.step, min:pd.min, max:pd.max, snapH:true,
+          get:()=>n.props[pKey],
+          set:v=>{ n.props[pKey]=v; clampWords(n); syncECS(RECOMPUTE_PROPS.has(pKey)); },
+          fmt: pd.format,
+          ...(pKey==='words' ? { fmt:v=>`${v}/${Math.floor(MAX_PTS/Math.max(1,n.props.steps))}` } : {})
+        });
+      }
     });
-  }
-  // Row: imię (rename) — bez ikony aktywności
-  state.renderProps.push({ logic:'action_rename', lbl:'imię', valStr:n.name, keys:['\\'],
-    rawAttrs: `data-pidx="1" style="cursor:pointer"`,
-    hl: true
-  });
-  state.renderProps.push({ logic:'action_random', lbl:'rafał', valStr:'', keys:['r'],
-    front:{ type:'key', text:'r', info:{ char:'¿', color:'var(--col-random)' } },
-    singleKey: true
-  });
-  NODE_PROPS[n.type].forEach(pKey => {
-    if (pKey.startsWith('_sep_')) {
-      state.renderProps.push({ logic:'groupbreak' });
-      return;
-    }
-    const pDef = PROP_DEF[pKey];
-    let val  = n.props[pKey];
-    let vStr = pDef.format ? pDef.format(val) : String(val);
-    if (pDef.type === 'list')   vStr = pDef.opts[val];
-    if (pDef.type === 'bool')   vStr = val ? 'TAK' : 'nie';
-    if (pDef.type === 'action') vStr = '';
-    // words: show max
-    if (pKey === 'words') {
-      const maxW = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
-      vStr = val + '/' + maxW;
-    }
-    state.renderProps.push({ logic:'prop', key:pKey, lbl:pDef.lbl, valStr:vStr, keys:pDef.keys||[], def:pDef });
-  });
+    if (grp.length) push([...grp]);
 
-  // Connections for TPX
-  if (n.type === 'tpx') {
-    const xpts = ecs.nodes.filter(x => x.type==='xpt');
-    if (xpts.length) {
-      state.renderProps.push({ logic:'groupbreak' });
-      xpts.forEach(xpt => {
-        const excl = (n.props.xptExcludes||[]).includes(xpt.id);
-        state.renderProps.push({
-          logic:'toggle_xpt', targetId:xpt.id,
-          badge:{ text:getDisplayId(xpt), type:'xpt' },
-          lbl:xpt.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
-      });
+    // Connections
+    if (n.type === 'tpx') {
+      const xpts = ecs.nodes.filter(x=>x.type==='xpt');
+      if (xpts.length) push(xpts.map(xpt => ({
+        type:'toggle', label:xpt.name,
+        front:{ type:'key', text:getDisplayId(xpt), ktype:'xpt' },
+        get:()=>!(n.props.xptExcludes||[]).includes(xpt.id),
+        set:v=>{ snapshot(); const a=n.props.xptExcludes=(n.props.xptExcludes||[]);
+          const i=a.indexOf(xpt.id); v?(i>=0&&a.splice(i,1)):(i<0&&a.push(xpt.id)); syncECS(true); }
+      })));
+    }
+    if (n.type === 'xpt') {
+      const tpxs = ecs.nodes.filter(t=>t.type==='tpx');
+      if (tpxs.length) push(tpxs.map(tpx => ({
+        type:'toggle', label:tpx.name,
+        front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(tpx.colors)}"></span>` },
+        get:()=>!(tpx.props.xptExcludes||[]).includes(n.id),
+        set:v=>{ snapshot(); const a=tpx.props.xptExcludes=(tpx.props.xptExcludes||[]);
+          const i=a.indexOf(n.id); v?(i>=0&&a.splice(i,1)):(i<0&&a.push(n.id)); syncECS(true); }
+      })));
     }
   }
-  // Connections for XPT: show which TPX are affected
-  if (n.type === 'xpt') {
-    const tpxs = ecs.nodes.filter(t => t.type==='tpx');
-    if (tpxs.length) {
-      state.renderProps.push({ logic:'groupbreak' });
-      tpxs.forEach(tpx => {
-        const excl = (tpx.props.xptExcludes||[]).includes(n.id);
-        state.renderProps.push({
-          logic: 'toggle_xpt_from',
-          targetId:tpx.id,
-          badge:{ text:getDisplayId(tpx), type:'tpx', colors:tpx.colors },
-          lbl:tpx.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
-      });
-    }
-  }
-  // keep ui sane (clamped in renderUI)
-  if (!ecs.ui) ecs.ui = { level:0, cursor:0, returnCursor:0, returnNodeIdx:-1, focusNodeIdx:null, exportCursor:0 };
-  if (ecs.ui.exportCursor === undefined) ecs.ui.exportCursor = 0;
+
+  return { flat, groups };
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// ACTIONS
-// ══════════════════════════════════════════════════════════════════════
-function handleLogicAction(item, dir, forceAction) {
-  const n = ecs.nodes[ecs.listCursor];
-  const mul = state.mulMode;
-  if (!item) return;
-
-  if (item.logic === 'action_random') {
-    randomizeNode(n); return;
-  }
-  if (item.logic === 'action_rename') {
-    const name = prompt('Nowa nazwa:', n.name);
-    if (name) { n.name = name; buildRenderProps(); renderUI(); } return;
-  }
-  if (item.logic === 'toggle_visible') {
-    snapshot();
-    n.active = !n.active;
-    syncECS(true); buildRenderProps(); renderUI(); return;
-  }
-
-  if (item.logic === 'prop') {
-    snapshot();
-    const { def, key } = item;
-    if (def.type === 'action' && forceAction) {
-      if (key === 'seed')    n.props.seed    = Date.now()>>>0;
-      if (key === 'palSeed') { n.props.palSeed = Date.now()>>>0; n.colors = genPalColors(n.props.palSeed); }
-    } else if (def.type === 'list' && dir !== 0) {
-      n.props[key] = (n.props[key] + dir + def.opts.length) % def.opts.length;
-    } else if (def.type === 'bool' && (forceAction || dir !== 0)) {
-      n.props[key] = !n.props[key];
-    } else if (def.step && dir !== 0) {
-      n.props[key] += def.step * dir * mul;
-      if (def.min !== undefined) n.props[key] = Math.max(def.min, n.props[key]);
-      if (def.max !== undefined) n.props[key] = Math.min(def.max, n.props[key]);
-    }
-    clampWords(n);
-    syncECS(RECOMPUTE_PROPS.has(key));
-  }
-
-  // Toggle XPT connection from TPX perspective
-  if (item.logic === 'toggle_xpt' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const arr = n.props.xptExcludes = (n.props.xptExcludes||[]);
-    const idx = arr.indexOf(item.targetId);
-    if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
-    syncECS(true);
-  }
-  // Toggle from XPT perspective (affects the TPX node)
-  if (item.logic === 'toggle_xpt_from' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const tpx = ecs.nodes.find(t => t.id === item.targetId);
-    if (tpx) {
-      const arr = tpx.props.xptExcludes = (tpx.props.xptExcludes||[]);
-      const idx = arr.indexOf(n.id);
-      if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
-      syncECS(true);
-    }
-  }
-
-  buildRenderProps(); renderUI();
+// ── Row value / front helpers ──────────────────────────────────────────
+function rowValue(r) {
+  if (r.type==='toggle') return r.get() ? 'TAK' : 'nie';
+  if (r.type==='list')   return r.opts[r.get()];
+  if (r.type==='number') return r.fmt ? r.fmt(r.get()) : String(r.get());
+  return r.value ?? '';
 }
+function rowFront(r) {
+  if (r.front) return r.front;
+  if (r.key2)  return { type:'key2', texts:r.key2 };
+  if (r.key)   return { type:'key', text:r.key, ...(r.info ? {info:r.info} : {}) };
+  return null;
+}
+function rowHl(r) {
+  if (r.hl) return true;
+  if (r.type==='toggle') return r.get();
+  return false;
+}
+
+// ── Unified input handler ──────────────────────────────────────────────
+// ── Unified action map — every named action lives here ────────────────
+const ACTIONS = {
+  hud:         ()  => { state.hudMode=(state.hudMode+1)%2; renderUI(); },
+  snap:        ()  => { snapshot(); renderUI(); },
+  import:      ()  => importTpx(),
+  export:      ()  => exportTpx(),
+  exportpng:   ()  => exportPNG(),
+  random:      ()  => randomizeAll(),
+  randomNode:  ()  => randomizeNode(ecs.nodes[ecs.listCursor]),
+  clear:       ()  => { state.accClear=true; syncECS(false); renderUI(); },
+  rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
+  addNode:     (r) => addNode(r.nodeType),
+  propAction:  (r) => {
+    snapshot();
+    const n = ecs.nodes[r._ni ?? ecs.listCursor];
+    if (!n) return;
+    if (r._prop==='seed')    n.props.seed    = Date.now()>>>0;
+    if (r._prop==='palSeed') { n.props.palSeed=Date.now()>>>0; n.colors=genPalColors(n.props.palSeed); }
+    syncECS(true); renderUI();
+  },
+  startExport: (r) => {
+    const act = r._exportAct;
+    const cfg = state.exportCfg[act];
+    if (act==='nagranie')     exportNagranie(cfg);
+    else if (act==='klisza')       exportKlisza(cfg);
+    else if (act==='naswietlisza') exportNaswietlisza(cfg);
+  },
+};
+
+function handleRow(row, dir, force) {
+  if (!row) return;
+
+  if (row.type === 'nav') {
+    if (row.lrFn && dir !== 0) { row.lrFn(dir); renderUI(); return; }
+    if (!force && !row.pop) return;
+    if (row.pop) {
+      const top = ecs.ui.stack.pop();
+      ecs.ui.cursor = top?._retCursor ?? 0;
+    } else if (row.ctx) {
+      row.ctx._retCursor = ecs.ui.cursor;
+      if (row.nodeIdx !== undefined) ecs.listCursor = row.nodeIdx;
+      ecs.ui.stack.push(row.ctx);
+      ecs.ui.cursor = 0;
+    }
+    renderUI(); return;
+  }
+
+  if (row.type === 'action') {
+    if (row.lrFn && dir !== 0) { row.lrFn(dir); renderUI(); return; }
+    if (!force && row.noLR) return;
+    const fn = ACTIONS[row.act];
+    if (fn) { fn(row); return; }
+    return;
+  }
+
+  if (row.type === 'toggle') {
+    if (!force && dir===0) return;
+    if (row.snapH) snapshot();
+    row.set(!row.get());
+    renderUI(); return;
+  }
+
+  if (row.type === 'list') {
+    if (dir===0 && !force) return;
+    if (row.snapH) snapshot();
+    const cur = row.get();
+    row.set((cur + (dir||1) + row.opts.length) % row.opts.length);
+    renderUI(); return;
+  }
+
+  if (row.type === 'number') {
+    if (dir===0) return;
+    if (row.snapH) snapshot();
+    let v = row.get() + row.step * dir;
+    if (row.min !== undefined) v = Math.max(row.min, v);
+    if (row.max !== undefined) v = Math.min(row.max, v);
+    row.set(v);
+    renderUI(); return;
+  }
+}
+
+// Legacy shim — kept for canvas drag handler
+function buildRenderProps() {}
+
 
 // ══════════════════════════════════════════════════════════════════════
 // RENDER UI
@@ -2079,10 +1635,10 @@ function renderUI() {
   if (state.hudMode === 0) {
     hud.classList.remove('hidden');
     hud.innerHTML = `<div class="col col--single"><div class="col-scroll"><div class="group">
-      <div class="row" data-lnav="0" data-action="hud" style="cursor:pointer">
+      <div class="row" data-ri="0" style="cursor:pointer">
         <div class="row-keys"><span class="kb">H</span></div>
         <span class="row-lbl">odhowaj</span>
-        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">✻</span><span style="color:var(--col-xpt);font-size:14px">⦵</span>
+        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">\u2738</span><span style="color:var(--col-xpt);font-size:14px">\u2677</span></span>
         <span class="row-icon"></span>
       </div>
     </div></div></div>`;
@@ -2090,511 +1646,77 @@ function renderUI() {
   }
   hud.classList.remove('hidden');
 
-  // ── Primitive builders ──────────────────────────────────────────────
-  // kb: renders a key badge. Single letters always displayed UPPERCASE.
-  function kb(text, cls) {
-    const display = (text && text.length === 1) ? text.toUpperCase() : text;
-    return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
-  }
-  // kbChar: borderless coloured glyph for second slot (Amanda's color system)
-  function kbChar(char, color) {
-    return `<span class="kb--char" style="color:${color}">${char}</span>`;
-  }
-  function thumbStyle(colors) {
-    if (!colors?.h0) return 'background:#222';
-    const c = r => `rgb(${Math.round(r[0]*255)},${Math.round(r[1]*255)},${Math.round(r[2]*255)})`;
-    return `background:linear-gradient(to right,${c(colors.h0)},${c(colors.h1)},${c(colors.h2)})`;
-  }
-  function colModeThumb(n) {
-    const ord = Math.max(0, getTpxOrdinal(n));
-    switch (n.props.colMode) {
-      case 0: return { h0:[0.10,0.20,0.90], h1:[1.00,1.00,1.00], h2:[0.95,0.15,0.15] }; // Napięcie: niebieski→biały→czerwony
-      case 1: return n.colors;                                                              // Paleta: aktualna paleta
-      case 2: return { h0:[0.04,0.04,0.04], h1:[0.50,0.50,0.50], h2:[0.95,0.95,0.95] }; // Szarość
-      case 3: return { h0:[0.55,0.05,0.00], h1:[0.95,0.50,0.05], h2:[1.00,0.95,0.55] }; // Młotek: ciemnoczerwony→amber
-      case 4: return { h0:[0.00,0.00,0.00], h1:[1.00,1.00,1.00], h2:[0.00,0.00,0.00] }; // Zebra: B&W
-      case 5: return { h0:[0.10,0.90,0.10], h1:[0.95,0.95,0.00], h2:[0.90,0.05,0.90] }; // Kwas: zielony→żółty→magenta
-      case 6: return { h0:[0.05,0.00,0.55], h1:[0.55,0.05,0.90], h2:[0.00,0.85,1.00] }; // Kwant: indygo→cyan
-      case 7: return { h0:[0.03,0.03,0.03], h1:[0.45,0.45,0.45], h2:[0.92,0.92,0.92] }; // Bit: czarny→biały
-      case 8: return { h0:[0.92,0.92,0.92], h1:[0.45,0.45,0.45], h2:[0.03,0.03,0.03] }; // BitInv: biały→czarny
-      case 9: return hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);   // Hue: stream LUT
-      default: return n.colors;
-    }
-  }
-  function tpxBadge(n) {
-    const bg = thumbStyle(colModeThumb(n));
-    const ord = Math.max(0, getTpxOrdinal(n));
-    const hueCols = hueGradientFromBase(STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length]);
-    const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
-    const glyph = n.props.drawMode === 0 ? '─' : '·';
-    const glyphBright = Math.round(85 + n.props.alpha * 170);
-    const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
-    return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
+  // ── Build list from current stack ───────────────────────────────────
+  const { flat, groups } = buildList(ecs.ui.stack);
+  ecs.ui.cursor = Math.max(0, Math.min(flat.length - 1, ecs.ui.cursor));
+  state.uiFlat = flat;
+
+  // ── Render each row ─────────────────────────────────────────────────
+  function renderFront(r) {
+    const f = rowFront(r);
+    if (!f) return '<div class="row-keys"></div>';
+    let html = '';
+    if (f.type === 'key')   { html = kb(f.text, f.ktype); if (f.info) html += kbChar(f.info.char, f.info.color); }
+    if (f.type === 'key2')  { html = (f.texts||[]).map(t=>kb(t)).join(''); }
+    if (f.type === 'thumb') { html = f.html; }
+    if (f.type === 'wide')  { html = `<span class="kb kb--wide">${f.text}</span>`; }
+    if (f.type === 'char')  { html = kbChar(f.text, f.color); }
+    return `<div class="row-keys">${html}</div>`;
   }
 
-  function row({
-    active = false, muted = false, stat = false, warn = false,
-    front = null, label = '', value = '', hl = false,
-    icon = null, iconAttrs = '', rawAttrs = '',
-    singleKey = false, isLayer = false,
-  } = {}) {
+  function renderRow(r, fi) {
+    const active = (fi === ecs.ui.cursor);
+    const hl = rowHl(r);
+    const val = r._valueIsHtml ? r.value : escHtml(String(rowValue(r)));
+    const muted = r._nodeRow && !ecs.nodes[r.nodeIdx]?.active && !active;
     let cls = 'row';
     if (active) cls += ' row--active';
     if (muted)  cls += ' row--muted';
-    if (stat)   cls += ' row--stat';
-    if (warn)   cls += ' warn';
-
-    let frontHtml = '';
-    if (front?.type === 'key') {
-      frontHtml = kb(front.text, front.ktype);
-      // Second info slot: coloured char (Amanda's system) — no border
-      if (front.info) frontHtml += kbChar(front.info.char, front.info.color);
-    }
-    if (front?.type === 'key2')  frontHtml = (front.texts||[]).map(t => kb(t)).join('');
-    if (front?.type === 'thumb') frontHtml = front.html;
-    if (front?.type === 'wide')  frontHtml = `<span class="kb kb--wide">${front.text}</span>`;
-    // 'char': info-only coloured glyph, no key badge (e.g. standalone 'i' or 'e')
-    if (front?.type === 'char')  frontHtml = kbChar(front.text, front.color);
-
-    // Data flags for external use / testing
-    const flagAttrs = (singleKey ? ' data-single-key="1"' : '') + (isLayer ? ' data-is-layer="1"' : '');
-
+    if (r.type === 'header') cls += ' row--stat';
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
-    const iconHtml = (icon!=null) ? `<span class="row-icon" ${iconAttrs}>${icon}</span>` : `<span class="row-icon"></span>`;
-    const keysDiv = `<div class="row-keys">${frontHtml}</div>`;
-    return `<div class="${cls}"${flagAttrs} ${rawAttrs}>${keysDiv}<span class="row-lbl">${label}</span><span class="${valCls}">${value}</span>${iconHtml}</div>`;
+    const icon = r.icon ? `<span class="row-icon" ${r.iconAttrs||''}>${r.icon}</span>` : '<span class="row-icon"></span>';
+    const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
+    const skAttr = singleKey ? ' data-single-key="1"' : '';
+    const layerAttr = r._nodeRow ? ' data-is-layer="1"' : '';
+    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r)}<span class="row-lbl">${escHtml(r.label||'')}</span><span class="${valCls}">${val}</span>${icon}</div>`;
   }
 
-  // ── Build UI model (groups → rows) ──────────────────────────────────
-  const TYPE_ORDER = ['tpx','xpt'];
-  const TYPE_LABEL = { tpx:'✻', xpt:'⦵' };
-
-  const groups = [];
-  const flat = [];
-  const pushGroup = rows => { groups.push(rows); for (const r of rows) flat.push(r); };
-
-  const TYPE_COL   = { tpx:'var(--col-tpx)', xpt:'var(--col-xpt)' };
-  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵' };
-
-  function nodeRow(nodeIdx) {
-    const n = ecs.nodes[nodeIdx];
-    const dId = getDisplayId(n);
-    const typeGlyph = TYPE_GLYPH[n.type];
-    const typeColor = TYPE_COL[n.type];
-
-    // Front key zone: thumb (TPX) or numbered badge + colored type glyph in second slot
-    // TPX: gradient thumb (already encodes color), no second slot needed — type in value
-    // XPT/STX: numbered badge + colored type glyph in second slot
-    const front = (n.type==='tpx' && n.colors)
-      ? { type:'thumb', html:tpxBadge(n) }
-      : { type:'key', text:dId, ktype:n.type, info:{ char:typeGlyph, color:typeColor } };
-
-    // Value: colored type glyph (right side) — replaces the plain unicode char
-    const valueHtml = `<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`;
-
-    return {
-      kind:'node', nodeIdx,
-      isLayer: true,
-      front,
-      label:n.name,
-      value: valueHtml,
-      _valueIsHtml: true,
-      icon:(n.active ? '●' : '○'),
-      iconAttrs:`data-vis-idx="${nodeIdx}" style="cursor:pointer"`,
-      rawAttrs:`data-idx="${nodeIdx}" style="cursor:pointer"`
-    };
-  }
-
-  function actionRow({label, key, act, value='', info=null, singleKey=false}) {
-    const front = key ? {type:'key', text:key, ...(info ? {info} : {})} : null;
-    return {
-      kind:'action', act, _key: key,
-      front,
-      label, value,
-      singleKey: singleKey || !!info,
-      rawAttrs:`data-action="${act}" style="cursor:pointer"`
-    };
-  }
-
-  // Level 0 (root)
-  if (ecs.ui.level === 0) {
-    const histTotal = Math.max(history.length, 1);
-    const histCur   = historyIdx + 1;
-    pushGroup([{
-      kind:'action', act:'hud', _key:'h',
-      front:{type:'key', text:'h'},
-      label:'howaj',
-      value: 'TXS 888 PL',
-      rawAttrs:`data-action="hud" style="cursor:pointer"`
-    }, {
-      kind:'action', act:'grid', _key:'i',
-      front:{type:'key', text:'i'},
-      label:'inwestygacja',
-      value: state.showGrid ? 'TAK':'nie',
-      rawAttrs:`data-action="grid" style="cursor:pointer"`
-    }, {
-      kind:'history', _key:null,
-      front:{type:'key2', texts:['z','x']},
-      label:'historia',
-      value: `${histCur}/${histTotal}`,
-      rawAttrs:`data-hist="1" style="cursor:pointer"`
-    }, {
-      kind:'action', act:'snap', _key:',',
-      front:{type:'key', text:','},
-      label:'snap',
-      value:'',
-      rawAttrs:`data-action="snap" style="cursor:pointer"`
-    }]);
-
-    pushGroup([
-      { kind:'add', addType:'tpx', front:{type:'key', text:'1', info:{char:'✻', color:'var(--col-tpx)'}}, label:`tpx`,
-        singleKey:true,
-        value: String(ecs.nodes.filter(n=>n.type==='tpx').length) || '',
-        rawAttrs:`data-addtype="tpx" style="cursor:pointer"` },
-      { kind:'add', addType:'xpt', front:{type:'key', text:'2', info:{char:'⦵', color:'var(--col-xpt)'}}, label:`xpt`,
-        singleKey:true,
-        value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
-        rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-    ]);
-
-    // layers grouped by type
-    for (const t of TYPE_ORDER) {
-      const idxs = [];
-      for (let i=0;i<ecs.nodes.length;i++) if (ecs.nodes[i].type===t) idxs.push(i);
-      if (!idxs.length) continue;
-      pushGroup(idxs.map(nodeRow));
-    }
-
-    // globals
-    const g = [];
-    g.push(actionRow({label:'rafał', key:'r', act:'random', info:{char:'¿', color:'var(--col-random)'}}));
-    g.push(actionRow({label:'akumuluj', key:';', act:'acc', value: state.accumulate ? 'TAK':'nie'}));
-    g.push(actionRow({label:'wyczyść', key:'0', act:'clear'}));
-    g.push(actionRow({label:'lustra', key:'l', act:'mirror', value: lists.mirror[state.mirror]}));
-    g.push(actionRow({label:'tło', key:'t', act:'bg', value: lists.bg[state.bgMode]}));
-    g.push(actionRow({label:'rama', key:'n', act:'rama', value: lists.rama[state.ramaMode]}));
-    g.push(actionRow({label:'obrót', key:'o', act:'rot', value: `${Math.round(state.sceneRot)}°`}));
-    g.push({ kind:'action', act:'fieldStr', _key:'[',
-      front:{type:'key2', texts:['[',']']},
-      label:'pole', value: state.fieldStr > 0 ? state.fieldStr.toFixed(2)+' ●' : 'nie',
-      rawAttrs:`data-action="fieldStr" style="cursor:pointer"` });
-    g.push({ kind:'ptsList', _key:'m', front:{type:'key', text:'m'}, label:'limit', value: formatPts(MAX_PTS), rawAttrs:`data-ptsl="1" style="cursor:pointer"` });
-    pushGroup(g);
-
-    // Eksport section
-    const expPct = state.exportPct;
-    const expRows = [];
-    const nagKl = historyIdx + 1;
-    // import — informacyjna litera 'i' (Amanda: niebieski), bez klawisza
-    expRows.push({ kind:'action', act:'import', _key:'i', noLR:true,
-      front:{type:'char', text:'i', color:'var(--col-info)'},
-      label:'import', value:'.TPX',
-      rawAttrs:`data-action="import" style="cursor:pointer"` });
-    // eksport TPX — klawisz S + info 'e' (Amanda: pomarańcz)
-    expRows.push({ kind:'action', act:'export', _key:'s', noLR:true,
-      front:{type:'key', text:'s', info:{char:'e', color:'var(--col-export)'}},
-      singleKey:true,
-      label:'eksport', value:'.TPX',
-      rawAttrs:`data-action="export" style="cursor:pointer"` });
-    // obraz PNG — klawisz E + info 'e' (Amanda: pomarańcz)
-    expRows.push({ kind:'action', act:'exportpng', _key:'e', noLR:true,
-      front:{type:'key', text:'e', info:{char:'e', color:'var(--col-export)'}},
-      singleKey:true,
-      label:'obraz', value: expPct ?? '.PNG',
-      hl: expPct !== null,
-      rawAttrs:`data-action="exportpng" style="cursor:pointer"` });
-    // Klisza — info 'e' (Amanda: pomarańcz), bez klawisza
-    expRows.push({ kind:'action', act:'klisza', _key:null, noLR:true,
-      front:{type:'char', text:'e', color:'var(--col-export)'},
-      label:'klisza 8x8', value: expPct ?? '.PNG',
-      hl: expPct !== null,
-      rawAttrs:`data-action="klisza" data-expstatus style="cursor:pointer"` });
-    // Naświetlisza — info 'e', bez klawisza
-    expRows.push({ kind:'action', act:'naswietlisza', _key:null, noLR:true,
-      front:{type:'char', text:'e', color:'var(--col-export)'},
-      label:'naświetlisza', value: expPct ?? '.PNG',
-      hl: expPct !== null,
-      rawAttrs:`data-action="naswietlisza" data-expstatus style="cursor:pointer"` });
-    // Wideo — info 'e', bez klawisza
-    expRows.push({ kind:'action', act:'nagranie', _key:null, noLR:true,
-      front:{type:'char', text:'e', color:'var(--col-export)'},
-      label:`wideo ${nagKl}`, value: expPct ?? '.WEBM',
-      hl: expPct !== null,
-      rawAttrs:`data-action="nagranie" data-expstatus style="cursor:pointer"` });
-    pushGroup(expRows);
-  }
-
-  // Level 1 (node detail)
-  if (ecs.ui.level === 1) {
-    buildRenderProps(); // fills state.renderProps (rename, random, props, toggles, groupbreaks)
-
-    let cur = [];
-    const flush = () => { if (cur.length) { pushGroup(cur); cur = []; } };
-
-    for (let idx=0; idx<state.renderProps.length; idx++) {
-      const p = state.renderProps[idx];
-      if (!p) continue;
-
-      if (p.logic === 'groupbreak') { flush(); continue; }
-
-      // Special: back row (Esc Wróć)
-      if (p.logic === 'action_back') {
-        cur.push({ kind:'back', pidx:idx, front:{type:'key', text:'Esc'}, label:'Wróć', value:'', rawAttrs:`data-pidx="${idx}" style="cursor:pointer"` });
-        continue;
-      }
-      // Special: historia row in level 1
-      if (p.logic === 'historia_l1') {
-        cur.push({ kind:'history', pidx:idx, front:{type:'key2', texts:['z','x']}, label:p.lbl, value:p.valStr,
-          rawAttrs:`data-lnav="${flat.length}" data-hist="1" style="cursor:pointer"` });
-        continue;
-      }
-
-      // Build front: explicit p.front > badge > keys > empty
-      let front = null;
-      if (p.front) {
-        // Explicitly defined front (carries secondInfo, colors, etc.)
-        front = p.front;
-      } else if (p.badge) {
-        if (p.badge.type === 'tpx' && p.badge.colors) {
-          front = { type:'thumb', html: `<span class="thumb" style="${thumbStyle(p.badge.colors)}"></span>` };
-        } else {
-          front = { type:'key', text: p.badge.text, ktype: p.badge.type };
-        }
-      } else if (p.keys?.length) {
-        front = (p.keys.length <= 1) ? { type:'key', text: p.keys[0] } : { type:'key2', texts:p.keys };
-      }
-
-      // Value
-      const value = (p.valStr ?? p.value ?? p.str ?? p.val ?? '');
-      const label = (p.lbl ?? p.label ?? p.key ?? '');
-
-      // Icon for visibility toggle (rename row)
-      const icon = p.icon || null;
-      const iconAttrs = p.iconAttrs || '';
-
-      cur.push({
-        kind: (p.logic === 'action_rename') ? 'rename' : 'prop',
-        pidx: idx,
-        front,
-        label,
-        value,
-        hl: !!p.hl,
-        icon,
-        iconAttrs,
-        singleKey: !!p.singleKey,
-        isLayer: !!(p.badge && p.badge.type),
-        rawAttrs: p.rawAttrs || `data-pidx="${idx}" style="cursor:pointer"`
-      });
-    }
-    flush();
-  }
-
-  // ── Cursor binding: focus new node row if requested ──────────────────
-  if (ecs.ui.level === 0 && ecs.ui.focusNodeIdx != null) {
-    const ni = ecs.ui.focusNodeIdx;
-    const idx = flat.findIndex(r => r.kind==='node' && r.nodeIdx===ni);
-    if (idx>=0) ecs.ui.cursor = idx;
-    ecs.ui.focusNodeIdx = null;
-  }
-  // clamp cursor
-  ecs.ui.cursor = Math.max(0, Math.min(flat.length-1, ecs.ui.cursor));
-  state.uiFlat = flat;
-
-  // ── Render ──────────────────────────────────────────────────────────
   let html = '';
   let fi = 0;
   for (const gr of groups) {
     let ghtml = '';
     for (const r of gr) {
-      const active = (fi === ecs.ui.cursor);
-      if (r.kind==='back') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='node') {
-        const nodeVal = r._valueIsHtml ? r.value : (r.value||'');
-        ghtml += row({ active, muted: !ecs.nodes[r.nodeIdx].active && !active,
-          front:r.front, label:r.label, value:nodeVal, icon:r.icon, iconAttrs:r.iconAttrs,
-          isLayer:true,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='add') {
-        ghtml += row({ active, front:r.front, label:r.label, value:'', singleKey:!!r.singleKey, rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='action') {
-        const isOn = (r.act==='acc' && state.accumulate) || (r.act==='grid' && state.showGrid) || !!r.hl;
-        // singleKey: propagate from row data if set
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:isOn,
-          singleKey:!!r.singleKey,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='history') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='pngCycle') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='rename') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl, icon:r.icon, iconAttrs:r.iconAttrs,
-          singleKey:!!r.singleKey, isLayer:!!r.isLayer,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='ptsList') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='prop') {
-        ghtml += row({ active, front:r.front, label:r.label, value:r.value||'', hl:r.hl,
-          singleKey:!!r.singleKey, isLayer:!!r.isLayer,
-          rawAttrs:`data-lnav="${fi}" ${r.rawAttrs}` });
-      } else if (r.kind==='stat') {
-        // stat rows skip fi increment — they are not navigable
-        const statCls = r._cls || '';
-        const statHtml = row({ active:false, stat:true, front:r.front, label:r.label, value:r.value||'' });
-        ghtml += statCls ? statHtml.replace('row row--stat', `row row--stat ${statCls}`) : statHtml;
-        fi++; continue;
-      }
+      ghtml += renderRow(r, fi);
       fi++;
     }
     html += `<div class="group">${ghtml}</div>`;
   }
 
-  // ── Stat footer (always at bottom, no nav) ───────────────────────────
-  const warn = state.stats.pts > maxBits() * 0.8;
-  const statFooterHtml = [
-    row({ stat:true, label:'GPU',         value:`${Math.round(MAX_PTS*8*16/1024/1024)}MB` }),
-    row({ stat:true, warn, label:'obecnie',    value:formatPts(state.stats.pts) }).replace('row row--stat', `row row--stat stat-currently${warn?' warn':''}`),
-    row({ stat:true, label:'maksymalnie', value:formatPts(maxBits()) }),
-    row({ stat:true, label:'zoom', value: state.zoom.toFixed(3) }),
-    row({ stat:true, label:'x', value: (-state.panX).toFixed(4) }),
-    row({ stat:true, label:'y', value: (-state.panY).toFixed(4) }),
-  ].join('');
-
-  hud.innerHTML = `<div class="col col--single">
-    <div class="col-scroll">${html}</div>
-    <div class="stat-footer">${statFooterHtml}</div>
-  </div>`;
-
-
-
-  // ── OVERLAYS (EXPORT MODAL + PICKER) ─────────────────────────────────
-  let modalEl = document.getElementById('modalRoot');
-  if (!modalEl){
-    modalEl = document.createElement('div');
-    modalEl.id = 'modalRoot';
-    document.body.appendChild(modalEl);
-  }
-
-  let modalHtml = '';
-  let pickerHtml = '';
-
-  // Export modal
-  if (state.modal){
-    const m = state.modal;
-    const rows = modalRows();
-    const titleMap = {
-      tpx:'Eksport .TPX',
-      png:'Eksport obraz',
-      klisza:'Eksport klisza 8×8',
-      naswietlisza:'Eksport naświetlisza',
-      nagranie:'Eksport wideo'
-    };
-    const title = titleMap[m.kind] || 'Eksport';
-
-    const rowHtml = rows.map((r, i) => {
-      const active = (i === m.cursor) ? ' row--active' : '';
-      const val = r.val ? `<span class="row-val row-val--hl">${r.val}</span>` : `<span class="row-val"></span>`;
-      return `
-        <div class="row${active}" data-modalrow="${i}">
-          <div class="row-keys"><span class="kb"></span></div>
-          <span class="row-lbl">${r.lbl}</span>
-          ${val}
-          <span class="row-icon"></span>
-        </div>
-      `;
-    }).join('');
-
-    modalHtml = `
-      <div class="modal-backdrop" data-modalbg="1">
-        <div class="modal">
-          <div class="ph ph--active">
-            <div class="row-keys"><span class="kb kb--wide">EXPORT</span></div>
-            <span class="row-lbl">${title}</span>
-            <span class="row-val">${m.kind==='nagranie' ? (m.fps+'fps') : ''}</span>
-            <span class="row-icon"></span>
-          </div>
-          <div class="group">${rowHtml}</div>
-          <div class="modal-hint">↑↓ wybór • ←→ zmiana • Enter eksport • Esc anuluj</div>
-        </div>
-      </div>
-    `;
-  }
-
-  // Picker (right-click / long-press)
-  if (state.picker){
-    const p = state.picker;
-
-    if (p.kind === 'list'){
-      const items = p.items || [];
-      const rows = items.map((name, i) => {
-        const active = (i === p.cursor) ? ' row--active' : '';
-        return `
-          <div class="row${active}" data-pickrow="${i}">
-            <div class="row-keys"><span class="kb"></span></div>
-            <span class="row-lbl">${name}</span>
-            <span class="row-val">${i===p.cursor ? '●' : ''}</span>
-            <span class="row-icon"></span>
-          </div>
-        `;
-      }).join('');
-
-      pickerHtml = `
-        <div class="modal-backdrop" data-pickerbg="1">
-          <div class="picker">
-            <div class="ph ph--active">
-              <div class="row-keys"><span class="kb kb--wide">LISTA</span></div>
-              <span class="row-lbl">${p.title || 'lista'}</span>
-              <span class="row-val"></span>
-              <span class="row-icon"></span>
-            </div>
-            <div class="group">${rows}</div>
-            <div class="picker-hint">↑↓ wybór • Enter/klik wybierz • Esc anuluj</div>
-          </div>
-        </div>
-      `;
+  // Stat footer — only in inwestygacja mode
+  let statHtml = '';
+  if (state.showGrid) {
+    function statRow(label, value) {
+      return `<div class="row row--stat"><div class="row-keys"></div><span class="row-lbl">${label}</span><span class="row-val">${value}</span><span class="row-icon"></span></div>`;
     }
-
-    if (p.kind === 'number'){
-      const minStr = (p.min==null) ? '' : ` min ${p.min}`;
-      const maxStr = (p.max==null) ? '' : ` max ${p.max}`;
-      const stepStr = (p.step==null) ? '' : ` step ${p.step}`;
-      pickerHtml = `
-        <div class="modal-backdrop" data-pickerbg="1">
-          <div class="picker">
-            <div class="ph ph--active">
-              <div class="row-keys"><span class="kb kb--wide">INPUT</span></div>
-              <span class="row-lbl">${p.title || 'wartość'}</span>
-              <span class="row-val"></span>
-              <span class="row-icon"></span>
-            </div>
-            <div class="group">
-              <div style="padding:8px 6px 6px;">
-                <input id="pickerInput" class="picker-input" value="${String(p.value ?? '')}" />
-              </div>
-              <div class="row" data-pickok="1">
-                <div class="row-keys"><span class="kb">⏎</span></div>
-                <span class="row-lbl">ok</span>
-                <span class="row-val">${minStr}${maxStr}${stepStr}</span>
-                <span class="row-icon"></span>
-              </div>
-              <div class="row" data-pickcancel="1">
-                <div class="row-keys"><span class="kb">Esc</span></div>
-                <span class="row-lbl">anuluj</span>
-                <span class="row-val"></span>
-                <span class="row-icon"></span>
-              </div>
-            </div>
-            <div class="picker-hint">Enter = ok • Esc = anuluj</div>
-          </div>
-        </div>
-      `;
-    }
+    const warn = state.stats.pts > maxBits() * 0.8;
+    statHtml = `<div class="stat-footer">
+      ${statRow('GPU', Math.round(MAX_PTS*8*16/1024/1024)+'MB')}
+      ${statRow('obecnie', formatPts(state.stats.pts))}
+      ${statRow('max', formatPts(maxBits()))}
+      ${statRow('zoom', state.zoom.toFixed(3))}
+      ${statRow('x', (-state.panX).toFixed(4))}
+      ${statRow('y', (-state.panY).toFixed(4))}
+    </div>`;
   }
 
-  modalEl.innerHTML = (modalHtml || pickerHtml) ? (modalHtml + pickerHtml) : '';
-
+  hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div>${statHtml}</div>`;
   drawInspect();
 }
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
@@ -2822,384 +1944,92 @@ function drawInspect() {
 // ══════════════════════════════════════════════════════════════════════
 
 // Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
-function dispatchAction(act, dir = 1) {
-  if (act === 'export')       { modalOpen('tpx'); return; }
-  if (act === 'snap')         { snapshot(); renderUI(); return; }
-  if (act === 'import')       { importTpx(); return; }
-  if (act === 'exportpng')    { modalOpen('png'); return; }
-  if (act === 'klisza')       { modalOpen('klisza'); return; }
-  if (act === 'naswietlisza') { modalOpen('naswietlisza'); return; }
-  if (act === 'nagranie')     { modalOpen('nagranie'); return; }
-  if (act === 'rama')         { cycleRama(dir); return; }
-  // legacy shims
-  if (act === 'hyperpng_grid')  { modalOpen('klisza'); return; }
-  if (act === 'hyperpng_smear') { modalOpen('naswietlisza'); return; }
-  if (act === 'hypervid')       { modalOpen('nagranie'); return; }
-  if (act === 'random') { randomizeAll(); return; }
-  if (act === 'hud')    { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  if (act === 'acc')    { state.accumulate = !state.accumulate; if (!state.accumulate) state.accClear = true; syncECS(false); renderUI(); return; }
-  if (act === 'clear')  { state.accClear = true; syncECS(false); renderUI(); return; }
-  if (act === 'mirror') { state.mirror = (state.mirror + dir + lists.mirror.length) % lists.mirror.length; syncECS(false); renderUI(); return; }
-  if (act === 'bg')     { state.bgMode = (state.bgMode + dir + lists.bg.length) % lists.bg.length; if (state.bgMode===3) state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); renderUI(); return; }
-  if (act === 'rot')      { state.sceneRot = (state.sceneRot + dir*45 + 360) % 360; syncECS(false); renderUI(); return; }
-  if (act === 'fieldStr') { snapshot(); state.fieldStr = Math.max(0, Math.min(1, +(state.fieldStr + dir*0.01).toFixed(3))); syncECS(true); renderUI(); return; }
-  if (act === 'grid')   { state.showGrid = !state.showGrid; syncECS(false); renderUI(); return; }
-  if (act === 'ptsList'){ execLeftItem({kind:'ptsList'}, dir, true); return; }
-}
-
-// execLeftItem: handles ptsList cycling, node navigation etc.
-function execLeftItem(item, dir = 0, force = false) {
-  if (!item) return;
-  if (item.kind === 'node') {
-    ecs.listCursor = item.nodeIdx;
-    buildRenderProps();
-    if (force) { ecs.ui.level = 1; ecs.ui.returnCursor = ecs.ui.cursor; ecs.ui.returnNodeIdx = ecs.listCursor; ecs.ui.cursor = 0; }
-    renderUI();
-    return;
-  }
-  if (item.kind === 'add') {
-    if (force) addNode(item.type);
-    return;
-  }
-  if (item.kind === 'ptsList') {
-    const curIdx = Math.max(0, PTS_PRESETS.indexOf(MAX_PTS));
-    const step = (dir !== 0 ? dir : (force ? 1 : 0));
-    if (step === 0) return;
-    const nextIdx = (curIdx + step + PTS_PRESETS.length) % PTS_PRESETS.length;
-    reinitGPU(PTS_PRESETS[nextIdx]);
-    return;
-  }
-  if (item.kind === 'action') {
-    dispatchAction(item.act, dir||1);
-  }
+// dispatchAction — legacy shim for any remaining callers (export progress etc.)
+// dispatchAction — thin shim for legacy callers (drag handler, hotkeys)
+function dispatchAction(act, dir) {
+  const fn = ACTIONS[act];
+  if (fn) { fn({act, dir:dir||1}); return; }
+  // lista / toggle przez fake row
+  handleRow({type:'action', act, noLR:false}, dir||1, true);
 }
 
 window.addEventListener("keydown", e => {
   const kRaw = e.key;
-  // Normalize single characters to lowercase for matching.
-  // Display layer shows uppercase — matching layer uses lowercase.
-  const k = (kRaw.length === 1) ? kRaw.toLowerCase() : kRaw;
+  const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
+  if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
 
-  // ── MODAL HOTKEYS ────────────────────────────────────────────────────
-  if (state.modal){
-    const m = state.modal;
-    const rows = modalRows();
-    if (kRaw === 'Escape'){ e.preventDefault(); modalClose(); return; }
-    if (kRaw === 'ArrowUp'){ e.preventDefault(); m.cursor = (m.cursor - 1 + rows.length) % rows.length; renderUI(); return; }
-    if (kRaw === 'ArrowDown'){ e.preventDefault(); m.cursor = (m.cursor + 1) % rows.length; renderUI(); return; }
-    if (kRaw === 'ArrowLeft'){ e.preventDefault(); modalAdjust(-1); return; }
-    if (kRaw === 'ArrowRight'){ e.preventDefault(); modalAdjust(1); return; }
-    if (kRaw === 'Enter'){
-      e.preventDefault();
-      const r = rows[m.cursor];
-      if (r.key === 'cancel') { modalClose(); return; }
-      if (r.key === 'last64'){
-        const last = historyCount();
-        m.to = last; m.from = Math.max(1, last - 64 + 1);
-        renderUI(); return;
-      }
-      if (r.key === 'go') { modalConfirm(); return; }
-      modalConfirm(); return;
-    }
-    return; // block other shortcuts while modal is open
-  }
+  const flat = state.uiFlat || [];
+  const cur  = flat[ecs.ui.cursor];
 
+  // H = hud toggle (always)
+  if (k === 'h') { state.hudMode = (state.hudMode+1)%2; renderUI(); return; }
 
-  // Ignore when typing in prompt (we don't use inputs, but keep future-proof)
-  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-
-  const rows = state.uiFlat || [];
-  const cur = rows[ecs.ui.cursor];
-
-  // ── Global shortcuts (always) ───────────────────────────────────────
-  if (k === 'h') { state.hudMode = (state.hudMode + 1) % 2; renderUI(); return; }
-  // Inwestygacja: i (lowercase) = globalny skrót jak H
-  if (k === 'i') {
-    if (ecs.ui.level === 0) {
-      const flatRows = state.uiFlat || [];
-      const hit = flatRows.find(r => r._key === 'i' || r.act === 'grid');
-      if (hit) ecs.ui.cursor = flatRows.indexOf(hit);
-    }
-    state.showGrid = !state.showGrid; syncECS(false); renderUI(); return;
-  }
-  
-  // ── PICKER HOTKEYS ──────────────────────────────────────────────────
-  if (state.picker){
-    const p = state.picker;
-    if (kRaw === 'Escape'){ e.preventDefault(); pickerClose(); return; }
-
-    if (p.kind === 'list'){
-      const items = p.items || [];
-      if (kRaw === 'ArrowUp'){ e.preventDefault(); p.cursor = (p.cursor - 1 + items.length) % items.length; renderUI(); return; }
-      if (kRaw === 'ArrowDown'){ e.preventDefault(); p.cursor = (p.cursor + 1) % items.length; renderUI(); return; }
-      if (kRaw === 'Enter'){
-        e.preventDefault();
-        const ix = Math.max(0, Math.min(items.length-1, p.cursor|0));
-        if (p.onPick) p.onPick(ix);
-        return;
-      }
-      // block other shortcuts while picker open
-      e.preventDefault();
-      return;
-    }
-
-    if (p.kind === 'number'){
-      if (kRaw === 'Enter'){
-        e.preventDefault();
-        const el = document.getElementById('pickerInput');
-        const raw = el ? el.value : (p.value ?? '');
-        let val = parseFloat((''+raw).replace(',','.'));
-        if (!Number.isFinite(val)) val = parseFloat(p.value)||0;
-
-        if (p.step != null){
-          // optional quantize to step (keeps integers nice)
-          const step = +p.step;
-          if (Number.isFinite(step) && step > 0){
-            val = Math.round(val / step) * step;
-          }
-        }
-        if (p.min != null) val = Math.max(+p.min, val);
-        if (p.max != null) val = Math.min(+p.max, val);
-
-        if (p.onCommit) p.onCommit(val);
-        return;
-      }
-      // allow typing, but block global shortcuts
-      return;
-    }
-  }
-
-// Snap: , = zapisz obecny stan do historii (działa zawsze)
-  if (k === ',') {
-    e.preventDefault();
-    if (ecs.ui.level === 0) {
-      const flatRows = state.uiFlat || [];
-      const hit = flatRows.find(r => r.act === 'snap');
-      if (hit) ecs.ui.cursor = flatRows.indexOf(hit);
-    }
-    snapshot(); renderUI(); return;
-  }
-
-  // Historia: z = wstecz, x = naprzód
-  if (k === 'z') {
-    e.preventDefault();
-    const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
-    if (hi >= 0) ecs.ui.cursor = hi;
-    historyStep(-1); return;
-  }
-  if (k === 'x') {
-    e.preventDefault();
-    const hi = (state.uiFlat||[]).findIndex(r => r.kind === 'history');
-    if (hi >= 0) ecs.ui.cursor = hi;
-    historyStep(1);  return;
-  }
-
-  // ── Navigation ──────────────────────────────────────────────────────
+  // Escape = pop stack (back), or close HUD
   if (k === 'Escape') {
-    if (ecs.ui.level === 1) {
-      ecs.ui.level = 0;
-      ecs.ui.cursor = ecs.ui.returnCursor || 0;
+    if (ecs.ui.stack.length > 0) {
+      const top = ecs.ui.stack.pop();
+      ecs.ui.cursor = top?._retCursor ?? 0;
       renderUI();
     }
     return;
   }
 
-  if (k === 'Tab') { e.preventDefault(); return; }
+  // ↑↓ navigate
+  if (k === 'ArrowUp')   { e.preventDefault(); ecs.ui.cursor = Math.max(0, ecs.ui.cursor-1); renderUI(); return; }
+  if (k === 'ArrowDown') { e.preventDefault(); ecs.ui.cursor = Math.min((state.uiFlat||[]).length-1, ecs.ui.cursor+1); renderUI(); return; }
 
-  if (k === 'ArrowUp' || k === 'ArrowDown') {
-    e.preventDefault();
-    ecs.ui.cursor += (k === 'ArrowUp' ? -1 : 1);
-    ecs.ui.cursor = Math.max(0, Math.min(rows.length-1, ecs.ui.cursor));
-    const r = rows[ecs.ui.cursor];
-    if (ecs.ui.level === 0 && r?.kind === 'node') ecs.listCursor = r.nodeIdx;
-    renderUI();
-    return;
-  }
-
-  // ── Enter actions ───────────────────────────────────────────────────
-  if (k === 'Enter') {
-    e.preventDefault();
-    if (!cur) return;
-
-    if (ecs.ui.level === 0) {
-      if (cur.kind === 'node') {
-        ecs.listCursor = cur.nodeIdx;
-        ecs.ui.returnCursor = ecs.ui.cursor;
-        ecs.ui.returnNodeIdx = cur.nodeIdx;
-        ecs.ui.level = 1;
-        ecs.ui.cursor = 0;
-        renderUI();
-        return;
-      }
-      if (cur.kind === 'add') { addNode(cur.addType); return; }
-      if (cur.kind === 'action') { dispatchAction(cur.act, 1); return; }
-      if (cur.kind === 'ptsList') { execLeftItem({kind:'ptsList'}, 1, true); renderUI(); return; }
-      if (cur.kind === 'pngCycle') { exportPNG(); return; }
-      if (cur.kind === 'history') return;
-      return;
-    }
-
-    // level 1
-    if (ecs.ui.level === 1) {
-      if (cur.kind === 'back') {
-        ecs.ui.level = 0;
-        ecs.ui.cursor = ecs.ui.returnCursor || 0;
-        renderUI();
-        return;
-      }
-      if (cur.kind === 'rename') {
-        const n = ecs.nodes[ecs.listCursor];
-        const nn = prompt('Nazwa warstwy:', n?.name || '');
-        if (nn != null && n) { snapshot(); n.name = (nn+'').trim() || n.name; syncECS(false); }
-        renderUI();
-        return;
-      }
-      
-if (cur.kind === 'prop') {
-        const item = state.renderProps[cur.pidx];
-        if (!item) return;
-        const t = item.def?.type;
-
-        // For lists & numeric values: Enter opens picker/input
-        if (t === 'list' || isPropNumericDef(item.def)) {
-          openPickerForPropItem(item);
-          return;
-        }
-
-        // Actions / toggles
-        if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random') {
-          handleLogicAction(item, 1, true);
-          return;
-        }
-      }
-}
-    return;
-  }
-
-  // ── Left/Right ────────────────────────────────────────────────────────
+  // ←→ value change on focused row
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
-    const dir = (k === 'ArrowRight') ? 1 : -1;
     e.preventDefault();
-
-    // Historia row (both levels): left/right = step through history
-    if (cur?.kind === 'history') { historyStep(dir); return; }
-
-    // Level 0: action rows — only cycle if NOT a button-only row (noLR)
-    if (ecs.ui.level === 0 && cur?.kind === 'action') {
-      if (!cur.noLR) { dispatchAction(cur.act, dir); }
-      return;
-    }
-    // Level 0: ptsList
-    if (ecs.ui.level === 0 && cur?.kind === 'ptsList') { execLeftItem({kind:'ptsList'}, dir, true); renderUI(); return; }
-    // Level 0: node toggle visibility
-    if (ecs.ui.level === 0 && cur?.kind === 'node') {
-      snapshot(); ecs.nodes[cur.nodeIdx].active = !ecs.nodes[cur.nodeIdx].active;
-      syncECS(true); renderUI(); return;
-    }
-
-    if (ecs.ui.level !== 1) return;
-
-    if (!cur || cur.kind !== 'prop') return;
-    const item = state.renderProps[cur.pidx];
-    if (!item) return;
-    const t = item.def?.type;
-    if (t === 'action') return;
-    if (item.logic?.startsWith('toggle_') || t === 'bool') { handleLogicAction(item, 1, true); return; }
-    handleLogicAction(item, dir, false);
+    if (cur) handleRow(cur, k==='ArrowRight' ? 1 : -1, false);
     return;
   }
 
-  // ── Delete node ─────────────────────────────────────────────────────
-  if (k === 'Delete' || k === 'Backspace') {
-    if (ecs.ui.level === 0 && cur?.kind === 'node') { e.preventDefault(); deleteNode(ecs.listCursor); return; }
-  }
-
-  // ── Level 0 single-key shortcuts ────────────────────────────────────
-  if (ecs.ui.level === 0 && kRaw.length === 1) {
-    // [ ] = gradient field strength (level 0 only; level 1 uses [ ] for lod)
-    if (k === '[' || k === ']') {
-      const hit = (state.uiFlat||[]).find(r => r.act === 'fieldStr');
-      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
-      dispatchAction('fieldStr', k === ']' ? 1 : -1);
-      return;
-    }
-    if (k === '1') { addNode('tpx'); return; }
-    if (k === '2') { addNode('xpt'); return; }
-    if (k === 'n') {
-      const hit = (state.uiFlat||[]).find(r => r.act === 'rama');
-      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
-      cycleRama(1); return;
-    }
-    if (k === 'r') {
-      const hit = (state.uiFlat||[]).find(r => r.act === 'random');
-      if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
-      randomizeAll(); return;
-    }
-    const flatRows = state.uiFlat || [];
-    // Case-insensitive: _key stored lowercase, k is lowercase
-    const hit = flatRows.find(r => r._key === k);
-    if (hit?.kind === 'action') {
-      ecs.ui.cursor = flatRows.indexOf(hit);
-      dispatchAction(hit.act, 1);
-      renderUI();
-      return;
-    }
-    if (hit?.kind === 'ptsList') {
-      ecs.ui.cursor = flatRows.indexOf(hit);
-      execLeftItem({kind:'ptsList'}, 1, true);
-      renderUI();
-      return;
-    }
+  // Enter = activate focused row
+  if (k === 'Enter' || k === ' ') {
+    e.preventDefault();
+    if (cur) handleRow(cur, 0, true);
     return;
   }
 
-  // ── Prop hotkeys (level 1 only) ─────────────────────────────────────
-  if (ecs.ui.level === 1 && kRaw.length === 1) {
-    // find prop that lists this key (PROP_DEF stores lowercase; k is lowercase)
-    const fi = state.renderProps.findIndex(p => (p.keys||[]).includes(k));
-    if (fi >= 0) {
-      ecs.ui.cursor = (state.uiFlat||[]).findIndex(r => (r.kind==='prop' || r.kind==='rename') && r.pidx===fi);
-      if (ecs.ui.cursor < 0) ecs.ui.cursor = 0;
-      const item = state.renderProps[fi];
-      // special logics
-      if (item.logic === 'action_rename') { handleLogicAction(item, 1, true); return; }
-      if (item.logic === 'action_random') { handleLogicAction(item, 1, true); return; }
-      const pd = item.def;
-      if (!pd) { renderUI(); return; }
-      const leftKey = pd.keys?.[0] === k;
-      const dir = leftKey ? -1 : 1;
-      if (pd.type === 'action') handleLogicAction(item, 1, true);
-      else if (pd.type === 'bool') handleLogicAction(item, 1, true);
-      else handleLogicAction(item, dir, false);
+  // Delete/Backspace on node row = delete node
+  if ((k === 'Delete' || k === 'Backspace') && cur?._nodeRow) {
+    e.preventDefault(); deleteNode(cur.nodeIdx); return;
+  }
+
+  // history: z / x (always)
+  if (k === 'z') { historyStep(-1); return; }
+  if (k === 'x') { historyStep(1);  return; }
+
+  // Hotkey search: find first row in flat that has matching key
+  if (kRaw.length === 1) {
+    const idx = flat.findIndex(r => {
+      const f = rowFront(r);
+      if (f?.type === 'key'  && f.text?.toLowerCase() === k) return true;
+      if (f?.type === 'key2' && (f.texts||[]).some(t => t.toLowerCase() === k)) return true;
+      if (r.key  && r.key.toLowerCase()  === k) return true;
+      if (r.key2 && r.key2.some(t => t.toLowerCase() === k)) return true;
+      return false;
+    });
+    if (idx >= 0) {
+      ecs.ui.cursor = idx;
+      const r = flat[idx];
+      const f = rowFront(r);
+      // key2: decide dir from which key was pressed
+      let dir = 1;
+      if (f?.type === 'key2') dir = (f.texts[0].toLowerCase() === k) ? -1 : 1;
+      if (r.key2?.[0]?.toLowerCase() === k) dir = -1;
+      handleRow(r, dir, r.noLR ? false : (r.type==='toggle'||r.type==='action'));
       return;
     }
   }
 });
 
-// ── Long-press context (touch) ───────────────────────────────────────
-let lpTimer = null;
-let lpPid   = null;
-let lpRowEl = null;
-function cancelLongPress(){
-  if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
-  lpPid = null; lpRowEl = null;
-}
-
-// (context menu disabled for HUD — we use left-click/Enter based pickers)
-
-
 // HUD mouse events (delegation)
-
-// Prevent Chrome context menu inside HUD (optional safety)
-window.__tpx_ctxblock = true;
-window.addEventListener('contextmenu', (e) => {
-  if (e.target.closest('.hud') || state?.modal || state?.picker) e.preventDefault();
-}, {capture:true});
-
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
 
-  // Vis toggle on layer row icon
+  // Vis toggle on layer row icon (●/○)
   const visEl = e.target.closest('[data-vis-idx]');
   if (visEl) {
     snapshot();
@@ -3209,196 +2039,35 @@ hud.addEventListener('pointerdown', e => {
     syncECS(true); renderUI(); return;
   }
 
-  // (pngRow handler removed — PNG export now via action button)
+  // Any navigable row
+  const rowEl = e.target.closest('[data-ri]');
+  if (!rowEl) return;
+  const ri = +rowEl.dataset.ri;
+  const flat = state.uiFlat || [];
+  const r = flat[ri];
+  if (!r) return;
 
-  // Point budget preset list
-  const ptsl = e.target.closest('[data-ptsl]');
-  if (ptsl) {
-    const lnav = ptsl.dataset.lnav !== undefined ? +ptsl.dataset.lnav : ecs.ui.cursor;
-    ecs.ui.cursor = lnav;
-    execLeftItem({kind:'ptsList'}, 1, true); return;
-  }
+  const prevCursor = ecs.ui.cursor;
+  ecs.ui.cursor = ri;
 
-  // Node row
-  const layerRow = e.target.closest('.row[data-idx]');
-  if (layerRow) {
-    const idx = +layerRow.dataset.idx;
-    const lnav = layerRow.dataset.lnav ? +layerRow.dataset.lnav : 0;
-    ecs.listCursor = idx;
-
-    if (ecs.ui.level === 0) {
-      // single click selects; second click enters detail
-      if (ecs.ui.cursor === lnav && ecs.ui.returnNodeIdx === idx) {
-        ecs.ui.returnCursor = lnav;
-        ecs.ui.returnNodeIdx = idx;
-        ecs.ui.level = 1;
-        ecs.ui.cursor = 0;
-      } else {
-        ecs.ui.cursor = lnav;
-        ecs.ui.returnNodeIdx = idx;
-      }
-      renderUI();
-      return;
-    }
+  if (r.type === 'toggle' || r.type === 'action' || r.type === 'nav') {
+    handleRow(r, 0, true);
     return;
   }
-
-  // Historia row click — step back/forward
-  const histRow = e.target.closest('.row[data-hist]');
-  if (histRow) {
-    const lnav = histRow.dataset.lnav !== undefined ? +histRow.dataset.lnav : ecs.ui.cursor;
-    ecs.ui.cursor = lnav;
-    const rect = histRow.getBoundingClientRect();
-    historyStep(e.clientX < rect.left + rect.width / 2 ? -1 : 1);
+  if (r.type === 'list') {
+    // click: advance by 1
+    handleRow(r, 1, false);
     return;
   }
-
-  // Add node
-  const addRow = e.target.closest('[data-addtype]');
-  if (addRow) {
-    ecs.ui.level = 0;
-    const lnav = addRow.dataset.lnav !== undefined ? +addRow.dataset.lnav : ecs.ui.cursor;
-    ecs.ui.cursor = lnav;
-    addNode(addRow.dataset.addtype); return;
+  if (r.type === 'number') {
+    // click right half = +1, left half = -1
+    const rect = rowEl.getBoundingClientRect();
+    const dir = e.clientX > rect.left + rect.width * 0.5 ? 1 : -1;
+    handleRow(r, dir, false);
+    return;
   }
-
-  
-  // Action — update cursor then dispatch / open picker (lists & numeric inputs)
-  const actionBtn = e.target.closest('[data-action]');
-  if (actionBtn) {
-    const lnav = actionBtn.dataset.lnav !== undefined ? +actionBtn.dataset.lnav : ecs.ui.cursor;
-    ecs.ui.cursor = lnav;
-
-    const act = actionBtn.dataset.action;
-
-    // click split: label focuses only, value opens picker/input where appropriate
-    const inLabel = !!e.target.closest('.row-lbl');
-    const inValue = !!e.target.closest('.row-val');
-
-    if (inLabel && !inValue) { renderUI(); return; }
-
-    // only on root level actions (level 0)
-    if (ecs.ui.level === 0 && inValue) {
-      // list-type globals
-      if (act === 'mirror') {
-        pickerOpenList({
-          title: 'lustra',
-          items: lists.mirror.slice(),
-          cursor: state.mirror|0,
-          onPick: (ix) => { dispatchAction('mirror', ix - (state.mirror|0)); pickerClose(); }
-        });
-        return;
-      }
-      if (act === 'bg') {
-        pickerOpenList({
-          title: 'tło',
-          items: lists.bg.slice(),
-          cursor: state.bgMode|0,
-          onPick: (ix) => { dispatchAction('bg', ix - (state.bgMode|0)); pickerClose(); }
-        });
-        return;
-      }
-      if (act === 'rama') {
-        pickerOpenList({
-          title: 'rama',
-          items: lists.rama.slice(),
-          cursor: state.ramaMode|0,
-          onPick: (ix) => { dispatchAction('rama', ix - (state.ramaMode|0)); pickerClose(); }
-        });
-        return;
-      }
-
-      // numeric-type globals
-      if (act === 'rot') {
-        pickerOpenNumber({
-          title: 'obrót (°)',
-          value: state.sceneRot,
-          min: 0,
-          max: 315,
-          step: 45,
-          onCommit: (v) => {
-            // commit via the same quantized mechanic (45° steps)
-            const cur = ((state.sceneRot|0) % 360 + 360) % 360;
-            const nv = ((v|0) % 360 + 360) % 360;
-            const deltaSteps = (((nv - cur + 360) % 360) / 45) | 0;
-            dispatchAction('rot', deltaSteps);
-            pickerClose();
-          }
-        });
-        return;
-      }
-      if (act === 'fieldStr') {
-        pickerOpenNumber({
-          title: 'fieldStr',
-          value: state.fieldStr,
-          min: 0,
-          max: 1,
-          step: 0.01,
-          onCommit: (v) => {
-            // use same mechanic: snapshot + clamp + syncECS(true)
-            snapshot();
-            state.fieldStr = Math.max(0, Math.min(1, +v.toFixed(3)));
-            syncECS(true); renderUI();
-            pickerClose();
-          }
-        });
-        return;
-      }
-    }
-
-    // default: behave like Enter
-    dispatchAction(act, 1); return;
-  }
-
-  
-  // Prop row click
-  const propRow = e.target.closest('.row[data-pidx]');
-  if (propRow) {
-    if (ecs.ui.level !== 1) return;
-
-    const pidx = +propRow.dataset.pidx;
-    const item = state.renderProps[pidx];
-    if (!item) return;
-
-    // move cursor to clicked row
-    const lnav = propRow.dataset.lnav ? +propRow.dataset.lnav : 0;
-    ecs.ui.cursor = lnav;
-
-    // Back row
-    if (item.logic === 'action_back') {
-      ecs.ui.level = 0;
-      ecs.ui.cursor = ecs.ui.returnCursor || 0;
-      renderUI(); return;
-    }
-
-    // Click split: label focuses only; value opens picker (for list/value)
-    const inLabel = !!e.target.closest('.row-lbl');
-    const inValue = !!e.target.closest('.row-val');
-
-    // Always just focus on label click
-    if (inLabel && !inValue) { renderUI(); return; }
-
-    const t = item.def?.type;
-
-    // Value click on list/value opens picker / input
-    if (inValue && (t === 'list' || isPropNumericDef(item.def))) {
-      openPickerForPropItem(item);
-      return;
-    }
-
-    // Otherwise behave like Enter (actions/toggles/bool/rename etc.)
-    if (t === 'action' || t === 'bool' || item.logic?.startsWith('toggle_') || item.logic==='action_random' || item.logic==='action_rename') {
-      handleLogicAction(item, 1, true);
-    } else if (t === 'list') {
-      // Fallback (shouldn't happen because value click opens picker): cycle
-      handleLogicAction(item, 1, false);
-    }
-
-    // re-find cursor by pidx — buildRenderProps inside handleLogicAction rebuilds flat list
-    const reFind = (state.uiFlat||[]).findIndex(r => r.pidx === pidx);
-    if (reFind >= 0) ecs.ui.cursor = reFind;
-    renderUI();
-  }
+  // Just focus
+  renderUI();
 });
 
 // Canvas interaction
@@ -3438,7 +2107,7 @@ canvas.addEventListener("pointermove", e => {
     const asp = canvas.width / canvas.height;
     draggingNode.props.x = ((e.clientX/canvas.clientWidth)*2-1) * asp/state.zoom - state.panX;
     draggingNode.props.y = (1 - (e.clientY/canvas.clientHeight)*2) / state.zoom - state.panY;
-    syncECS(true); buildRenderProps(); renderUI();
+    syncECS(true); renderUI();
   } else if (e.buttons===1 && !e.target.closest('.hud')) {
     // left drag without node = nothing (middle mouse is pan now)
   }
@@ -3459,53 +2128,6 @@ canvas.addEventListener("wheel", e => {
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
 let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field pass
-// Cancel long-press on release/move/cancel
-hud.addEventListener('pointerup', cancelLongPress, {capture:true});
-hud.addEventListener('pointercancel', cancelLongPress, {capture:true});
-hud.addEventListener('pointermove', (e) => { if (lpPid === e.pointerId) cancelLongPress(); }, {capture:true});
-
-// Picker click handling
-window.addEventListener('pointerdown', (e) => {
-  if (!state.picker) return;
-  const bg = e.target.closest('[data-pickerbg]');
-  if (bg && e.target === bg){ pickerClose(); return; }
-
-  if (state.picker.kind === 'list'){
-    const row = e.target.closest('[data-pickrow]');
-    if (row){
-      const ix = +row.dataset.pickrow;
-      state.picker.cursor = ix;
-      renderUI();
-      if (state.picker.onPick) state.picker.onPick(ix);
-    }
-    return;
-  }
-
-  if (state.picker.kind === 'number'){
-    const ok = e.target.closest('[data-pickok]');
-    const cancel = e.target.closest('[data-pickcancel]');
-    if (cancel){ pickerClose(); return; }
-    if (ok){
-      const el = document.getElementById('pickerInput');
-      const raw = el ? el.value : (state.picker.value ?? '');
-      let val = parseFloat((''+raw).replace(',','.'));
-      if (!Number.isFinite(val)) val = parseFloat(state.picker.value)||0;
-
-      const p = state.picker;
-      if (p.step != null){
-        const step = +p.step;
-        if (Number.isFinite(step) && step > 0) val = Math.round(val / step) * step;
-      }
-      if (p.min != null) val = Math.max(+p.min, val);
-      if (p.max != null) val = Math.min(+p.max, val);
-
-      if (p.onCommit) p.onCommit(val);
-      return;
-    }
-  }
-}, {capture:true});
-
-
 let gradCpuData = null; // last readback Float32Array (FIELD_RES*FIELD_RES*2)
 const gradTmpCanvas = document.createElement('canvas'); // reused for ImageData blit
 gradTmpCanvas.width = gradTmpCanvas.height = FIELD_RES;
@@ -3829,7 +2451,6 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
-buildRenderProps();
 reinitGPU(MAX_PTS); // first init
 snapshot(); // seed historia klatka 1
 
