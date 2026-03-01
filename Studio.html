@@ -1794,6 +1794,15 @@ function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
   if (!state.showGrid) return;  // Inwestygacja toggle controls overlay independently
 
+  // Rotate the entire overlay to match GPU render (sceneRot applied in vertex shaders)
+  const scR = state.sceneRot * Math.PI / 180;
+  if (scR !== 0) {
+    ovCtx.save();
+    ovCtx.translate(ov.width/2, ov.height/2);
+    ovCtx.rotate(scR);
+    ovCtx.translate(-ov.width/2, -ov.height/2);
+  }
+
   function w2s(wx, wy) {
     const asp = canvas.width / canvas.height;
     return [
@@ -1977,13 +1986,11 @@ function drawInspect() {
       ovCtx.setLineDash([4, 4]);
       ovCtx.beginPath();
       if (shape === 1) {
-        // Koło
         ovCtx.arc(cx, cy, r, 0, Math.PI * 2);
       } else {
-        // N-gon (shape = N sides, minimum 3)
         const N = Math.max(3, shape);
         for (let k = 0; k < N; k++) {
-          const a = (k / N) * Math.PI * 2 - Math.PI / 2;
+          const a = (k / N) * Math.PI * 2;
           const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
           if (k === 0) ovCtx.moveTo(px, py); else ovCtx.lineTo(px, py);
         }
@@ -2009,6 +2016,7 @@ function drawInspect() {
       if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, ex+10, ey-8);
     }
   });
+  if (scR !== 0) ovCtx.restore();
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -2415,34 +2423,29 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{
 @vertex fn vs_plus(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);
-  let ptIdx=vid/4u;var localIdx=ptIdx*stride;
-  if(lod>=10u){let ww=min(ptIdx,max(0u,u32(T.g.w)-1u));localIdx=ww*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
+  let ptIdx=vid/4u;let localIdx=ptIdx*stride;
   let idx=i.id*${MP}u+localIdx;let p=pos[idx];
   var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
   let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
-  let sz=0.012/P.g1.z;
-  let vl=vid%4u;
-  var off=vec2<f32>(0.0);
-  if(vl==0u){off=vec2<f32>(-sz,0.0);}
-  else if(vl==1u){off=vec2<f32>(sz,0.0);}
-  else if(vl==2u){off=select(vec2<f32>(-sz,0.0),vec2<f32>(0.0,-sz),p.z>0.5);}
-  else{off=select(vec2<f32>(sz,0.0),vec2<f32>(0.0,sz),p.z>0.5);}
+  let sz=0.008;let szx=sz/P.g1.w;
+  let arm=vid%4u;var off=vec2<f32>(0.0,0.0);
+  if(arm==0u){off=vec2<f32>(-szx,0.0);}else if(arm==1u){off=vec2<f32>(szx,0.0);}
+  else if(arm==2u){off=select(vec2<f32>(0.0,0.0),vec2<f32>(0.0,-sz),p.z>0.5);}
+  else{off=select(vec2<f32>(0.0,0.0),vec2<f32>(0.0,sz),p.z>0.5);}
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy+off,0.0,1.0),gcol(T,w,p));}
 // vs_zo: 16 verts/point, line-list → bit=0: circle (8 segs), bit=1: vertical line (rest degenerate)
 @vertex fn vs_zo(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);
-  let ptIdx=vid/16u;var localIdx=ptIdx*stride;
-  if(lod>=10u){let ww=min(ptIdx,max(0u,u32(T.g.w)-1u));localIdx=ww*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
+  let ptIdx=vid/16u;let localIdx=ptIdx*stride;
   let idx=i.id*${MP}u+localIdx;let p=pos[idx];
   var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
   let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
-  let sz=0.014/P.g1.z;
-  let vl=vid%16u;
-  var off=vec2<f32>(0.0);
+  let sz=0.008;let szx=sz/P.g1.w;
+  let vl=vid%16u;var off=vec2<f32>(0.0,0.0);
   if(p.z>0.5){if(vl==0u){off=vec2<f32>(0.0,-sz);}else if(vl==1u){off=vec2<f32>(0.0,sz);}}
-  else{let seg=vl/2u;let isEnd=(vl%2u)==1u;let a=f32(seg)*0.7853982+select(0.0,0.7853982,isEnd);off=vec2<f32>(cos(a)*sz,sin(a)*sz);}
+  else{let seg=vl/2u;let isEnd=(vl%2u)==1u;let a=f32(seg)*0.7853982+select(0.0,0.7853982,isEnd);off=vec2<f32>(cos(a)*szx,sin(a)*sz);}
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy+off,0.0,1.0),gcol(T,w,p));}
 @fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
