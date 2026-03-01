@@ -1652,15 +1652,26 @@ function renderUI() {
   state.uiFlat = flat;
 
   // ── Render each row ─────────────────────────────────────────────────
-  function renderFront(r) {
+  function renderFront(r, fi) {
     const f = rowFront(r);
     if (!f) return '<div class="row-keys"></div>';
     let html = '';
-    if (f.type === 'key')   { html = kb(f.text, f.ktype); if (f.info) html += kbChar(f.info.char, f.info.color); }
-    if (f.type === 'key2')  { html = (f.texts||[]).map(t=>kb(t)).join(''); }
-    if (f.type === 'thumb') { html = f.html; }
-    if (f.type === 'wide')  { html = `<span class="kb kb--wide">${f.text}</span>`; }
-    if (f.type === 'char')  { html = kbChar(f.text, f.color); }
+    if (f.type === 'key') {
+      const keyHtml = kb(f.text, f.ktype);
+      const infoHtml = f.info ? kbChar(f.info.char, f.info.color) : '';
+      // data-zone=key, data-key=the key text (lowercase), data-dir for key2 first=(-1) second=(+1)
+      html = `<span data-zone="key" data-key="${(f.text||'').toLowerCase()}" style="display:contents">${keyHtml}${infoHtml}</span>`;
+    } else if (f.type === 'key2') {
+      html = (f.texts||[]).map((t,i) =>
+        `<span data-zone="key" data-key="${t.toLowerCase()}" data-dir="${i===0?-1:1}" style="display:contents">${kb(t)}</span>`
+      ).join('');
+    } else if (f.type === 'thumb') {
+      html = `<span data-zone="key" style="display:contents">${f.html}</span>`;
+    } else if (f.type === 'wide') {
+      html = `<span data-zone="key" data-key="${(f.text||'').toLowerCase()}" style="display:contents"><span class="kb kb--wide">${f.text}</span></span>`;
+    } else if (f.type === 'char') {
+      html = `<span data-zone="key" style="display:contents">${kbChar(f.text, f.color)}</span>`;
+    }
     return `<div class="row-keys">${html}</div>`;
   }
 
@@ -1678,7 +1689,7 @@ function renderUI() {
     const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
     const skAttr = singleKey ? ' data-single-key="1"' : '';
     const layerAttr = r._nodeRow ? ' data-is-layer="1"' : '';
-    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r)}<span class="row-lbl">${escHtml(r.label||'')}</span><span class="${valCls}">${val}</span>${icon}</div>`;
+    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(r.label||'')}</span><span class="${valCls}" data-zone="value">${val}</span>${icon}</div>`;
   }
 
   let html = '';
@@ -2019,7 +2030,9 @@ window.addEventListener("keydown", e => {
       let dir = 1;
       if (f?.type === 'key2') dir = (f.texts[0].toLowerCase() === k) ? -1 : 1;
       if (r.key2?.[0]?.toLowerCase() === k) dir = -1;
-      handleRow(r, dir, r.noLR ? false : (r.type==='toggle'||r.type==='action'));
+      // Direct hotkey press: force=true for single-key rows (noLR only blocks ←→ arrows)
+      const isKey2 = f?.type==='key2' || r.key2;
+      handleRow(r, dir, !isKey2 && (r.type==='toggle'||r.type==='action'||r.type==='nav'));
       return;
     }
   }
@@ -2039,7 +2052,6 @@ hud.addEventListener('pointerdown', e => {
     syncECS(true); renderUI(); return;
   }
 
-  // Any navigable row
   const rowEl = e.target.closest('[data-ri]');
   if (!rowEl) return;
   const ri = +rowEl.dataset.ri;
@@ -2047,26 +2059,46 @@ hud.addEventListener('pointerdown', e => {
   const r = flat[ri];
   if (!r) return;
 
-  const prevCursor = ecs.ui.cursor;
-  ecs.ui.cursor = ri;
+  // Determine click zone
+  const zoneEl = e.target.closest('[data-zone]');
+  const zone   = zoneEl?.dataset.zone ?? 'label';  // default: label
 
-  if (r.type === 'toggle' || r.type === 'action' || r.type === 'nav') {
-    handleRow(r, 0, true);
+  // Zone: label → just focus, no action
+  if (zone === 'label') {
+    ecs.ui.cursor = ri;
+    renderUI(); return;
+  }
+
+  // Zone: key → simulate key press for this row
+  if (zone === 'key') {
+    ecs.ui.cursor = ri;
+    const keyText  = zoneEl.dataset.key  ?? '';
+    const dirAttr  = zoneEl.dataset.dir;
+    // dir: explicit from data-dir (key2), else: for number/list key2 first=-1 second=+1
+    let dir = dirAttr !== undefined ? +dirAttr : 1;
+    // For key2 rows without explicit data-dir: first key = -1
+    if (!dirAttr && r.key2) {
+      dir = (r.key2[0]?.toLowerCase() === keyText) ? -1 : 1;
+    }
+    const force = (r.type==='toggle'||r.type==='action'||r.type==='nav');
+    handleRow(r, dir, force);
     return;
+  }
+
+  // Zone: value → like Enter
+  ecs.ui.cursor = ri;
+  if (r.type === 'toggle' || r.type === 'action' || r.type === 'nav') {
+    handleRow(r, 0, true); return;
   }
   if (r.type === 'list') {
-    // click: advance by 1
-    handleRow(r, 1, false);
-    return;
+    handleRow(r, 1, false); return;
   }
   if (r.type === 'number') {
-    // click right half = +1, left half = -1
-    const rect = rowEl.getBoundingClientRect();
+    // value click: right half=+1, left half=-1
+    const rect = (e.target.closest('[data-zone="value"]') || rowEl).getBoundingClientRect();
     const dir = e.clientX > rect.left + rect.width * 0.5 ? 1 : -1;
-    handleRow(r, dir, false);
-    return;
+    handleRow(r, dir, false); return;
   }
-  // Just focus
   renderUI();
 });
 
