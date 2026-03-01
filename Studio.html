@@ -1955,44 +1955,62 @@ function drawInspect() {
 
   // ── Gradient field temperature overlay ────────────────────────────
   if (state.fieldStr > 0 && gradCpuData) {
-    const cellW = ov.width  / FIELD_RES;
-    const cellH = ov.height / FIELD_RES;
     // find max magnitude for normalization
     let maxM = 0.0001;
     for (let i = 0; i < FIELD_RES * FIELD_RES; i++) {
       const gx = gradCpuData[i*2], gy = gradCpuData[i*2+1];
-      maxM = Math.max(maxM, Math.sqrt(gx*gx + gy*gy));
+      const m = Math.sqrt(gx*gx + gy*gy);
+      if (m > maxM) maxM = m;
     }
+    // build ImageData at FIELD_RES native, then scale to canvas — one putImageData + drawImage
+    const imgData = new ImageData(FIELD_RES, FIELD_RES);
+    const d = imgData.data;
+    const fStr = state.fieldStr;
     for (let gy = 0; gy < FIELD_RES; gy++) {
       for (let gx = 0; gx < FIELD_RES; gx++) {
-        const vx = gradCpuData[(gy*FIELD_RES+gx)*2];
-        const vy = gradCpuData[(gy*FIELD_RES+gx)*2+1];
-        const mag = Math.sqrt(vx*vx + vy*vy) / maxM; // 0..1
-        if (mag < 0.01) continue;
-        const alpha = mag * 0.38 * state.fieldStr;
-        // heat color: cold=blue → warm=red, matching accTex brightness → warmth
-        const hue = (1 - mag) * 200; // high mag=red(0), low=blue(200)
-        ovCtx.fillStyle = `hsla(${hue},100%,55%,${alpha.toFixed(3)})`;
-        // present shader flips texture y → invert gy to align with screen
-        ovCtx.fillRect(gx * cellW, (FIELD_RES - 1 - gy) * cellH, cellW + 0.5, cellH + 0.5);
+        const idx = gy * FIELD_RES + gx;
+        const vx = gradCpuData[idx*2], vy = gradCpuData[idx*2+1];
+        const mag = Math.sqrt(vx*vx + vy*vy) / maxM;
+        if (mag < 0.008) continue;
+        // hue 200 (blue) → 0 (red), inline HSL≈RGB approximation for speed
+        const hue = (1 - mag) * 200;         // 0..200 deg
+        const h6  = hue / 60;
+        const c   = 0.55 * mag;              // chroma scales with mag (≈ S=1, L=0.55*(mag*0.5+0.275))
+        const x   = c * (1 - Math.abs(h6 % 2 - 1));
+        let r=0, g=0, b=0;
+        if      (h6 < 1) { r=c; g=x; }
+        else if (h6 < 2) { r=x; g=c; }
+        else if (h6 < 3) { g=c; b=x; }
+        else              { g=x; b=c; }
+        const m2 = 0.55 - c * 0.5;
+        // present shader flips y → write to (FIELD_RES-1-gy) row
+        const pi = ((FIELD_RES - 1 - gy) * FIELD_RES + gx) * 4;
+        d[pi]   = (r + m2) * 255 | 0;
+        d[pi+1] = (g + m2) * 255 | 0;
+        d[pi+2] = (b + m2) * 255 | 0;
+        d[pi+3] = mag * 0.38 * fStr * 255 | 0;
       }
     }
-    // arrow overlay for field direction (sparse grid, every 8 cells)
-    const ARROW_STEP = 8;
+    // blit at native FIELD_RES, scale via drawImage — reuse persistent canvas
+    gradTmpCanvas.getContext('2d').putImageData(imgData, 0, 0);
+    ovCtx.drawImage(gradTmpCanvas, 0, 0, ov.width, ov.height);
+
+    // arrow overlay — every 16 cells to keep it readable at 512
+    const ARROW_STEP = 16;
     ovCtx.save();
+    const cellW = ov.width / FIELD_RES, cellH = ov.height / FIELD_RES;
     for (let gy = ARROW_STEP/2; gy < FIELD_RES; gy += ARROW_STEP) {
       for (let gx = ARROW_STEP/2; gx < FIELD_RES; gx += ARROW_STEP) {
-        const vx = gradCpuData[(Math.floor(gy)*FIELD_RES+Math.floor(gx))*2];
-        const vy = gradCpuData[(Math.floor(gy)*FIELD_RES+Math.floor(gx))*2+1];
+        const vx = gradCpuData[(gy*FIELD_RES+gx)*2];
+        const vy = gradCpuData[(gy*FIELD_RES+gx)*2+1];
         const mag = Math.sqrt(vx*vx + vy*vy) / maxM;
         if (mag < 0.05) continue;
         const cx = (gx + 0.5) * cellW;
-        const cy = (FIELD_RES - 1 - gy + 0.5) * cellH; // same y-flip
+        const cy = (FIELD_RES - 1 - gy + 0.5) * cellH;
         const len = Math.min(cellW * ARROW_STEP * 0.38, 14) * mag;
-        // in screen space (y-down) gradient direction is atan2(vy, vx)
         const angle = Math.atan2(vy, vx);
         const ex = cx + Math.cos(angle) * len, ey = cy + Math.sin(angle) * len;
-        ovCtx.strokeStyle = `rgba(255,255,255,${(0.5*mag).toFixed(3)})`;
+        ovCtx.strokeStyle = `rgba(255,255,255,${(0.45*mag).toFixed(2)})`;
         ovCtx.lineWidth = 0.8;
         ovCtx.beginPath(); ovCtx.moveTo(cx, cy); ovCtx.lineTo(ex, ey); ovCtx.stroke();
       }
@@ -2481,6 +2499,8 @@ let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
 let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field pass
 let gradCpuData = null; // last readback Float32Array (FIELD_RES*FIELD_RES*2)
+const gradTmpCanvas = document.createElement('canvas'); // reused for ImageData blit
+gradTmpCanvas.width = gradTmpCanvas.height = FIELD_RES;
 let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
 let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
 let accTex, accView;
