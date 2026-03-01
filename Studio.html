@@ -1385,7 +1385,7 @@ function buildList(stack) {
       { type:'action', key2:['z','x'], label:'historia',
         value:`${historyIdx+1}/${Math.max(history.length,1)}`,
         lrFn:d=>historyStep(d), noEnter:true },
-      { type:'action', key:',', label:'snap', value:'', noLR:true, act:'snap' },
+      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
     ]);
     push([
       { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx',
@@ -1415,7 +1415,7 @@ function buildList(stack) {
       }));
     }
     push([
-      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', noLR:true, act:'random' },
+      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
       { type:'toggle', key:';', label:'akumuluj',
         get:()=>state.accumulate,
         set:v=>{ state.accumulate=v; if(!v) state.accClear=true; syncECS(false); } },
@@ -1519,10 +1519,11 @@ function buildList(stack) {
       { type:'action', key2:['z','x'], label:'historia',
         value:`${historyIdx+1}/${Math.max(history.length,1)}`,
         lrFn:d=>historyStep(d), noEnter:true },
+      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
     ]);
     push([
       { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
-      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', noLR:true, act:'randomNode' },
+      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'randomNode' },
     ]);
 
     // Props from NODE_PROPS via PROP_DEF → typed rows
@@ -1533,7 +1534,10 @@ function buildList(stack) {
       const base = { label:pd.lbl, _prop:pKey, _ni:ni };
       const keys = pd.keys || [];
       if (pd.type === 'action') {
-        grp.push({ ...base, type:'action', key:keys[0], act:'propAction', noLR:true });
+        const extraVal = (pKey==='seed') ? { value:()=>String(n.props.seed>>>0).slice(-6) }
+                       : (pKey==='palSeed') ? { value:()=>String(n.props.palSeed>>>0).slice(-6) }
+                       : {};
+        grp.push({ ...base, type:'action', key:keys[0], act:'propAction', noLR:true, ...extraVal });
       } else if (pd.type === 'bool') {
         grp.push({ ...base, type:'toggle', key:keys[0], snapH:true,
           get:()=>n.props[pKey],
@@ -1587,7 +1591,8 @@ function rowValue(r) {
   if (r.type==='toggle') return r.get() ? 'TAK' : 'nie';
   if (r.type==='list')   return r.opts[r.get()];
   if (r.type==='number') return r.fmt ? r.fmt(r.get()) : String(r.get());
-  return r.value ?? '';
+  const v = r.value;
+  return (typeof v === 'function') ? v() : (v ?? '');
 }
 function rowFront(r) {
   if (r.front) return r.front;
