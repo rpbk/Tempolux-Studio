@@ -534,8 +534,8 @@ const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
 // Per-type badge letters & display IDs
-const TYPE_LETTER = { tpx:'T', xpt:'X', stx:'S' };
-const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet', stx:'Septix' };
+const TYPE_LETTER = { tpx:'T', xpt:'X' };
+const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet' };
 
 function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
@@ -550,7 +550,7 @@ function getTpxOrdinal(node) {
 // Which props trigger full recompute vs just visual redraw
 const RECOMPUTE_PROPS = new Set([
   'bits','seed','words','steps','stepLen','angle','twist','resetH','x','y','head',
-  'shape','ltype','limitA','limitB','gravStr','xptExcludes','gtzExcludes'
+  'ltype','limitA','gravStr','xptExcludes'
 ]);
 
 const PROP_DEF = {
@@ -583,8 +583,7 @@ const PROP_DEF = {
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed'],
-  xpt:  ['gravStr','x','y'],
-  stx:  ['shape','ltype','limitA','limitB','x','y']
+  xpt:  ['gravStr','ltype','limitA','x','y']
 };
 
 // ── Default scene ──────────────────────────────────────────────────────
@@ -602,17 +601,15 @@ const ecs = {
               angle:137.5, twist:true, resetH:false,
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.22,
-              lod:1, palSeed:1618033988, xptExcludes:[], gtzExcludes:[] } },
+              lod:1, palSeed:1618033988, xptExcludes:[] } },
     { id:newId(), type:'tpx', active:true, name:'Cień',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.011,
               angle:317.5, twist:true, resetH:true,
               x:0.31, y:-0.08, head:180,
               drawMode:1, colMode:9, blend:0, alpha:0.38,
-              lod:1, palSeed:2718281828, xptExcludes:[], gtzExcludes:[] } },
+              lod:1, palSeed:2718281828, xptExcludes:[] } },
     { id:newId(), type:'xpt', active:true, name:'Czas',
-      props:{ gravStr:0.38, x:0.04, y:0.02 } },
-    { id:newId(), type:'stx', active:true, name:'Granica',
-      props:{ shape:2, ltype:1, limitA:0.72, limitB:0.72, x:0, y:0 } }
+      props:{ gravStr:0.38, ltype:1, limitA:0.72, x:0.04, y:0.02 } }
   ]
 };
 // Init TPX colors
@@ -1098,10 +1095,7 @@ function exportTpx() {
         out.push(`blend: ${['Alfa','Add','Sub'][p.blend] ?? 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
         out.push(`paleta: ${p.palSeed}`);
       } else if (n.type === 'xpt') {
-        out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
-      } else if (n.type === 'stx') {
-        out.push(`forma: ${lists.shape[n.props.shape] ?? n.props.shape}  granica: ${lists.ltype[n.props.ltype] ?? n.props.ltype}`);
-        out.push(`wielkośćX: ${n.props.limitA}  wielkośćY: ${n.props.limitB}`);
+        out.push(`siła: ${n.props.gravStr}  granica: ${lists.ltype[n.props.ltype] ?? n.props.ltype}  r: ${(n.props.limitA||0).toFixed(2)}`);
         out.push(`pozX: ${n.props.x}  pozY: ${n.props.y}`);
       }
       out.push('');
@@ -1183,8 +1177,7 @@ function formatPts(n) {
 function sceneTag() {
   const t = ecs.nodes.filter(n=>n.type==='tpx'&&n.active).length;
   const x = ecs.nodes.filter(n=>n.type==='xpt'&&n.active).length;
-  const s = ecs.nodes.filter(n=>n.type==='stx'&&n.active).length;
-  return `T${t}X${x}S${s}`;
+  return `T${t}X${x}`;
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1208,13 +1201,10 @@ function addNode(type) {
     name  = 'tpx ' + typeCount;
     props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
               twist:false, resetH:true, x:0, y:0, head:0, drawMode:0, colMode:0,
-              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[], gtzExcludes:[] };
+              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[] };
   } else if (type === 'xpt') {
-    name  = 'xtp ' + typeCount;
-    props = { gravStr:0.5, x:0, y:0 };
-  } else if (type === 'stx') {
-    name  = 'stx ' + typeCount;
-    props = { shape:1, ltype:1, limitA:0.5, limitB:0.5, x:0, y:0 };
+    name  = 'xpt ' + typeCount;
+    props = { gravStr:0.5, ltype:0, limitA:0.5, x:0, y:0 };
   }
   const newNode = { id, type, active:true, name, props };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -1234,7 +1224,6 @@ function deleteNode(index) {
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
     n.props.xptExcludes = (n.props.xptExcludes||[]).filter(id => id !== deadId);
-    n.props.gtzExcludes = (n.props.gtzExcludes||[]).filter(id => id !== deadId);
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
@@ -1265,12 +1254,7 @@ function randomizeNode(n) {
     syncECS(true);
   } else if (n.type === 'xpt') {
     n.props.gravStr = 0.05 + Math.random()*1.5;
-    syncECS(true);
-  } else if (n.type === 'stx') {
-    n.props.shape  = Math.floor(Math.random()*lists.shape.length);
-    n.props.ltype  = Math.floor(Math.random()*lists.ltype.length);
-    n.props.limitA = 0.1 + Math.random()*0.8;
-    n.props.limitB = 0.1 + Math.random()*0.8;
+    n.props.limitA  = 0.1 + Math.random()*0.9;
     syncECS(true);
   }
   buildRenderProps(); renderUI();
@@ -1291,40 +1275,36 @@ function syncECS(doCompute = false) {
   engine.limits.forEach(l => l.active = false);
   engine.gravs.forEach(g => g.active = false);
 
-  let emIdx = 0, limIdx = 0, gravIdx = 0;
-  const gtzSlotMap = {};
+  let emIdx = 0, gravIdx = 0;
   const xptSlotMap = {};
 
-  // Map GTZ → limit slots  (guard with explicit break — filter+forEach is buggy when counter is closure)
-  for (const n of ecs.nodes) {
-    if (limIdx >= 8) break;
-    if (n.type !== 'stx' || !n.active) continue;
-    const l = engine.limits[limIdx];
-    l.active=true; l.shape=n.props.shape; l.type=n.props.ltype;
-    l.limitA=n.props.limitA; l.limitB=n.props.limitB; l.x=n.props.x; l.y=n.props.y;
-    gtzSlotMap[n.id] = limIdx++;
-  }
-
-  // Rama: globalna granica viewportu (następny wolny slot)
-  // Obliczamy w przestrzeni scene żeby dokładnie pokrywała viewport
-  if (state.ramaMode > 0 && limIdx < 8) {
-    const asp = canvas.width / canvas.height;
-    const l = engine.limits[limIdx];
-    l.active=true; l.shape=1; // Kwadrat
-    l.type=state.ramaMode;    // 1=Ściana(odbicie), 2=Dziura(absorb)
-    l.limitA = asp / state.zoom;   // szerokość w scene units = aspect/zoom
-    l.limitB = 1.0 / state.zoom;   // wysokość w scene units = 1/zoom
-    l.x = -state.panX; l.y = -state.panY; // środek = obecny pan
-    limIdx++;
-  }
-
-  // Map XPT → grav slots
+  // Map XPT → grav slot AND limit slot (same index — XPT owns both)
   for (const n of ecs.nodes) {
     if (gravIdx >= 8) break;
     if (n.type !== 'xpt' || !n.active) continue;
     const g = engine.gravs[gravIdx];
     g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr;
+    // XPT also owns its limit slot (circle only)
+    const l = engine.limits[gravIdx];
+    l.active = (n.props.ltype > 0);
+    l.shape  = 2; // zawsze koło
+    l.type   = n.props.ltype || 0;
+    l.limitA = n.props.limitA || 0.5;
+    l.limitB = 0;
+    l.x = n.props.x; l.y = n.props.y;
     xptSlotMap[n.id] = gravIdx++;
+  }
+
+  // Rama: globalna granica viewportu (następny wolny slot po XPT)
+  if (state.ramaMode > 0 && gravIdx < 8) {
+    const asp = canvas.width / canvas.height;
+    const l = engine.limits[gravIdx];
+    l.active=true; l.shape=1; // Kwadrat
+    l.type=state.ramaMode;    // 1=Ściana, 2=Dziura
+    l.limitA = asp / state.zoom;
+    l.limitB = 1.0 / state.zoom;
+    l.x = -state.panX; l.y = -state.panY;
+    // gravIdx deliberately NOT incremented — RAMA is limit-only
   }
 
   // Map TPX → emitter slots
@@ -1345,17 +1325,13 @@ function syncECS(doCompute = false) {
     e.drawMode=n.props.drawMode; e.colMode=n.props.colMode;
     e.blend=n.props.blend; e.alpha=n.props.alpha; e.lod=n.props.lod;
     if (n.colors) Object.assign(e, n.colors);
-    // Hue mode: use stable stream LUT color (instead of random palette seed)
     if (n.props.colMode === 9) {
       const ord = Math.max(0, getTpxOrdinal(n));
       const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length];
       Object.assign(e, hueGradientFromBase(base));
     }
-    // mask: bit k = GTZ slot k excluded; bit k+8 = XPT slot k excluded
+    // mask: bit k+8 = XPT slot k excluded (covers both gravity AND limit)
     e.mask = 0;
-    for (const gid of (n.props.gtzExcludes||[])) {
-      if (gtzSlotMap[gid] !== undefined) e.mask |= (1 << gtzSlotMap[gid]);
-    }
     for (const xid of (n.props.xptExcludes||[])) {
       if (xptSlotMap[xid] !== undefined) e.mask |= (1 << (xptSlotMap[xid] + 8));
     }
@@ -1423,8 +1399,7 @@ function buildRenderProps() {
   // Connections for TPX
   if (n.type === 'tpx') {
     const xpts = ecs.nodes.filter(x => x.type==='xpt');
-    const gtzs = ecs.nodes.filter(g => g.type==='stx');
-    if (xpts.length || gtzs.length) {
+    if (xpts.length) {
       state.renderProps.push({ logic:'groupbreak' });
       xpts.forEach(xpt => {
         const excl = (n.props.xptExcludes||[]).includes(xpt.id);
@@ -1434,25 +1409,17 @@ function buildRenderProps() {
           lbl:xpt.name, valStr:excl?'nie':'TAK', hl:!excl
         });
       });
-      gtzs.forEach(gtz => {
-        const excl = (n.props.gtzExcludes||[]).includes(gtz.id);
-        state.renderProps.push({
-          logic:'toggle_gtz', targetId:gtz.id,
-          badge:{ text:getDisplayId(gtz), type:'stx' },
-          lbl:gtz.name, valStr:excl?'nie':'TAK', hl:!excl
-        });
-      });
     }
   }
-  // Connections for XPT/GTZ: show which TPX are affected
-  if (n.type === 'xpt' || n.type === 'stx') {
+  // Connections for XPT: show which TPX are affected
+  if (n.type === 'xpt') {
     const tpxs = ecs.nodes.filter(t => t.type==='tpx');
     if (tpxs.length) {
       state.renderProps.push({ logic:'groupbreak' });
       tpxs.forEach(tpx => {
-        const excl = (tpx.props[n.type==='xpt'?'xptExcludes':'gtzExcludes']||[]).includes(n.id);
+        const excl = (tpx.props.xptExcludes||[]).includes(n.id);
         state.renderProps.push({
-          logic: n.type==='xpt' ? 'toggle_xpt_from' : 'toggle_gtz_from',
+          logic:'toggle_xpt_from',
           targetId:tpx.id,
           badge:{ text:getDisplayId(tpx), type:'tpx', colors:tpx.colors },
           lbl:tpx.name, valStr:excl?'nie':'TAK', hl:!excl
@@ -1513,30 +1480,12 @@ function handleLogicAction(item, dir, forceAction) {
     if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
     syncECS(true);
   }
-  // Toggle GTZ connection from TPX perspective
-  if (item.logic === 'toggle_gtz' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const arr = n.props.gtzExcludes = (n.props.gtzExcludes||[]);
-    const idx = arr.indexOf(item.targetId);
-    if (idx >= 0) arr.splice(idx,1); else arr.push(item.targetId);
-    syncECS(true);
-  }
-  // Toggle from XPT/GTZ perspective (affects the TPX node)
+  // Toggle from XPT perspective (affects the TPX node)
   if (item.logic === 'toggle_xpt_from' && (dir !== 0 || forceAction)) {
     snapshot();
     const tpx = ecs.nodes.find(t => t.id === item.targetId);
     if (tpx) {
       const arr = tpx.props.xptExcludes = (tpx.props.xptExcludes||[]);
-      const idx = arr.indexOf(n.id);
-      if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
-      syncECS(true);
-    }
-  }
-  if (item.logic === 'toggle_gtz_from' && (dir !== 0 || forceAction)) {
-    snapshot();
-    const tpx = ecs.nodes.find(t => t.id === item.targetId);
-    if (tpx) {
-      const arr = tpx.props.gtzExcludes = (tpx.props.gtzExcludes||[]);
       const idx = arr.indexOf(n.id);
       if (idx >= 0) arr.splice(idx,1); else arr.push(n.id);
       syncECS(true);
@@ -1556,7 +1505,7 @@ function renderUI() {
       <div class="row" data-lnav="0" data-action="hud" style="cursor:pointer">
         <div class="row-keys"><span class="kb">H</span></div>
         <span class="row-lbl">odhowaj</span>
-        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">✻</span><span style="color:var(--col-xpt);font-size:14px">⦵</span><span style="color:var(--col-stx);font-size:14px">⧇</span>
+        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">✻</span><span style="color:var(--col-xpt);font-size:14px">⦵</span>
         <span class="row-icon"></span>
       </div>
     </div></div></div>`;
@@ -1640,8 +1589,8 @@ function renderUI() {
   }
 
   // ── Build UI model (groups → rows) ──────────────────────────────────
-  const TYPE_ORDER = ['tpx','xpt','stx'];
-  const TYPE_LABEL = { tpx:'✻', xpt:'⦵', stx:'⧇' };
+  const TYPE_ORDER = ['tpx','xpt'];
+  const TYPE_LABEL = { tpx:'✻', xpt:'⦵' };
 
   const groups = [];
   const flat = [];
@@ -1649,7 +1598,7 @@ function renderUI() {
 
   // Amanda's type colors for second-slot glyph
   const TYPE_COL   = { tpx:'var(--col-tpx)', xpt:'var(--col-xpt)', stx:'var(--col-stx)' };
-  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵', stx:'⧇' };
+  const TYPE_GLYPH = { tpx:'✻', xpt:'⦵' };
 
   function nodeRow(nodeIdx) {
     const n = ecs.nodes[nodeIdx];
@@ -1730,10 +1679,6 @@ function renderUI() {
         singleKey:true,
         value: String(ecs.nodes.filter(n=>n.type==='xpt').length) || '',
         rawAttrs:`data-addtype="xpt" style="cursor:pointer"` },
-      { kind:'add', addType:'stx', front:{type:'key', text:'3', info:{char:'⧇', color:'var(--col-stx)'}}, label:`stx`,
-        singleKey:true,
-        value: String(ecs.nodes.filter(n=>n.type==='stx').length) || '',
-        rawAttrs:`data-addtype="stx" style="cursor:pointer"` },
     ]);
 
     // layers grouped by type
@@ -2210,19 +2155,21 @@ function drawInspect() {
     ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : 0.75;
     ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
 
-    if (n.type === 'stx') {
-      const [cx,cy] = w2s(n.props.x, n.props.y);
-      ovCtx.setLineDash([4,4]); ovCtx.beginPath();
-      if (n.props.shape === 2) ovCtx.arc(cx,cy,w2sr(n.props.limitA),0,Math.PI*2);
-      else { const rw=w2sr(n.props.limitA),rh=w2sr(n.props.limitB); ovCtx.rect(cx-rw,cy-rh,rw*2,rh*2); }
-      ovCtx.stroke(); ovCtx.setLineDash([]);
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, cx+6, cy-6);
-    }
     if (n.type === 'xpt') {
       const [gx,gy] = w2s(n.props.x, n.props.y);
       const r = 10 + Math.abs(n.props.gravStr)*8;
       ovCtx.beginPath(); ovCtx.arc(gx,gy,r,0,Math.PI*2); ovCtx.stroke();
       ovCtx.beginPath(); ovCtx.moveTo(gx-6,gy); ovCtx.lineTo(gx+6,gy); ovCtx.moveTo(gx,gy-6); ovCtx.lineTo(gx,gy+6); ovCtx.stroke();
+      // limit circle (gdy ltype > 0)
+      if (n.props.ltype > 0) {
+        const lr = w2sr(n.props.limitA);
+        ovCtx.save();
+        ovCtx.setLineDash([4,4]);
+        ovCtx.lineWidth = isSel ? 1.5 : 0.75;
+        ovCtx.beginPath(); ovCtx.arc(gx, gy, lr, 0, Math.PI*2); ovCtx.stroke();
+        ovCtx.setLineDash([]);
+        ovCtx.restore();
+      }
       if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, gx+14, gy-4);
     }
     if (n.type === 'tpx') {
@@ -2476,7 +2423,6 @@ window.addEventListener("keydown", e => {
   if (ecs.ui.level === 0 && kRaw.length === 1) {
     if (k === '1') { addNode('tpx'); return; }
     if (k === '2') { addNode('xpt'); return; }
-    if (k === '3') { addNode('stx'); return; }
     if (k === 'n') {
       const hit = (state.uiFlat||[]).find(r => r.act === 'rama');
       if (hit) ecs.ui.cursor = (state.uiFlat||[]).indexOf(hit);
@@ -2792,7 +2738,7 @@ fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu
     // ─────────────────────────────────────────────────────────────────
     let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
     for(var k=0u;k<8u;k++){
-      if((mask&(1u<<k))!=0u){continue;}
+      if((mask&(1u<<(k+8u)))!=0u){continue;}
       let L0=P.lm[k].d0;let L1=P.lm[k].d1;
       let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
       let center=L1.xy;let rel_old=old_p-center;var new_rel=p-center;var hit=false;
