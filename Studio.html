@@ -240,6 +240,38 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
   padding:0 6px 2px;
 }
 
+
+/* ── PICKER MODAL (right-click / long-press) ───────────────────────── */
+.picker{
+  width:min(520px, calc(100vw - 24px));
+  background:rgba(0,0,0,0.92);
+  border:1px solid rgba(255,255,255,0.18);
+  border-radius:10px;
+  padding:8px;
+  box-shadow:0 20px 60px rgba(0,0,0,0.55);
+}
+.picker .ph{ border-radius:8px; overflow:hidden; }
+.picker .group{ padding-bottom:0; max-height:min(52vh, 520px); overflow:auto; }
+.picker input.picker-input{
+  width:100%;
+  background:rgba(255,255,255,0.06);
+  color:rgba(255,255,255,0.92);
+  border:1px solid rgba(255,255,255,0.16);
+  border-radius:8px;
+  padding:10px 12px;
+  font:13px/1.2 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  outline:none;
+}
+.picker input.picker-input:focus{
+  border-color: rgba(255,255,255,0.55);
+}
+.picker-hint{
+  margin-top:6px;
+  font-size:12px;
+  color:rgba(255,255,255,0.45);
+  padding:0 6px 2px;
+}
+
 </style>
 </head>
 <body>
@@ -848,6 +880,82 @@ function modalConfirm(){
   if (m.kind === 'klisza')       exportKliszaRange(from, to);
   if (m.kind === 'naswietlisza') exportNaswietliszaRange(from, to);
   if (m.kind === 'nagranie')     exportNagranieRange(from, to, m.fps);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// PICKER (Right Click / Long Press) — list menu + numeric input
+// ══════════════════════════════════════════════════════════════════════
+function pickerClose(){
+  state.picker = null;
+  renderUI();
+}
+
+function pickerOpenList({ title, items, cursor=0, onPick }){
+  state.picker = { kind:'list', title, items, cursor: Math.max(0, Math.min((items?.length||1)-1, cursor|0)), onPick };
+  renderUI();
+}
+
+function pickerOpenNumber({ title, value, min=null, max=null, step=null, onCommit }){
+  state.picker = { kind:'number', title, value, min, max, step, onCommit };
+  renderUI();
+  requestAnimationFrame(() => {
+    const el = document.getElementById('pickerInput');
+    if (el) { el.focus(); el.select(); }
+  });
+}
+
+function openContextForRowEl(rowEl){
+  if (!rowEl) return;
+  if (state.modal || state.picker) return;
+
+  const pidxStr = rowEl.getAttribute('data-pidx');
+  if (pidxStr == null) return;
+
+  const pidx = +pidxStr;
+  const item = state.renderProps?.[pidx];
+  if (!item) return;
+
+  const def = item.def || {};
+  const t = def.type;
+  const n = ecs.nodes?.[ecs.listCursor];
+
+  // LIST picker
+  if (t === 'list' && Array.isArray(def.opts)){
+    const curVal = (n && item.key != null) ? (n.props[item.key] | 0) : 0;
+    pickerOpenList({
+      title: def.lbl || item.lbl || item.key || 'lista',
+      items: def.opts.slice(),
+      cursor: Math.max(0, Math.min(def.opts.length-1, curVal)),
+      onPick: (ix) => {
+        const delta = ix - curVal;
+        if (delta !== 0) handleLogicAction(item, delta, false);
+        pickerClose();
+      }
+    });
+    return;
+  }
+
+  // NUMBER picker
+  const isNumeric = (def.step != null) || (typeof def.min === 'number') || (typeof def.max === 'number');
+  if (isNumeric && n && item.key != null){
+    const cur = n.props[item.key];
+    pickerOpenNumber({
+      title: def.lbl || item.lbl || item.key || 'wartość',
+      value: cur,
+      min: (def.min !== undefined) ? def.min : null,
+      max: (def.max !== undefined) ? def.max : null,
+      step: (def.step !== undefined) ? def.step : null,
+      onCommit: (val) => {
+        snapshot();
+        n.props[item.key] = val;
+        clampWords(n);
+        syncECS(RECOMPUTE_PROPS.has(item.key));
+        buildRenderProps();
+        pickerClose();
+      }
+    });
+    return;
+  }
 }
 
 async function renderFramesFromHistoryRange(from1, to1, maxFrames, onProgress, forceTransBg=false){
@@ -2238,16 +2346,20 @@ function renderUI() {
   </div>`;
 
 
-  // ── EXPORT MODAL OVERLAY ────────────────────────────────────────────
+
+  // ── OVERLAYS (EXPORT MODAL + PICKER) ─────────────────────────────────
   let modalEl = document.getElementById('modalRoot');
   if (!modalEl){
     modalEl = document.createElement('div');
     modalEl.id = 'modalRoot';
     document.body.appendChild(modalEl);
   }
-  if (!state.modal){
-    modalEl.innerHTML = '';
-  } else {
+
+  let modalHtml = '';
+  let pickerHtml = '';
+
+  // Export modal
+  if (state.modal){
     const m = state.modal;
     const rows = modalRows();
     const titleMap = {
@@ -2272,7 +2384,7 @@ function renderUI() {
       `;
     }).join('');
 
-    modalEl.innerHTML = `
+    modalHtml = `
       <div class="modal-backdrop" data-modalbg="1">
         <div class="modal">
           <div class="ph ph--active">
@@ -2287,6 +2399,79 @@ function renderUI() {
       </div>
     `;
   }
+
+  // Picker (right-click / long-press)
+  if (state.picker){
+    const p = state.picker;
+
+    if (p.kind === 'list'){
+      const items = p.items || [];
+      const rows = items.map((name, i) => {
+        const active = (i === p.cursor) ? ' row--active' : '';
+        return `
+          <div class="row${active}" data-pickrow="${i}">
+            <div class="row-keys"><span class="kb"></span></div>
+            <span class="row-lbl">${name}</span>
+            <span class="row-val">${i===p.cursor ? '●' : ''}</span>
+            <span class="row-icon"></span>
+          </div>
+        `;
+      }).join('');
+
+      pickerHtml = `
+        <div class="modal-backdrop" data-pickerbg="1">
+          <div class="picker">
+            <div class="ph ph--active">
+              <div class="row-keys"><span class="kb kb--wide">LISTA</span></div>
+              <span class="row-lbl">${p.title || 'lista'}</span>
+              <span class="row-val"></span>
+              <span class="row-icon"></span>
+            </div>
+            <div class="group">${rows}</div>
+            <div class="picker-hint">↑↓ wybór • Enter/klik wybierz • Esc anuluj</div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (p.kind === 'number'){
+      const minStr = (p.min==null) ? '' : ` min ${p.min}`;
+      const maxStr = (p.max==null) ? '' : ` max ${p.max}`;
+      const stepStr = (p.step==null) ? '' : ` step ${p.step}`;
+      pickerHtml = `
+        <div class="modal-backdrop" data-pickerbg="1">
+          <div class="picker">
+            <div class="ph ph--active">
+              <div class="row-keys"><span class="kb kb--wide">INPUT</span></div>
+              <span class="row-lbl">${p.title || 'wartość'}</span>
+              <span class="row-val"></span>
+              <span class="row-icon"></span>
+            </div>
+            <div class="group">
+              <div style="padding:8px 6px 6px;">
+                <input id="pickerInput" class="picker-input" value="${String(p.value ?? '')}" />
+              </div>
+              <div class="row" data-pickok="1">
+                <div class="row-keys"><span class="kb">⏎</span></div>
+                <span class="row-lbl">ok</span>
+                <span class="row-val">${minStr}${maxStr}${stepStr}</span>
+                <span class="row-icon"></span>
+              </div>
+              <div class="row" data-pickcancel="1">
+                <div class="row-keys"><span class="kb">Esc</span></div>
+                <span class="row-lbl">anuluj</span>
+                <span class="row-val"></span>
+                <span class="row-icon"></span>
+              </div>
+            </div>
+            <div class="picker-hint">Enter = ok • Esc = anuluj</div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  modalEl.innerHTML = (modalHtml || pickerHtml) ? (modalHtml + pickerHtml) : '';
 
   drawInspect();
 }
@@ -2617,7 +2802,54 @@ window.addEventListener("keydown", e => {
     }
     state.showGrid = !state.showGrid; syncECS(false); renderUI(); return;
   }
-  // Snap: , = zapisz obecny stan do historii (działa zawsze)
+  
+  // ── PICKER HOTKEYS ──────────────────────────────────────────────────
+  if (state.picker){
+    const p = state.picker;
+    if (kRaw === 'Escape'){ e.preventDefault(); pickerClose(); return; }
+
+    if (p.kind === 'list'){
+      const items = p.items || [];
+      if (kRaw === 'ArrowUp'){ e.preventDefault(); p.cursor = (p.cursor - 1 + items.length) % items.length; renderUI(); return; }
+      if (kRaw === 'ArrowDown'){ e.preventDefault(); p.cursor = (p.cursor + 1) % items.length; renderUI(); return; }
+      if (kRaw === 'Enter'){
+        e.preventDefault();
+        const ix = Math.max(0, Math.min(items.length-1, p.cursor|0));
+        if (p.onPick) p.onPick(ix);
+        return;
+      }
+      // block other shortcuts while picker open
+      e.preventDefault();
+      return;
+    }
+
+    if (p.kind === 'number'){
+      if (kRaw === 'Enter'){
+        e.preventDefault();
+        const el = document.getElementById('pickerInput');
+        const raw = el ? el.value : (p.value ?? '');
+        let val = parseFloat((''+raw).replace(',','.'));
+        if (!Number.isFinite(val)) val = parseFloat(p.value)||0;
+
+        if (p.step != null){
+          // optional quantize to step (keeps integers nice)
+          const step = +p.step;
+          if (Number.isFinite(step) && step > 0){
+            val = Math.round(val / step) * step;
+          }
+        }
+        if (p.min != null) val = Math.max(+p.min, val);
+        if (p.max != null) val = Math.min(+p.max, val);
+
+        if (p.onCommit) p.onCommit(val);
+        return;
+      }
+      // allow typing, but block global shortcuts
+      return;
+    }
+  }
+
+// Snap: , = zapisz obecny stan do historii (działa zawsze)
   if (k === ',') {
     e.preventDefault();
     if (ecs.ui.level === 0) {
@@ -2816,9 +3048,50 @@ window.addEventListener("keydown", e => {
   }
 });
 
+// ── Long-press context (touch) ───────────────────────────────────────
+let lpTimer = null;
+let lpPid   = null;
+let lpRowEl = null;
+function cancelLongPress(){
+  if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+  lpPid = null; lpRowEl = null;
+}
+
+// Disable native context menu on HUD and use our picker instead
+hud.addEventListener('contextmenu', (e) => {
+  // Only intercept if we're on a prop row (level 1) — otherwise keep default
+  const rowEl = e.target.closest('.row[data-pidx]');
+  if (!rowEl) return;
+  e.preventDefault();
+  openContextForRowEl(rowEl);
+});
+
+
 // HUD mouse events (delegation)
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
+
+  // Right click opens picker (lists / inputs)
+  if (e.button === 2){
+    e.preventDefault();
+    const rowEl = e.target.closest('.row[data-pidx]');
+    if (rowEl) { openContextForRowEl(rowEl); return; }
+  }
+
+  // Touch long-press opens picker
+  cancelLongPress();
+  if (e.pointerType === 'touch'){
+    const rowEl = e.target.closest('.row[data-pidx]');
+    if (rowEl){
+      lpPid = e.pointerId;
+      lpRowEl = rowEl;
+      lpTimer = setTimeout(() => {
+        if (lpRowEl) openContextForRowEl(lpRowEl);
+        cancelLongPress();
+      }, 450);
+    }
+  }
+
 
   // Vis toggle on layer row icon
   const visEl = e.target.closest('[data-vis-idx]');
@@ -2977,6 +3250,53 @@ canvas.addEventListener("wheel", e => {
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
 let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field pass
+// Cancel long-press on release/move/cancel
+hud.addEventListener('pointerup', cancelLongPress, {capture:true});
+hud.addEventListener('pointercancel', cancelLongPress, {capture:true});
+hud.addEventListener('pointermove', (e) => { if (lpPid === e.pointerId) cancelLongPress(); }, {capture:true});
+
+// Picker click handling
+window.addEventListener('pointerdown', (e) => {
+  if (!state.picker) return;
+  const bg = e.target.closest('[data-pickerbg]');
+  if (bg && e.target === bg){ pickerClose(); return; }
+
+  if (state.picker.kind === 'list'){
+    const row = e.target.closest('[data-pickrow]');
+    if (row){
+      const ix = +row.dataset.pickrow;
+      state.picker.cursor = ix;
+      renderUI();
+      if (state.picker.onPick) state.picker.onPick(ix);
+    }
+    return;
+  }
+
+  if (state.picker.kind === 'number'){
+    const ok = e.target.closest('[data-pickok]');
+    const cancel = e.target.closest('[data-pickcancel]');
+    if (cancel){ pickerClose(); return; }
+    if (ok){
+      const el = document.getElementById('pickerInput');
+      const raw = el ? el.value : (state.picker.value ?? '');
+      let val = parseFloat((''+raw).replace(',','.'));
+      if (!Number.isFinite(val)) val = parseFloat(state.picker.value)||0;
+
+      const p = state.picker;
+      if (p.step != null){
+        const step = +p.step;
+        if (Number.isFinite(step) && step > 0) val = Math.round(val / step) * step;
+      }
+      if (p.min != null) val = Math.max(+p.min, val);
+      if (p.max != null) val = Math.min(+p.max, val);
+
+      if (p.onCommit) p.onCommit(val);
+      return;
+    }
+  }
+}, {capture:true});
+
+
 let gradCpuData = null; // last readback Float32Array (FIELD_RES*FIELD_RES*2)
 const gradTmpCanvas = document.createElement('canvas'); // reused for ImageData blit
 gradTmpCanvas.width = gradTmpCanvas.height = FIELD_RES;
