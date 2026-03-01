@@ -495,8 +495,9 @@ const lists_rama = ['Wolny','Odbicie','Dziura']; // tryby Ramy
 const lists = {
   hyper: ['Grid', 'Smear'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
-  draw:   ['Linie', 'Punkty'],
-  col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue'],
+  draw:   ['Linie', 'Punkty', 'Plusy', '0/1'],
+  col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'XYZ'],
+  blend:  ['Alfa', 'Add', 'Multiply', 'Screen', 'Min', 'Max'],
   shape:  ['Brak', 'Koło', 'Linia', 'Trójkąt', 'Kwadrat', 'Pięciokąt', 'Sześciokąt', 'Siedmiokąt', 'Ośmiokąt', 'Dziewięciokąt', 'Dziesięciokąt', 'Jedenastokąt', 'Dwunastokąt'],
   ltype:  ['Wolny', 'Ściana', 'Dziura'],
   bg:     ['Czarne', 'Białe', 'Trans', 'Losowe'],
@@ -533,7 +534,14 @@ const RECOMPUTE_PROPS = new Set([
 // ══════════════════════════════════════════════════════════════════════
 // CHANGELOG
 // ══════════════════════════════════════════════════════════════════════
-// v16 | 2026-03 | Rafał + Amanda
+// v17 | 2026-03 | Rafał + Amanda
+//   [EXPORT]  "do" row: no more "koniec", always shows actual frame number; resolves -1 → current end
+//   [DRAW]    drawMode 2 = Plusy: 4-vertex line-list, bit=1→plus, bit=0→minus; uniform size
+//   [DRAW]    drawMode 3 = 0/1: 16-vertex line-list, bit=0→circle (8 segs), bit=1→vert bar
+//   [COLOR]   colMode 10 = XYZ: R=posX, G=posY, B=bit (0.0 or 1.0)
+//   [BLEND]   6 blend modes: Alfa, Add, Multiply, Screen, Min, Max (WebGPU native where possible)
+//             mkRPblend(entryPoint, topology, blendIdx) — extensible pattern via lists.blend
+
 //   [PULSAR]  nowa cecha emitera: co drugie słowo heading+180° (bool, klawisz u, slot T.f.z)
 //   [FIELD]   gradient temperatury: accTex→Sobel→gradBuf 512×512, compute pass per-frame
 //   [FIELD]   particle compute per-step próbkuje gradBuf (GPU→GPU); skok 0.01; level-0 only
@@ -562,7 +570,7 @@ const PROP_DEF = {
   head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
   drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['e'] },
   colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['k'] },
-  blend:   { lbl:'blend',    type:'list', opts:['Alfa','Add'], keys:['b'] },
+  blend:   { lbl:'blend',    type:'list', opts:lists.blend, keys:['b'] },
   alpha:   { lbl:'przezrok', step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
   palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
@@ -1037,7 +1045,7 @@ function exportTpx(cfg) {
         out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
         out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
         out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
-        out.push(`blend: ${p.blend === 1 ? 'Add' : 'Alfa'}  przezrok: ${p.alpha}  detal: ${p.lod}`);
+        out.push(`blend: ${lists.blend[p.blend] ?? p.blend}  przezrok: ${p.alpha}  detal: ${p.lod}`);
         out.push(`paleta: ${p.palSeed}`);
       } else if (n.type === 'xpt') {
         out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
@@ -1353,8 +1361,9 @@ function colModeThumb(n) {
 }
 function tpxBadge(n) {
   const bg = thumbStyle(colModeThumb(n));
-  const borderCol = n.props.blend === 1 ? '#c87' : 'var(--border-kb)';
-  const glyph = n.props.drawMode === 0 ? '─' : '·';
+  const blendCols = ['var(--border-kb)', '#c87', '#8bc', '#b8c', '#888', '#bb8'];
+  const borderCol = blendCols[n.props.blend] ?? 'var(--border-kb)';
+  const glyph = n.props.drawMode === 0 ? '─' : n.props.drawMode === 2 ? '+' : n.props.drawMode === 3 ? '0' : '·';
   const glyphBright = Math.round(85 + n.props.alpha * 170);
   const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
   return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
@@ -1460,7 +1469,8 @@ function buildList(stack) {
     ]);
 
     const maxH  = Math.max(0, historyIdx);  // 0-based max index
-    const fmtKl = v => v < 0 ? 'koniec' : String(v + 1);  // display 1-based
+    // "do" zawsze pokazuje numer klatki (1-based); -1 = śledzenie końca → wyświetlaj jako historyIdx+1
+    const resolveToIdx = cfg => (cfg.to < 0) ? historyIdx : Math.min(cfg.to, maxH);
 
     if (act === 'nagranie' || act === 'eksport' || act === 'import') {
       push([
@@ -1472,20 +1482,20 @@ function buildList(stack) {
           get:()=>Math.max(0, cfg.from??0),
           set:v=>{ cfg.from=Math.round(v); if((cfg.to>=0)&&cfg.from>cfg.to) cfg.to=cfg.from; },
           fmt:v=>String(v+1) },
-        { type:'number', key:']', label:'do', step:1, min:-1, max:maxH,
-          get:()=>cfg.to??-1,
+        { type:'number', key:']', label:'do', step:1, min:0, max:maxH,
+          get:()=>resolveToIdx(cfg),
           set:v=>{ cfg.to=Math.round(v); if(cfg.to>=0&&cfg.from>cfg.to) cfg.from=cfg.to; },
-          fmt:fmtKl },
+          fmt:v=>String(v+1) },
       ]);
     }
     if (act === 'klisza' || act === 'naswietlisza') {
       push([
         { type:'list',   key:'n',  label:'klatki', opts:lists.expFrames,
           get:()=>cfg.framesIdx, set:v=>{cfg.framesIdx=v;} },
-        { type:'number', key:']',  label:'do',   step:1, min:-1, max:maxH,
-          get:()=>cfg.to??-1,
+        { type:'number', key:']',  label:'do',   step:1, min:0, max:maxH,
+          get:()=>resolveToIdx(cfg),
           set:v=>{ cfg.to=Math.round(v); },
-          fmt:fmtKl },
+          fmt:v=>String(v+1) },
       ]);
     }
 
@@ -2215,7 +2225,12 @@ let gradCpuData = null; // last readback Float32Array (FIELD_RES*FIELD_RES*2)
 const gradTmpCanvas = document.createElement('canvas'); // reused for ImageData blit
 gradTmpCanvas.width = gradTmpCanvas.height = FIELD_RES;
 let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
+let rPipePlus_Alpha, rPipePlus_Add, rPipeZO_Alpha, rPipeZO_Add;
+// Multiply, Screen, Min, Max pipelines per draw mode (indexed [drawMode][blendIdx 2..5])
+let rPipesExt = {}; // key: `${drawMode}_${blendIdx}`
 let cBG, rBGL_Alpha, rBGL_Add, rBGP_Alpha, rBGP_Add;
+let rBGPlus_Alpha, rBGPlus_Add, rBGZO_Alpha, rBGZO_Add;
+let rBGsExt = {}; // key: `${drawMode}_${blendIdx}`
 let accTex, accView;
 const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
 const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
@@ -2372,7 +2387,10 @@ fn opc(T:Trk,cm:u32,bit:f32,volt:f32,sf:f32,word:u32)->vec3<f32>{
   if(cm==7u){return vec3<f32>(select(0.0,1.0,bit>0.5));}if(cm==8u){return vec3<f32>(select(1.0,0.0,bit>0.5));}
   let u=tW;let m=smoothstep(0.0,1.0,u);return mix(mix(T.h0.xyz,T.h1.xyz,smoothstep(0.0,0.5,m)),T.h2.xyz,smoothstep(0.5,1.0,m))*(0.85+0.25*bit);
 }
-fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z),p.z,p.w,T.g.z,word),T.s.w);}
+fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{
+  let cm=u32(T.s.z);
+  if(cm==10u){return vec4<f32>(p.x*0.5+0.5,p.y*0.5+0.5,select(0.0,1.0,p.z>0.5),T.s.w);}
+  return vec4<f32>(opc(T,cm,p.z,p.w,T.g.z,word),T.s.w);}
 @vertex fn vs_ln(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);let sP=max(0u,u32(T.g.z)-1u);
@@ -2392,6 +2410,41 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{return vec4<f32>(opc(T,u32(T.s.z)
   let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2);
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
+// vs_plus: 4 verts/point, line-list → bit=1: plus(+), bit=0: minus(−)
+// verts 0,1 = horizontal bar; verts 2,3 = vertical (degenerate copy of horiz when bit=0)
+@vertex fn vs_plus(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
+  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
+  let lod=u32(T.h1.w);let stride=max(1u,lod);
+  let ptIdx=vid/4u;var localIdx=ptIdx*stride;
+  if(lod>=10u){let ww=min(ptIdx,max(0u,u32(T.g.w)-1u));localIdx=ww*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
+  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
+  let sz=0.012/P.g1.z;
+  let vl=vid%4u;
+  var off=vec2<f32>(0.0);
+  if(vl==0u){off=vec2<f32>(-sz,0.0);}
+  else if(vl==1u){off=vec2<f32>(sz,0.0);}
+  else if(vl==2u){off=select(vec2<f32>(-sz,0.0),vec2<f32>(0.0,-sz),p.z>0.5);}
+  else{off=select(vec2<f32>(sz,0.0),vec2<f32>(0.0,sz),p.z>0.5);}
+  let w=localIdx/max(1u,u32(T.g.z));
+  return VOut(vec4<f32>(xy+off,0.0,1.0),gcol(T,w,p));}
+// vs_zo: 16 verts/point, line-list → bit=0: circle (8 segs), bit=1: vertical line (rest degenerate)
+@vertex fn vs_zo(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
+  let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
+  let lod=u32(T.h1.w);let stride=max(1u,lod);
+  let ptIdx=vid/16u;var localIdx=ptIdx*stride;
+  if(lod>=10u){let ww=min(ptIdx,max(0u,u32(T.g.w)-1u));localIdx=ww*u32(T.g.z)+max(0u,u32(T.g.z)-1u);}
+  let idx=i.id*${MP}u+localIdx;let p=pos[idx];
+  var xy=(p.xy+P.g1.xy)*P.g1.z;xy.x/=P.g1.w;xy.y=-xy.y;
+  let sr=sin(P.g3.w);let cr=cos(P.g3.w);xy=vec2<f32>(xy.x*cr-xy.y*sr,xy.x*sr+xy.y*cr);
+  let sz=0.014/P.g1.z;
+  let vl=vid%16u;
+  var off=vec2<f32>(0.0);
+  if(p.z>0.5){if(vl==0u){off=vec2<f32>(0.0,-sz);}else if(vl==1u){off=vec2<f32>(0.0,sz);}}
+  else{let seg=vl/2u;let isEnd=(vl%2u)==1u;let a=f32(seg)*0.7853982+select(0.0,0.7853982,isEnd);off=vec2<f32>(cos(a)*sz,sin(a)*sz);}
+  let w=localIdx/max(1u,u32(T.g.z));
+  return VOut(vec4<f32>(xy+off,0.0,1.0),gcol(T,w,p));}
 @fragment fn fs(in:VOut)->@location(0) vec4<f32>{return in.c;}`;
 
   const pres = `
@@ -2436,19 +2489,53 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
 }`;
   fGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:fGrad}),entryPoint:'main'}});
 
-  function mkRP(isLines, isAdd) {
+  // blendDesc(blendIdx) → {color, alpha} blend descriptors
+  function blendDesc(bi) {
+    switch(bi) {
+      case 0: return { // Alfa
+        color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
+        alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}};
+      case 1: return { // Add
+        color:{srcFactor:'src-alpha',dstFactor:'one',operation:'add'},
+        alpha:{srcFactor:'one',dstFactor:'one',operation:'add'}};
+      case 2: return { // Multiply (dst*src ≈ zero+dst*src)
+        color:{srcFactor:'dst',dstFactor:'zero',operation:'add'},
+        alpha:{srcFactor:'one',dstFactor:'zero',operation:'add'}};
+      case 3: return { // Screen (1-(1-s)(1-d))
+        color:{srcFactor:'one',dstFactor:'one-minus-src',operation:'add'},
+        alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}};
+      case 4: return { // Min
+        color:{srcFactor:'one',dstFactor:'one',operation:'min'},
+        alpha:{srcFactor:'one',dstFactor:'one',operation:'min'}};
+      default: return { // Max
+        color:{srcFactor:'one',dstFactor:'one',operation:'max'},
+        alpha:{srcFactor:'one',dstFactor:'one',operation:'max'}};
+    }
+  }
+  // mkRPblend(entryPoint, topology, blendIdx) → pipeline
+  function mkRPblend(entryPoint, topology, bi) {
     return device.createRenderPipeline({
       layout:'auto',
-      vertex:{module:rMod, entryPoint:isLines?'vs_ln':'vs_pt'},
-      fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:{
-        color:isAdd?{srcFactor:'src-alpha',dstFactor:'one',operation:'add'}:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},
-        alpha:isAdd?{srcFactor:'one',dstFactor:'one',operation:'add'}:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}
-      }}]},
-      primitive:{topology:isLines?'line-list':'point-list'}
+      vertex:{module:rMod, entryPoint},
+      fragment:{module:rMod, entryPoint:'fs', targets:[{format, blend:blendDesc(bi)}]},
+      primitive:{topology}
     });
   }
-  rPipeL_Alpha=mkRP(true,false); rPipeL_Add=mkRP(true,true);
-  rPipeP_Alpha=mkRP(false,false); rPipeP_Add=mkRP(false,true);
+  rPipeL_Alpha   = mkRPblend('vs_ln',   'line-list',  0);
+  rPipeL_Add     = mkRPblend('vs_ln',   'line-list',  1);
+  rPipeP_Alpha   = mkRPblend('vs_pt',   'point-list', 0);
+  rPipeP_Add     = mkRPblend('vs_pt',   'point-list', 1);
+  rPipePlus_Alpha= mkRPblend('vs_plus', 'line-list',  0);
+  rPipePlus_Add  = mkRPblend('vs_plus', 'line-list',  1);
+  rPipeZO_Alpha  = mkRPblend('vs_zo',   'line-list',  0);
+  rPipeZO_Add    = mkRPblend('vs_zo',   'line-list',  1);
+  // Extended blend modes (Multiply/Screen/Min/Max) for all 4 draw modes
+  const _dmDefs = [
+    ['vs_ln','line-list'], ['vs_pt','point-list'], ['vs_plus','line-list'], ['vs_zo','line-list']
+  ];
+  for (let dm=0; dm<4; dm++) for (let bi=2; bi<=5; bi++) {
+    rPipesExt[`${dm}_${bi}`] = mkRPblend(_dmDefs[dm][0], _dmDefs[dm][1], bi);
+  }
   pPipe = device.createRenderPipeline({layout:'auto',
     vertex:{module:pMod,entryPoint:'vs'},
     fragment:{module:pMod,entryPoint:'fs',targets:[{format}]},
@@ -2469,10 +2556,18 @@ function buildBuffers() {
 
 function buildBindGroups() {
   cBG        = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}},{binding:2,resource:{buffer:cpuBitsBuf}},{binding:3,resource:{buffer:gradBuf}}]});
-  rBGL_Alpha = device.createBindGroup({layout:rPipeL_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-  rBGL_Add   = device.createBindGroup({layout:rPipeL_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-  rBGP_Alpha = device.createBindGroup({layout:rPipeP_Alpha.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
-  rBGP_Add   = device.createBindGroup({layout:rPipeP_Add.getBindGroupLayout(0),   entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  const rendEntries = p => [{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}].map(e=>({...e}));
+  const mkBG = pipe => device.createBindGroup({layout:pipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
+  rBGL_Alpha    = mkBG(rPipeL_Alpha);
+  rBGL_Add      = mkBG(rPipeL_Add);
+  rBGP_Alpha    = mkBG(rPipeP_Alpha);
+  rBGP_Add      = mkBG(rPipeP_Add);
+  rBGPlus_Alpha = mkBG(rPipePlus_Alpha);
+  rBGPlus_Add   = mkBG(rPipePlus_Add);
+  rBGZO_Alpha   = mkBG(rPipeZO_Alpha);
+  rBGZO_Add     = mkBG(rPipeZO_Add);
+  rBGsExt = {};
+  for (const key of Object.keys(rPipesExt)) rBGsExt[key] = mkBG(rPipesExt[key]);
 }
 
 function buildFieldBindGroup() {
@@ -2594,7 +2689,8 @@ function loop() {
         let firstV=0, countV=0;
         if(isLines){if(e.lod>=10){firstV=state.computeProgress*2;countV=wc*2;}else{const sb=Math.floor(state.computeProgress*Math.max(0,e.steps-1)/stride),sa=Math.floor((state.computeProgress+wc)*Math.max(0,e.steps-1)/stride);firstV=sb*2;countV=(sa-sb)*2;}}
         else{if(e.lod>=10){firstV=state.computeProgress;countV=wc;}else{const pb=Math.floor(state.computeProgress*e.steps/stride),pa=Math.floor((state.computeProgress+wc)*e.steps/stride);firstV=pb;countV=pa-pb;}}
-        if(countV>0) drawCommands.push({i,isLines,firstV,countV,blend:e.blend});
+        const vMul=(e.drawMode===2)?4:(e.drawMode===3)?16:1;
+        if(countV>0) drawCommands.push({i,drawMode:e.drawMode,firstV:isLines?firstV:firstV*vMul,countV:isLines?countV:countV*vMul,blend:e.blend});
       }
     } else { state.computing=false; }
   } else if (state.redrawAll) {
@@ -2605,7 +2701,8 @@ function loop() {
       let countV=0;
       if(isLines){if(e.lod>=10)countV=wc*2;else countV=Math.floor(wc*Math.max(0,e.steps-1)/stride)*2;}
       else{if(e.lod>=10)countV=wc;else countV=Math.floor(wc*e.steps/stride);}
-      if(countV>0) drawCommands.push({i,isLines,firstV:0,countV,blend:e.blend});
+      const vMul=(e.drawMode===2)?4:(e.drawMode===3)?16:1;
+      if(countV>0) drawCommands.push({i,drawMode:e.drawMode,firstV:0,countV:isLines?countV:countV*vMul,blend:e.blend});
     }
     state.redrawAll=false; state.presentDirty=true;
   }
@@ -2635,9 +2732,15 @@ function loop() {
       if (drawCommands.length>0||state.accClear) {
         const pass=enc.beginRenderPass({colorAttachments:[{view:accView,loadOp:state.accClear?'clear':'load',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
         for (const cmd of drawCommands) {
-          const isAdd=(cmd.blend===1);
-          pass.setPipeline(cmd.isLines?(isAdd?rPipeL_Add:rPipeL_Alpha):(isAdd?rPipeP_Add:rPipeP_Alpha));
-          pass.setBindGroup(0,cmd.isLines?(isAdd?rBGL_Add:rBGL_Alpha):(isAdd?rBGP_Add:rBGP_Alpha));
+          const bi=cmd.blend??0, dm=cmd.drawMode??0;
+          let pipe, bg;
+          if(bi>=2){pipe=rPipesExt[`${dm}_${bi}`];bg=rBGsExt[`${dm}_${bi}`];}
+          else if(dm===0){pipe=bi?rPipeL_Add:rPipeL_Alpha;bg=bi?rBGL_Add:rBGL_Alpha;}
+          else if(dm===1){pipe=bi?rPipeP_Add:rPipeP_Alpha;bg=bi?rBGP_Add:rBGP_Alpha;}
+          else if(dm===2){pipe=bi?rPipePlus_Add:rPipePlus_Alpha;bg=bi?rBGPlus_Add:rBGPlus_Alpha;}
+          else{pipe=bi?rPipeZO_Add:rPipeZO_Alpha;bg=bi?rBGZO_Add:rBGZO_Alpha;}
+          pass.setPipeline(pipe);
+          pass.setBindGroup(0,bg);
           pass.draw(cmd.countV,1,cmd.firstV,cmd.i);
         }
         pass.end(); state.accClear=false;
