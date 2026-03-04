@@ -1538,6 +1538,12 @@ function buildList(stack) {
         set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
         fmt:()=>formatPts(MAX_PTS) },
     ]);
+    // ── GRA ──
+    push([
+      { type:'nav', key:'g', label:'gra', value:'▶ gra ›',
+        ctx:{type:'game_cfg'} },
+    ]);
+
     const expPct = state.exportPct;
     push([
       { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
@@ -1554,6 +1560,67 @@ function buildList(stack) {
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo',
         value: expPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(),
         ctx:{type:'export', act:'nagranie'} },
+    ]);
+  }
+
+  // ── GAME CONFIG ──────────────────────────────────────────────────────
+  if (ctx.type === 'game_cfg') {
+    push([
+      { type:'nav', pop:true, key:'Escape', label:'wróć', value:'' },
+    ]);
+    push([
+      { type:'action', label:'START GRY', value:'▶', noLR:true,
+        act:{ fn: () => { GameMaster.start(); ecs.ui.stack.pop(); renderUI(); } } },
+      { type:'action', label:'RESET', value:'↺', noLR:true,
+        act:{ fn: () => { if(GameMaster.state !== 'off') { GameMaster._gameOver(); } } } },
+    ]);
+    push([
+      { type:'number', label:'siła rzutu', step:0.005, min:0.01, max:0.5,
+        get:()=>GAME_CFG.AIM_POWER_MAX,
+        set:v=>{ GAME_CFG.AIM_POWER_MAX=+v.toFixed(3); },
+        fmt:v=>v.toFixed(3) },
+      { type:'number', label:'tarcie', step:0.001, min:0.9, max:0.999,
+        get:()=>GAME_CFG.FRICTION,
+        set:v=>{ GAME_CFG.FRICTION=+v.toFixed(4); },
+        fmt:v=>v.toFixed(3) },
+      { type:'number', label:'odbicie ścian', step:0.05, min:0, max:1,
+        get:()=>GAME_CFG.BOUNCE_DAMPING,
+        set:v=>{ GAME_CFG.BOUNCE_DAMPING=+v.toFixed(2); },
+        fmt:v=>v.toFixed(2) },
+      { type:'number', label:'sprężystość', step:0.05, min:0, max:1,
+        get:()=>GAME_CFG.COLLISION_RESTITUTION,
+        set:v=>{ GAME_CFG.COLLISION_RESTITUTION=+v.toFixed(2); },
+        fmt:v=>v.toFixed(2) },
+      { type:'number', label:'grav TPX', step:0.00000005, min:0, max:0.001,
+        get:()=>GAME_CFG.TPX_GRAV_SCALE,
+        set:v=>{ GAME_CFG.TPX_GRAV_SCALE=+v.toFixed(8); },
+        fmt:v=>v.toExponential(1) },
+      { type:'number', label:'grav XPT', step:0.01, min:0, max:2,
+        get:()=>(() => { const x=ecs.nodes.find(n=>n.type==='xpt'); return x?x.props.gravStr:0; })(),
+        set:v=>{ ecs.nodes.filter(n=>n.type==='xpt').forEach(n=>n.props.gravStr=+v.toFixed(2)); syncECS(false); },
+        fmt:v=>v.toFixed(2) },
+      { type:'number', label:'czas rzutu [s]', step:0.5, min:1, max:10,
+        get:()=>GAME_CFG.THROW_DURATION_MS/1000,
+        set:v=>{ GAME_CFG.THROW_DURATION_MS=Math.round(v*1000); },
+        fmt:v=>v.toFixed(1)+'s' },
+      { type:'number', label:'HP centrum', step:1, min:1, max:20,
+        get:()=>CenterBlock.maxHp,
+        set:v=>{ CenterBlock.maxHp=Math.round(v); CenterBlock.hp=Math.min(CenterBlock.hp,v); },
+        fmt:v=>Math.round(v)+'' },
+    ]);
+    push([
+      { type:'number', label:'board W', step:0.1, min:1, max:20,
+        get:()=>GAME_CFG.BOARD_W,
+        set:v=>{ GAME_CFG.BOARD_W=+v.toFixed(1); },
+        fmt:v=>v.toFixed(1) },
+      { type:'number', label:'board H', step:0.1, min:1, max:20,
+        get:()=>GAME_CFG.BOARD_H,
+        set:v=>{ GAME_CFG.BOARD_H=+v.toFixed(1); },
+        fmt:v=>v.toFixed(1) },
+      { type:'number', label:'rundy', step:1, min:1, max:9,
+        get:()=>GAME_CFG.TOTAL_ROUNDS,
+        set:v=>{ GAME_CFG.TOTAL_ROUNDS=Math.round(v); },
+        fmt:v=>Math.round(v)+'' },
     ]);
   }
 
@@ -1758,6 +1825,7 @@ function handleRow(row, dir, force) {
   if (row.type === 'action') {
     if (row.lrFn && dir !== 0) { row.lrFn(dir); renderUI(); return; }
     if (!force && row.noLR) return;
+    if (row.act && typeof row.act === 'object' && row.act.fn) { row.act.fn(); renderUI(); return; }
     const fn = ACTIONS[row.act];
     if (fn) { fn(row); return; }
     return;
@@ -2829,13 +2897,13 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 
 const GAME_CFG = {
-  FRICTION:               0.986,
-  BOUNCE_DAMPING:         0.58,
+  FRICTION:               0.978,  // więcej tarcia = szybszy oddech
+  BOUNCE_DAMPING:         0.38,  // mniej odbicia
   SETTLE_SPEED:           0.00008,
   BOARD_MARGIN:           0.04,
   BOARD_W:                2.6,   // połowa szerokości planszy (stała, niezależna od zoom)
   BOARD_H:                1.55,  // połowa wysokości planszy
-  COLLISION_RESTITUTION:  0.78,
+  COLLISION_RESTITUTION:  0.55,  // mniej sprężyste zderzenia
   ENERGY_TRANSFER_RATE:   0.25,
   FX_LIMIT_FLASH_MULT:    1.35,   // mniejszy flash — jak bumper pinball
   FX_LIMIT_FLASH_MS:      200,
@@ -2857,7 +2925,7 @@ const GAME_CFG = {
     { r: 1.00, pts: 1, col: 'rgba(150,80,10,0.35)',  label: '1' },
   ],
   CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
-  TPX_GRAV_SCALE:  0.000015,  // softened gravity — plateau przy bliskim kontakcie
+  TPX_GRAV_SCALE:  0.0000003, // bardzo subtelne — tylko lekki drift
   TPX_MIN_ENERGY:  300,       // min. energia żeby TPX przyciągał (wysoki próg)
   TOTAL_ROUNDS:   3,
 };
@@ -2953,6 +3021,12 @@ const PhysicsSystem = {
     const allTpxs  = ecs.nodes.filter(n => n.type === 'tpx' && n.active);
     const xpts     = ecs.nodes.filter(n => n.type === 'xpt' && n.active);
 
+    // Aktualizuj masy z luksów (words*steps = "cięzkość" kuli)
+    allTpxs.forEach(node => {
+      const b = _phyBodies.get(node.id);
+      if (b) b.mass = Math.max(0.1, (node.props.words * node.props.steps) / 384); // normalizacja: 32*12=384 → masa=1.0
+    });
+
     activeTpxs.forEach(node => {
       const b = _phyBodies.get(node.id);
 
@@ -2978,7 +3052,7 @@ const PhysicsSystem = {
       const r  = (node.props.iLimitA || 0.18) * 0.9;
       const bx = GAME_CFG.BOARD_W - m;
       const by = GAME_CFG.BOARD_H - m;
-      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
+      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; } if (node._limitFrozen) { node.props.iLtype=1; node._limitFrozen=false; }
       if (node.props.x + r >  bx) { node.props.x =  bx - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y - r < -by) { node.props.y = -by + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y + r >  by) { node.props.y =  by - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
@@ -2995,6 +3069,7 @@ const PhysicsSystem = {
           node.props.y = cny * cbr;
           const vdot = b.vx*cnx + b.vy*cny;
           if (vdot < 0) {
+              if (node._limitFrozen) { node.props.iLtype=1; node._limitFrozen=false; }
             // Silne odbicie — centrum odpycha mocniej niż ściany
             const bounceStr = 3.2 + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
             b.vx -= 2*vdot*cnx * bounceStr;
@@ -3043,9 +3118,10 @@ const PhysicsSystem = {
         // s=0.35 daje plateau poniżej d<0.35, szerokie pole powyżej
         const soft = d + 0.35;
         const str = (energy * TPX_GRAV_SCALE) / (soft * soft);
-        // Ciągnie target w stronę pullera
-        bTarget.vx += dx/d * str * t;
-        bTarget.vy += dy/d * str * t;
+        // Ciągnie target — im cięższy (więcej luksów) tym trudniej go ruszyć
+        const tMass = bTarget.mass || 1.0;
+        bTarget.vx += dx/d * str * t / tMass;
+        bTarget.vy += dy/d * str * t / tMass;
         // Uaktywnij target jeśli dostał wystarczający impuls
         if (!bTarget.active && (Math.abs(bTarget.vx)+Math.abs(bTarget.vy)) > 0.006) {
           bTarget.active = true;
@@ -3088,16 +3164,21 @@ const PhysicsSystem = {
     const vRel = dvx*nx + dvy*ny;
     if (vRel > 0) return;
 
-    const j = -(1 + GAME_CFG.COLLISION_RESTITUTION) * vRel / (bBactive ? 2 : 1.2);
-    bA.vx -= j*nx;  bA.vy -= j*ny;
-    // Uderzona kula dostaje prędkość i staje się aktywna
-    bB.vx += j*nx * (bBactive ? 1 : 0.85);
-    bB.vy += j*ny * (bBactive ? 1 : 0.85);
-    if (!bBactive && (Math.abs(bB.vx)+Math.abs(bB.vy)) > 0.001) {
-      bB.active = true; // kula ożywa po uderzeniu!
+    // Właściwy impuls z masami: j = -(1+e)*vRel / (1/mA + 1/mB)
+    const mA = bA.mass || 1.0;
+    const mB = bB.mass || 1.0;
+    const invMassSum = bBactive ? (1/mA + 1/mB) : (1/mA);  // stojąca = nieskończona masa dla pushback
+    const j = -(1 + GAME_CFG.COLLISION_RESTITUTION) * vRel / invMassSum;
+    bA.vx -= (j / mA) * nx;  bA.vy -= (j / mA) * ny;
+    bB.vx += (j / mB) * nx * (bBactive ? 1 : 0.75);
+    bB.vy += (j / mB) * ny * (bBactive ? 1 : 0.75);
+    if (!bBactive && (Math.abs(bB.vx)+Math.abs(bB.vy)) > 0.002) {
+      bB.active = true;
     }
 
     const force = Math.min(1, Math.abs(j) * 12);
+    if (nA._limitFrozen) { nA.props.iLtype=1; nA._limitFrozen=false; }
+    if (nB._limitFrozen) { nB.props.iLtype=1; nB._limitFrozen=false; }
     CollisionFX.onCollision(nA, nB, force);
     EnergySystem.exchange(nA, nB, force);
   },
@@ -3498,7 +3579,8 @@ const GameMaster = {
       });
     }
     CenterBlock.reset();
-    state.ramaMode = 1;  // odbicie od ścian planszy
+    state.ramaMode = 1;
+    ecs.nodes.filter(n=>n.type==='tpx').forEach(n=>{ n.props.iLtype=1; n._limitFrozen=false; });  // odbicie od ścian planszy
     state.accumulate = false;
     state.accClear = true;
     this.needsSync = true; this.needsRecompute = true;
@@ -3604,21 +3686,6 @@ const GameMaster = {
     ];
     const w2sr = r => r * state.zoom / asp * W / 2;
     const tpxNodes = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
-
-    // ── Ramka planszy ──
-    {
-      const [bx1,by1] = w2s(-GAME_CFG.BOARD_W, -GAME_CFG.BOARD_H);
-      const [bx2,by2] = w2s( GAME_CFG.BOARD_W,  GAME_CFG.BOARD_H);
-      ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1.5;
-      ctx.setLineDash([8,6]);
-      ctx.strokeRect(bx1, by2, bx2-bx1, by1-by2);
-      ctx.setLineDash([]);
-      // Linia środkowa
-      const [mx1] = w2s(0, -GAME_CFG.BOARD_H);
-      const [mx2, my2] = w2s(0,  GAME_CFG.BOARD_H);
-      ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=1;
-      ctx.beginPath(); ctx.moveTo(mx1,by2); ctx.lineTo(mx2,by1); ctx.stroke();
-    }
 
     // ── Strefy punktowe + centrum slupek ──
     const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
