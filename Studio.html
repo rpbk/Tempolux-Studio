@@ -3059,6 +3059,75 @@ const GS = {  // game state enum
   ROUND_END:'ROUND_END', GAME_OVER:'GAME_OVER',
 };
 
+// ═══════════════════════════════════════════════════════
+// TPX STATE ORCHESTRATOR
+// idle   → iLtype:1 (wall),  _gameActive:false
+// thrown → iLtype:2 (hole),  _gameActive:true, _limitFrozen:true  
+// live   → iLtype:0 (off),   _gameActive:true, _limitFrozen:false
+// ═══════════════════════════════════════════════════════
+const TPXState = {
+  set(node, st) {
+    if (!node || node.type !== 'tpx') return;
+    node.props.iShape  = 1;
+    node.props.iLimitA = GAME_CFG.TPX_LIMIT_R;
+    if (st === 'idle') {
+      node.props.iLtype = 1; node._gameActive = false; node._limitFrozen = false;
+    } else if (st === 'thrown') {
+      node.props.iLtype = 2; node._gameActive = true;  node._limitFrozen = true;
+    } else if (st === 'live') {
+      node.props.iLtype = 0; node._gameActive = true;  node._limitFrozen = false;
+    }
+    node._needsRecompute = true;
+  },
+  activate(node) { if (node?._limitFrozen) this.set(node, 'live'); },
+  resetAll() {
+    ecs.nodes.filter(n => n.type === 'tpx' && n.active).forEach(n => this.set(n, 'idle'));
+  },
+};
+
+// ═══════════════════════════════════════════════════════
+// COLLISION BOND — wizualne spinanie TPX po zderzeniu
+// Zbondowany TPX wyklucza centralny XPT gdy jest blisko partnera
+// → drzewka binarne "kręcą się" wokół siebie zamiast centrum
+// ═══════════════════════════════════════════════════════
+const CollisionBond = {
+  bonds: new Map(),
+
+  onCollision(nA, nB) {
+    if (!nA?._gameActive || !nB?._gameActive) return;
+    this.bonds.set(nA.id, nB.id);
+    this.bonds.set(nB.id, nA.id);
+  },
+
+  applyBonds() {
+    const centralXpt = ecs.nodes.find(n => n.type === 'xpt' && n.active);
+    if (!centralXpt) return;
+    ecs.nodes.filter(n => n.type === 'tpx' && n.active && n._gameActive).forEach(node => {
+      const partnerId = this.bonds.get(node.id);
+      const ex = node.props.xptExcludes = (node.props.xptExcludes || []);
+      const cid = centralXpt.id;
+      if (!partnerId) {
+        const ci = ex.indexOf(cid); if (ci >= 0) { ex.splice(ci, 1); node._needsRecompute = true; }
+        return;
+      }
+      const partner = ecs.nodes.find(n => n.id === partnerId);
+      if (!partner?._gameActive) { this.bonds.delete(node.id); return; }
+      const dx = partner.props.x - node.props.x, dy = partner.props.y - node.props.y;
+      const near = (dx*dx + dy*dy) < 1.44;
+      const has  = ex.includes(cid);
+      if (near && !has) { ex.push(cid);       node._needsRecompute = true; }
+      if (!near && has) { ex.splice(ex.indexOf(cid), 1); node._needsRecompute = true; }
+    });
+  },
+
+  reset() {
+    this.bonds.clear();
+    ecs.nodes.filter(n => n.type === 'tpx' && n.active).forEach(n => {
+      n.props.xptExcludes = []; n._needsRecompute = true;
+    });
+  },
+};
+
 // ── Physics bodies: Map<nodeId, {vx,vy,mass,active}> ──
 // active=true → kula jest w ruchu (została rzucona)
 // active=false → kula stoi, ale zachowuje swój wektor (dla debug display)
@@ -3067,23 +3136,19 @@ const _phyBodies = new Map();
 const PhysicsSystem = {
   init() {
     _phyBodies.clear();
-    ecs.nodes.forEach(n => {
-      if (n.type === 'tpx') _phyBodies.set(n.id, { vx:0, vy:0, mass:1, active:false });
+    ecs.nodes.filter(n=>n.type==='tpx').forEach(n=>{
+      _phyBodies.set(n.id, { vx:0, vy:0, mass:1, active:false });
     });
+    TPXState.resetAll();
   },
   throw(nodeId, vx, vy) {
     const b = _phyBodies.get(nodeId);
     if (!b) return;
     b.vx = vx; b.vy = vy; b.active = true;
-    const node = ecs.nodes.find(n => n.id === nodeId);
-    if (node) {
-      node._gameActive  = true;
-      node.props.iShape = 1;
-      node.props.iLtype = 2;  // dziura — cząstki wciągane
-      node._limitFrozen = true; // po pierwszym uderzeniu → iLtype:0
-      state.accClear = true;
-      syncECS(false);
-    }
+    const node = ecs.nodes.find(n=>n.id===nodeId);
+    TPXState.set(node, 'thrown');
+    state.accClear = true;
+    syncECS(false);
   },
   // Zatrzymaj wszystkie (koniec rzutu)
   freezeAll() {
@@ -3136,7 +3201,7 @@ const PhysicsSystem = {
       const r  = (node.props.iLimitA || 0.18) * 0.9;
       const bx = GAME_CFG.BOARD_W - m;
       const by = GAME_CFG.BOARD_H - m;
-      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; } if (node._limitFrozen) { node.props.iLtype=0; node._limitFrozen=false; node._needsRecompute=true; }
+      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; } if (node._limitFrozen) TPXState.activate(node);
       if (node.props.x + r >  bx) { node.props.x =  bx - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y - r < -by) { node.props.y = -by + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y + r >  by) { node.props.y =  by - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
@@ -3153,7 +3218,7 @@ const PhysicsSystem = {
           node.props.y = cny * cbr;
           const vdot = b.vx*cnx + b.vy*cny;
           if (vdot < 0) {
-              if (node._limitFrozen) { node.props.iLtype=0; node._limitFrozen=false; node._needsRecompute=true; }
+              if (node._limitFrozen) TPXState.activate(node);
             // Silne odbicie — centrum odpycha mocniej niż ściany
             const bounceStr = 3.2 + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
             b.vx -= 2*vdot*cnx * bounceStr;
@@ -3266,10 +3331,11 @@ const PhysicsSystem = {
     }
 
     const force = Math.min(1, Math.abs(j) * 12);
-    if (nA._limitFrozen) { nA.props.iLtype=0; nA._limitFrozen=false; nA._needsRecompute=true; }
-    if (nB._limitFrozen) { nB.props.iLtype=0; nB._limitFrozen=false; nB._needsRecompute=true; }
+    if (nA._limitFrozen) TPXState.activate(nA);
+    if (nB._limitFrozen) TPXState.activate(nB);
     CollisionFX.onCollision(nA, nB, force);
     EnergySystem.exchange(nA, nB, force);
+    CollisionBond.onCollision(nA, nB);
   },
 
   isSettled() {
@@ -3612,6 +3678,7 @@ const GameMaster = {
     }
 
     CenterBlock.update();
+    CollisionBond.applyBonds();
     CollisionFX.update();
 
     if (ecs.nodes.some(n=>n._needsRecompute)) {
@@ -3669,8 +3736,9 @@ const GameMaster = {
         n.props.head = Math.round(Math.atan2(dy, dx) * 180/Math.PI + 360) % 360;
       });
     }
-    buildScoreZones();  // przelicz przy starcie (BOARD_W/H mogło się zmienić)
+    buildScoreZones();
     CenterBlock.reset();
+    CollisionBond.reset();
     state.ramaMode = 1;
     // init() już ustawił iLtype:1 + _gameActive:false — nic więcej tu nie robimy
     state.accumulate = false;
