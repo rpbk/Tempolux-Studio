@@ -2855,6 +2855,8 @@ const GAME_CFG = {
     { r: 0.80, pts: 1, col: 'rgba(150,80,10,0.3)',   label: '1' },
   ],
   CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
+  TPX_GRAV_SCALE:  0.000035, // siła przyciągania TPX→TPX (luxy = masa)
+  TPX_MIN_ENERGY:  50,        // min. energia żeby TPX przyciągał
   TOTAL_ROUNDS:   3,
 };
 
@@ -3012,6 +3014,42 @@ const PhysicsSystem = {
         }
       }
     });
+
+    // ── TPX → TPX przyciąganie (luxy = siła grawitacji) ──
+    // Każdy TPX przyciąga/odpycha inne TPX proporcjonalnie do swoich lumenów.
+    // Aktywny (rzucony) TPX przyciąga mocniej — "łapie" wrogów.
+    // Siła: f = energy * TPX_GRAV_SCALE / d^2  (jak XPT ale słabsze)
+    const TPX_GRAV_SCALE = 0.000035; // bazowa skala — do tuningu
+    const TPX_MIN_ENERGY = 50;        // poniżej tej energii TPX jest "ślepy"
+
+    for (let i = 0; i < activeTpxs.length; i++) {
+      const puller = activeTpxs[i];
+      const bPull  = _phyBodies.get(puller.id);
+      if (!bPull) continue;
+      const energy = EnergySystem.calc(puller);
+      if (energy < TPX_MIN_ENERGY) continue;
+
+      for (let j = 0; j < allTpxs.length; j++) {
+        const target = allTpxs[j];
+        if (target.id === puller.id) continue;
+        const bTarget = _phyBodies.get(target.id);
+        if (!bTarget) continue;
+
+        const dx = puller.props.x - target.props.x;
+        const dy = puller.props.y - target.props.y;
+        const d2 = dx*dx + dy*dy + 0.0001;
+        const d  = Math.sqrt(d2);
+        // Siła maleje z kwadratem odległości, rośnie z energią ciągnącego
+        const str = (energy * TPX_GRAV_SCALE) / d2;
+        // Ciągnie target w stronę pullera
+        bTarget.vx += dx/d * str * t;
+        bTarget.vy += dy/d * str * t;
+        // Uaktywnij target jeśli dostał wystarczający impuls
+        if (!bTarget.active && (Math.abs(bTarget.vx)+Math.abs(bTarget.vy)) > 0.0008) {
+          bTarget.active = true;
+        }
+      }
+    }
 
     // Kolizje: aktywna kula może uderzyć w każdą (aktywną lub stojącą)
     for (let i = 0; i < activeTpxs.length; i++) {
