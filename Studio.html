@@ -2951,6 +2951,31 @@ const GAME_CFG = {
 };
 
 // ── Stan centrum — żyje, rośnie, może zniknąć ──
+// Buduje strefy punktowe: 8 stref, r_max = min(BOARD_W,BOARD_H), r styka boisko
+function buildScoreZones() {
+  const rMax = Math.min(GAME_CFG.BOARD_W, GAME_CFG.BOARD_H) * 0.97; // strefa 1 prawie przy krawędzi
+  const n    = 8;
+  // Kolory: centrum złote → peryferie ciemnoczerwone
+  const cols = [
+    'rgba(255,230,60,0.95)',  // 8 — złoto
+    'rgba(255,190,30,0.85)',  // 7
+    'rgba(255,140,20,0.75)',  // 6
+    'rgba(255,100,15,0.65)',  // 5
+    'rgba(220,70,10,0.55)',   // 4
+    'rgba(180,50,8,0.45)',    // 3
+    'rgba(140,35,6,0.35)',    // 2
+    'rgba(100,25,4,0.25)',    // 1
+  ];
+  // Rosnące r: najmniejsza strefa (8pkt) pierwsza, pętla d<=z.r trafia w centrum
+  GAME_CFG.SCORE_ZONES = [];
+  for (let i = 1; i <= n; i++) {
+    const r   = rMax * i / n;
+    const pts = n + 1 - i;  // i=1→8pkt, i=8→1pkt
+    GAME_CFG.SCORE_ZONES.push({ r, pts, col: cols[i-1], label: String(pts) });
+  }
+}
+buildScoreZones();  // wywołaj na starcie
+
 const CenterBlock = {
   hp:       5.0,    // życie słupka; przy 0 znika
   maxHp:    5.0,
@@ -3019,7 +3044,17 @@ const PhysicsSystem = {
   },
   throw(nodeId, vx, vy) {
     const b = _phyBodies.get(nodeId);
-    if (b) { b.vx = vx; b.vy = vy; b.active = true; }
+    if (!b) return;
+    b.vx = vx; b.vy = vy; b.active = true;
+    const node = ecs.nodes.find(n => n.id === nodeId);
+    if (node) {
+      node._gameActive  = true;
+      node.props.iShape = 1;
+      node.props.iLtype = 2;  // dziura — cząstki wciągane
+      node._limitFrozen = true; // po pierwszym uderzeniu → iLtype:0
+      state.accClear = true;
+      syncECS(false);
+    }
   },
   // Zatrzymaj wszystkie (koniec rzutu)
   freezeAll() {
@@ -3038,7 +3073,7 @@ const PhysicsSystem = {
       const b = _phyBodies.get(n.id);
       return b && b.active;
     });
-    const allTpxs  = ecs.nodes.filter(n => n.type === 'tpx' && n.active);
+    const allTpxs   = ecs.nodes.filter(n => n.type === 'tpx' && n.active && n._gameActive);
     const xpts     = ecs.nodes.filter(n => n.type === 'xpt' && n.active);
 
     // Aktualizuj masy z luksów (words*steps = "cięzkość" kuli)
@@ -3072,7 +3107,7 @@ const PhysicsSystem = {
       const r  = (node.props.iLimitA || 0.18) * 0.9;
       const bx = GAME_CFG.BOARD_W - m;
       const by = GAME_CFG.BOARD_H - m;
-      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; } if (node._limitFrozen) { node.props.iLtype=1; node._limitFrozen=false; }
+      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; } if (node._limitFrozen) { node.props.iLtype=0; node._limitFrozen=false; node._needsRecompute=true; }
       if (node.props.x + r >  bx) { node.props.x =  bx - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y - r < -by) { node.props.y = -by + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y + r >  by) { node.props.y =  by - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
@@ -3089,7 +3124,7 @@ const PhysicsSystem = {
           node.props.y = cny * cbr;
           const vdot = b.vx*cnx + b.vy*cny;
           if (vdot < 0) {
-              if (node._limitFrozen) { node.props.iLtype=1; node._limitFrozen=false; }
+              if (node._limitFrozen) { node.props.iLtype=0; node._limitFrozen=false; node._needsRecompute=true; }
             // Silne odbicie — centrum odpycha mocniej niż ściany
             const bounceStr = 3.2 + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
             b.vx -= 2*vdot*cnx * bounceStr;
@@ -3197,8 +3232,8 @@ const PhysicsSystem = {
     }
 
     const force = Math.min(1, Math.abs(j) * 12);
-    if (nA._limitFrozen) { nA.props.iLtype=1; nA._limitFrozen=false; }
-    if (nB._limitFrozen) { nB.props.iLtype=1; nB._limitFrozen=false; }
+    if (nA._limitFrozen) { nA.props.iLtype=0; nA._limitFrozen=false; nA._needsRecompute=true; }
+    if (nB._limitFrozen) { nB.props.iLtype=0; nB._limitFrozen=false; nB._needsRecompute=true; }
     CollisionFX.onCollision(nA, nB, force);
     EnergySystem.exchange(nA, nB, force);
   },
@@ -3481,8 +3516,8 @@ const ScoreSystem = {
 
     // Każda kula dostaje punkty za strefę w której stoi
     const allBalls = [
-      ...TurnManager.playerBalls(0).map(n=>({n,player:0})),
-      ...TurnManager.playerBalls(1).map(n=>({n,player:1})),
+      ...TurnManager.playerBalls(0).filter(n=>n._gameActive).map(n=>({n,player:0})),
+      ...TurnManager.playerBalls(1).filter(n=>n._gameActive).map(n=>({n,player:1})),
     ];
 
     allBalls.forEach(({n, player}) => {
@@ -3598,6 +3633,7 @@ const GameMaster = {
         n.props.head = Math.round(Math.atan2(dy, dx) * 180/Math.PI + 360) % 360;
       });
     }
+    buildScoreZones();  // przelicz przy starcie (BOARD_W/H mogło się zmienić)
     CenterBlock.reset();
     state.ramaMode = 1;
     ecs.nodes.filter(n=>n.type==='tpx').forEach(n=>{ n.props.iLtype=1; n._limitFrozen=false; });  // odbicie od ścian planszy
