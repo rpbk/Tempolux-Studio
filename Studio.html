@@ -1607,7 +1607,7 @@ function buildList(stack) {
         get:()=>GAME_CFG.BOUNCE_DAMPING,
         set:v=>{ GAME_CFG.BOUNCE_DAMPING=+v.toFixed(2); },
         fmt:v=>v.toFixed(2) },
-      { type:'number', label:'odbicie centrum', step:0.2, min:0, max:12,
+      { type:'number', label:'odbicie centrum', step:0.1, min:0, max:12,
         get:()=>GAME_CFG.BOUNCE_CENTER,
         set:v=>{ GAME_CFG.BOUNCE_CENTER=+v.toFixed(1); },
         fmt:v=>v.toFixed(1) },
@@ -1625,9 +1625,9 @@ function buildList(stack) {
           ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>n.props.alpha=v);
           syncECS(false); },
         fmt:v=>Math.round(v*100)+'%' },
-      { type:'number', label:'grav TPX', step:0.000001, min:-0.005, max:0.005,
+      { type:'number', label:'grav TPX', step:0.0000005, min:-0.003, max:0.003,
         get:()=>GAME_CFG.TPX_GRAV_SCALE,
-        set:v=>{ GAME_CFG.TPX_GRAV_SCALE=+v.toFixed(7); },
+        set:v=>{ GAME_CFG.TPX_GRAV_SCALE=+v.toFixed(8); },
         fmt:v=>{ const s=v*1e6; return (s>=0?'+':'')+s.toFixed(1)+'e-6'; } },
       { type:'number', label:'grav XPT', step:0.01, min:0, max:2,
         get:()=>(() => { const x=ecs.nodes.find(n=>n.type==='xpt'); return x?x.props.gravStr:0; })(),
@@ -1640,8 +1640,7 @@ function buildList(stack) {
       { type:'number', label:'rozmiar TPX', step:0.01, min:0.02, max:0.8,
         get:()=>GAME_CFG.TPX_LIMIT_R,
         set:v=>{ GAME_CFG.TPX_LIMIT_R=+v.toFixed(3);
-          ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>{ n.props.iLimitA=v; });
-          syncECS(false); },
+          TPXState.resetAll(); TPXState.syncAll(); },  // zmiana rozmiaru → reset do idle z nowym r
         fmt:v=>v.toFixed(3) },
       { type:'number', label:'mnożnik masy', step:0.1, min:0.1, max:5.0,
         get:()=>GAME_CFG.MASS_MULT,
@@ -3220,7 +3219,7 @@ const PhysicsSystem = {
           if (vdot < 0) {
               if (node._limitFrozen) TPXState.activate(node);
             // Silne odbicie — centrum odpycha mocniej niż ściany
-            const bounceStr = 3.2 + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
+            const bounceStr = GAME_CFG.BOUNCE_CENTER + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
             b.vx -= 2*vdot*cnx * bounceStr;
             b.vy -= 2*vdot*cny * bounceStr;
             // Kara energetyczna — utrata lumenów (words/steps)
@@ -3640,6 +3639,31 @@ const ScoreSystem = {
   },
 };
 
+/*
+ * ════════════════════════════════════════════════════════
+ * TEMPOLUX GAME — v5 FINAL POLISH
+ * ════════════════════════════════════════════════════════
+ * STANY TPX:
+ *   idle   → iLtype:1 (wall, kula zamknięta)   — nierzucony
+ *   thrown → iLtype:2 (hole, wciąganie)        — właśnie rzucony
+ *   live   → iLtype:0 (off, bez limitu)         — po pierwszym zderzeniu
+ *
+ * ZARZĄDZANIE STANEM: tylko TPXState.set/activate/resetAll
+ *
+ * COLLISION BOND: przy zderzeniu A↔B → wzajemny bond
+ *   gdy blisko (<1.2): wyklucz centralny XPT (drzewka wirują razem)
+ *   gdy daleko: przywróć centralny XPT
+ *
+ * SCORING: 8 stref, r_max=min(BOARD_W,BOARD_H)*0.97
+ *   strefa 8 (centrum) → strefa 1 (krawędź boiska)
+ *   tylko _gameActive TPX liczą się do punktów
+ *
+ * MENU GRY: G → gra ›
+ *   Wszystkie parametry fizyki live-editable:
+ *   siła rzutu, tarcie, odbicia, grawitacje, rozmiar TPX,
+ *   masa, opacity, HP centrum, rozmiary boiska, rundy
+ * ════════════════════════════════════════════════════════
+ */
 // ── Game Master — mózg ──
 const GameMaster = {
   state: GS.OFF,
@@ -3707,7 +3731,9 @@ const GameMaster = {
   },
 
   _setup() {
-    PhysicsSystem.init();
+    PhysicsSystem.init();  // → TPXState.resetAll() → idle dla wszystkich TPX
+    state.accClear = true;
+    syncECS(false);           // natychmiastowy sync GPU po reset limitów
     TurnManager.resetRound();
     const asp = (canvas.width / canvas.height) || 1.77;
     // Diamond (romb) — 4 kule w kształcie rombu po każdej stronie
