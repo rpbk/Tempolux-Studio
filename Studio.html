@@ -2855,7 +2855,7 @@ const GAME_CFG = {
     { r: 0.80, pts: 1, col: 'rgba(150,80,10,0.3)',   label: '1' },
   ],
   CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
-  TPX_GRAV_SCALE:  0.0000008, // siła przyciągania TPX→TPX — subtelne ciągnienie
+  TPX_GRAV_SCALE:  0.000015,  // softened gravity — plateau przy bliskim kontakcie
   TPX_MIN_ENERGY:  300,       // min. energia żeby TPX przyciągał (wysoki próg)
   TOTAL_ROUNDS:   3,
 };
@@ -3037,10 +3037,11 @@ const PhysicsSystem = {
 
         const dx = puller.props.x - target.props.x;
         const dy = puller.props.y - target.props.y;
-        const d2 = dx*dx + dy*dy + 0.0001;
-        const d  = Math.sqrt(d2);
-        // Siła maleje z kwadratem odległości, rośnie z energią ciągnącego
-        const str = (energy * TPX_GRAV_SCALE) / d2;
+        const d  = Math.sqrt(dx*dx + dy*dy) + 0.0001;
+        // Softened gravity: 1/(d+s)^2 zamiast 1/d^2 — brak eksplozji przy bliskim kontakcie
+        // s=0.35 daje plateau poniżej d<0.35, szerokie pole powyżej
+        const soft = d + 0.35;
+        const str = (energy * TPX_GRAV_SCALE) / (soft * soft);
         // Ciągnie target w stronę pullera
         bTarget.vx += dx/d * str * t;
         bTarget.vy += dy/d * str * t;
