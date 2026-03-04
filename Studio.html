@@ -2855,8 +2855,8 @@ const GAME_CFG = {
     { r: 0.80, pts: 1, col: 'rgba(150,80,10,0.3)',   label: '1' },
   ],
   CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
-  TPX_GRAV_SCALE:  0.000035, // siła przyciągania TPX→TPX (luxy = masa)
-  TPX_MIN_ENERGY:  50,        // min. energia żeby TPX przyciągał
+  TPX_GRAV_SCALE:  0.0000008, // siła przyciągania TPX→TPX — subtelne ciągnienie
+  TPX_MIN_ENERGY:  300,       // min. energia żeby TPX przyciągał (wysoki próg)
   TOTAL_ROUNDS:   3,
 };
 
@@ -2995,7 +2995,7 @@ const PhysicsSystem = {
           const vdot = b.vx*cnx + b.vy*cny;
           if (vdot < 0) {
             // Silne odbicie — centrum odpycha mocniej niż ściany
-            const bounceStr = 0.85 + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.1;
+            const bounceStr = 3.2 + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
             b.vx -= 2*vdot*cnx * bounceStr;
             b.vy -= 2*vdot*cny * bounceStr;
             // Kara energetyczna — utrata lumenów (words/steps)
@@ -3019,8 +3019,8 @@ const PhysicsSystem = {
     // Każdy TPX przyciąga/odpycha inne TPX proporcjonalnie do swoich lumenów.
     // Aktywny (rzucony) TPX przyciąga mocniej — "łapie" wrogów.
     // Siła: f = energy * TPX_GRAV_SCALE / d^2  (jak XPT ale słabsze)
-    const TPX_GRAV_SCALE = 0.000035; // bazowa skala — do tuningu
-    const TPX_MIN_ENERGY = 50;        // poniżej tej energii TPX jest "ślepy"
+    const TPX_GRAV_SCALE = GAME_CFG.TPX_GRAV_SCALE;
+    const TPX_MIN_ENERGY = GAME_CFG.TPX_MIN_ENERGY;
 
     for (let i = 0; i < activeTpxs.length; i++) {
       const puller = activeTpxs[i];
@@ -3045,7 +3045,7 @@ const PhysicsSystem = {
         bTarget.vx += dx/d * str * t;
         bTarget.vy += dy/d * str * t;
         // Uaktywnij target jeśli dostał wystarczający impuls
-        if (!bTarget.active && (Math.abs(bTarget.vx)+Math.abs(bTarget.vy)) > 0.0008) {
+        if (!bTarget.active && (Math.abs(bTarget.vx)+Math.abs(bTarget.vy)) > 0.006) {
           bTarget.active = true;
         }
       }
