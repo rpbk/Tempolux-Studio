@@ -3731,30 +3731,22 @@ const GameMaster = {
   },
 
   _setup() {
-    PhysicsSystem.init();  // → TPXState.resetAll() → idle dla wszystkich TPX
-    state.accClear = true;
-    syncECS(false);           // natychmiastowy sync GPU po reset limitów
+    PhysicsSystem.init();
     TurnManager.resetRound();
     const asp = (canvas.width / canvas.height) || 1.77;
-    // Diamond (romb) — 4 kule w kształcie rombu po każdej stronie
-    // P1: lewy romb, P2: prawy romb
-    // Formulaiczne pozycje — romb oparty na BOARD_W/H
-    const cx   = GAME_CFG.BOARD_W * 0.78;  // offset X od centrum
-    const rr   = GAME_CFG.BOARD_H * 0.22;  // promień rombu
-    // Romb: górny, lewy, prawy, dolny — skierowane ku środkowi
+    const cx   = GAME_CFG.BOARD_W * 0.78;
+    const rr   = GAME_CFG.BOARD_H * 0.22;
     const makeDiamond = (sx) => [
-      [sx,        rr   ],   // góra
-      [sx - rr,   0    ],   // lewy (środkowy)
-      [sx + rr,   0    ],   // prawy (środkowy)
-      [sx,       -rr   ],   // dół
+      [sx,        rr   ],
+      [sx - rr,   0    ],
+      [sx + rr,   0    ],
+      [sx,       -rr   ],
     ];
     const diamondP0 = makeDiamond(-cx);
     const diamondP1 = makeDiamond( cx);
     TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=diamondP0[i][0]; n.props.y=diamondP0[i][1]; });
     TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x=diamondP1[i][0]; n.props.y=diamondP1[i][1]; });
-    // Rozmiar limitu + headingi
-    ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>{ n.props.iLimitA = GAME_CFG.TPX_LIMIT_R; });
-    // Headingi TPX skierowane w stronę centrum (XPT cel)
+    // Headingi w stronę centrum
     const xptCel = ecs.nodes.filter(n=>n.type==='xpt'&&n.active)[0];
     if (xptCel) {
       ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n => {
@@ -3766,9 +3758,11 @@ const GameMaster = {
     CenterBlock.reset();
     CollisionBond.reset();
     state.ramaMode = 1;
-    // init() już ustawił iLtype:1 + _gameActive:false — nic więcej tu nie robimy
     state.accumulate = false;
+    // OSTATNIE — nadpisz limity po wszystkich zmianach props
+    TPXState.resetAll();
     state.accClear = true;
+    syncECS(false);
     this.needsSync = true; this.needsRecompute = true;
     this._go(GS.AIMING);
   },
