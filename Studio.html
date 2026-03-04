@@ -3556,18 +3556,18 @@ const GameMaster = {
     const asp = (canvas.width / canvas.height) || 1.77;
     // Diamond (romb) — 4 kule w kształcie rombu po każdej stronie
     // P1: lewy romb, P2: prawy romb
-    const diamondP0 = [
-      [-2.2,  0.0 ],   // top
-      [-2.45,-0.38],   // lewy
-      [-1.95,-0.38],   // prawy
-      [-2.2, -0.76],   // bottom
+    // Formulaiczne pozycje — romb oparty na BOARD_W/H
+    const cx   = GAME_CFG.BOARD_W * 0.78;  // offset X od centrum
+    const rr   = GAME_CFG.BOARD_H * 0.22;  // promień rombu
+    // Romb: górny, lewy, prawy, dolny — skierowane ku środkowi
+    const makeDiamond = (sx) => [
+      [sx,        rr   ],   // góra
+      [sx - rr,   0    ],   // lewy (środkowy)
+      [sx + rr,   0    ],   // prawy (środkowy)
+      [sx,       -rr   ],   // dół
     ];
-    const diamondP1 = [
-      [ 2.2,  0.0 ],
-      [ 1.95,-0.38],
-      [ 2.45,-0.38],
-      [ 2.2, -0.76],
-    ];
+    const diamondP0 = makeDiamond(-cx);
+    const diamondP1 = makeDiamond( cx);
     TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=diamondP0[i][0]; n.props.y=diamondP0[i][1]; });
     TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x=diamondP1[i][0]; n.props.y=diamondP1[i][1]; });
     // Headingi TPX skierowane w stronę centrum (XPT cel)
@@ -3687,6 +3687,32 @@ const GameMaster = {
     const w2sr = r => r * state.zoom / asp * W / 2;
     const tpxNodes = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
 
+    // ── Board — narożniki + linia środkowa ──
+    {
+      const bw = GAME_CFG.BOARD_W, bh = GAME_CFG.BOARD_H;
+      const corners = [[-bw,-bh],[-bw,bh],[bw,bh],[bw,-bh]];
+      const cs = Math.min(W,H) * 0.042; // długość ramion narożnika w px
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([]);
+      // Narożniki — L-kształt
+      corners.forEach(([wx,wy]) => {
+        const [sx,sy] = w2s(wx,wy);
+        const dx = wx < 0 ? cs : -cs;
+        const dy = wy < 0 ? cs : -cs;
+        ctx.beginPath();
+        ctx.moveTo(sx+dx, sy); ctx.lineTo(sx,sy); ctx.lineTo(sx, sy+dy);
+        ctx.stroke();
+      });
+      // Linia środkowa — delikatna pionowa
+      const [mx,mt] = w2s(0, bh), [,mb] = w2s(0,-bh);
+      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6,8]);
+      ctx.beginPath(); ctx.moveTo(mx,mt); ctx.lineTo(mx,mb); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // ── Strefy punktowe + centrum slupek ──
     const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
     const targetXpt = xptActive[GAME_CFG.TARGET_XPT_IDX];
@@ -3787,24 +3813,44 @@ const GameMaster = {
       }
     }
 
-    // ── Obwodki TPX w kolorach graczy ──
+    // ── Obwodki TPX — aktywne = kula, nieaktywne = ghost ──
     tpxNodes.forEach((node, i) => {
-      const isP0 = i < GAME_CFG.BALLS_PER_PLAYER;
-      const pcol     = isP0 ? '#ff3333' : '#2299ff';
-      const pcolFade = isP0 ? 'rgba(255,51,51,' : 'rgba(34,153,255,';
-      const isActive = _phyBodies.get(node.id)?.active;
-      const isAiming = node.id === AimingSystem.nodeId && AimingSystem.active;
+      const isP0       = i < GAME_CFG.BALLS_PER_PLAYER;
+      const pcol       = isP0 ? '#ff3333' : '#2299ff';
+      const pcolFade   = isP0 ? 'rgba(255,51,51,' : 'rgba(34,153,255,';
+      const isPhysActive = _phyBodies.get(node.id)?.active;   // w ruchu
+      const isGameActive = node._gameActive;                   // rzucony
+      const isAiming     = node.id === AimingSystem.nodeId && AimingSystem.active;
       const [nx2,ny2] = w2s(node.props.x, node.props.y);
       const nr = Math.max(8, w2sr(node.props.iLimitA||0.18));
 
+      if (!isGameActive) {
+        // GHOST — nierzucony: mały krzyżyk, bez kółka, fade
+        ctx.strokeStyle = pcolFade+'0.22)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2,3]);
+        ctx.beginPath(); ctx.arc(nx2, ny2, nr*0.55, 0, Math.PI*2); ctx.stroke();
+        ctx.setLineDash([]);
+        // Numer kuli (która kolejna)
+        const ballIdx = i % GAME_CFG.BALLS_PER_PLAYER;
+        const thrown  = TurnManager.ballsThrown[isP0?0:1];
+        if (ballIdx >= thrown) {
+          ctx.font = '8px Menlo,monospace';
+          ctx.fillStyle = pcolFade+'0.3)';
+          ctx.fillText(ballIdx - thrown + 1, nx2-3, ny2+3);
+        }
+        return;
+      }
+
+      // AKTYWNA kula — pełna obwódka
       ctx.beginPath(); ctx.arc(nx2, ny2, nr, 0, Math.PI*2);
-      ctx.strokeStyle = isAiming ? pcol : (isActive ? pcolFade+'0.8)' : pcolFade+'0.35)');
-      ctx.lineWidth = isAiming ? 3 : (isActive ? 1.8 : 1);
+      ctx.strokeStyle = isAiming ? pcol : (isPhysActive ? pcolFade+'0.85)' : pcolFade+'0.5)');
+      ctx.lineWidth   = isAiming ? 3 : (isPhysActive ? 2 : 1.2);
       ctx.setLineDash([]); ctx.stroke();
 
-      if (isAiming || isActive) {
+      if (isAiming || isPhysActive) {
         ctx.font = '9px Menlo,monospace';
-        ctx.fillStyle = isAiming ? pcol : pcolFade+'0.65)';
+        ctx.fillStyle = isAiming ? pcol : pcolFade+'0.7)';
         ctx.fillText(node.name, nx2 + nr + 3, ny2 + 4);
       }
     });
@@ -3935,20 +3981,7 @@ const GameModal = {
   hide() { if (this.el) this.el.style.display = 'none'; },
 };
 
-// ── Przycisk START gry w overlay ──
-const _gameBtnEl = (() => {
-  const btn = document.createElement('button');
-  btn.textContent = '▶ START GRA';
-  btn.style.cssText = 'position:fixed;bottom:12px;right:12px;z-index:9999;padding:7px 14px;' +
-    'background:#1a1a2e;border:1px solid #ef4444;color:#ef4444;font:bold 11px Menlo,monospace;' +
-    'border-radius:6px;cursor:pointer;opacity:0.85;';
-  btn.addEventListener('click', () => {
-    GameMaster.start();
-    btn.textContent = '↺ RESET';
-  });
-  document.body.appendChild(btn);
-  return btn;
-})();
+// ── Start gry przez menu G ──
 
 // ══════════════════════════════════════════════════════════════════════
 reinitGPU(MAX_PTS); // first init
