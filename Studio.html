@@ -716,7 +716,7 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
-  panX:0, panY:0, zoom:0.48, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
+  panX:0, panY:0, zoom:0.37, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -1369,13 +1369,13 @@ function syncECS(doCompute = false) {
 
   // Rama: globalna granica viewportu — lm slot 15 (last, overrides if active)
   if (state.ramaMode > 0) {
-    const asp = canvas.width / canvas.height;
     const l = engine.limits[15];
-    l.active=true; l.shape=255; // AABB special case (Rama)
+    l.active=true; l.shape=255;
     l.type=state.ramaMode;
-    l.limitA = asp / state.zoom;
-    l.limitB = 1.0 / state.zoom;
-    l.x = -state.panX; l.y = -state.panY;
+    // Stały rozmiar planszy — niezależny od zoom/pan!
+    l.limitA = GAME_CFG.BOARD_W;
+    l.limitB = GAME_CFG.BOARD_H;
+    l.x = 0; l.y = 0;
   }
 
   // Map XPT → grav slots
@@ -2833,6 +2833,8 @@ const GAME_CFG = {
   BOUNCE_DAMPING:         0.58,
   SETTLE_SPEED:           0.00008,
   BOARD_MARGIN:           0.04,
+  BOARD_W:                2.6,   // połowa szerokości planszy (stała, niezależna od zoom)
+  BOARD_H:                1.55,  // połowa wysokości planszy
   COLLISION_RESTITUTION:  0.78,
   ENERGY_TRANSFER_RATE:   0.25,
   FX_LIMIT_FLASH_MULT:    1.35,   // mniejszy flash — jak bumper pinball
@@ -2849,10 +2851,10 @@ const GAME_CFG = {
   SETTLE_WAIT_MS:         350,
   // Strefy punktowe wokół celu (promień w j.u. → punkty)
   SCORE_ZONES: [
-    { r: 0.12, pts: 5, col: 'rgba(255,220,50,0.8)',  label: '5' },
-    { r: 0.28, pts: 3, col: 'rgba(255,160,30,0.6)',  label: '3' },
-    { r: 0.50, pts: 2, col: 'rgba(200,100,20,0.45)', label: '2' },
-    { r: 0.80, pts: 1, col: 'rgba(150,80,10,0.3)',   label: '1' },
+    { r: 0.14, pts: 5, col: 'rgba(255,220,50,0.9)',  label: '5' },
+    { r: 0.32, pts: 3, col: 'rgba(255,160,30,0.7)',  label: '3' },
+    { r: 0.60, pts: 2, col: 'rgba(200,100,20,0.55)', label: '2' },
+    { r: 1.00, pts: 1, col: 'rgba(150,80,10,0.35)',  label: '1' },
   ],
   CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
   TPX_GRAV_SCALE:  0.000015,  // softened gravity — plateau przy bliskim kontakcie
@@ -2971,16 +2973,15 @@ const PhysicsSystem = {
       node.props.x += b.vx * t;
       node.props.y += b.vy * t;
 
-      // Granice planszy
-      const m = GAME_CFG.BOARD_MARGIN;
-      const r = (node.props.iLimitA || 0.18) * 0.9;
-      const asp = (canvas.width / canvas.height) || 1.77;
-      const bx = asp / state.zoom;
-      const by = 1.0 / state.zoom;
-      if (node.props.x - r < -bx + m) { node.props.x = -bx + m + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
-      if (node.props.x + r >  bx - m) { node.props.x =  bx - m - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
-      if (node.props.y - r < -by + m) { node.props.y = -by + m + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
-      if (node.props.y + r >  by - m) { node.props.y =  by - m - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
+      // Granice planszy — STAŁE, niezależne od zoom
+      const m  = GAME_CFG.BOARD_MARGIN;
+      const r  = (node.props.iLimitA || 0.18) * 0.9;
+      const bx = GAME_CFG.BOARD_W - m;
+      const by = GAME_CFG.BOARD_H - m;
+      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
+      if (node.props.x + r >  bx) { node.props.x =  bx - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
+      if (node.props.y - r < -by) { node.props.y = -by + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
+      if (node.props.y + r >  by) { node.props.y =  by - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
 
       // Blokada centrum — żywy słupek z HP
       const effectR = CenterBlock.effectiveR();
@@ -3033,7 +3034,7 @@ const PhysicsSystem = {
         const target = allTpxs[j];
         if (target.id === puller.id) continue;
         const bTarget = _phyBodies.get(target.id);
-        if (!bTarget) continue;
+        if (!bTarget || !bTarget.active) continue;  // tylko rzucone, nie stojące!
 
         const dx = puller.props.x - target.props.x;
         const dy = puller.props.y - target.props.y;
@@ -3472,9 +3473,22 @@ const GameMaster = {
     PhysicsSystem.init();
     TurnManager.resetRound();
     const asp = (canvas.width / canvas.height) || 1.77;
-    const startX = asp * 1.05;  // szerzej
-    TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=-startX; n.props.y=-0.6+i*0.4; });
-    TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x= startX; n.props.y=-0.6+i*0.4; });
+    // Diamond (romb) — 4 kule w kształcie rombu po każdej stronie
+    // P1: lewy romb, P2: prawy romb
+    const diamondP0 = [
+      [-2.2,  0.0 ],   // top
+      [-2.45,-0.38],   // lewy
+      [-1.95,-0.38],   // prawy
+      [-2.2, -0.76],   // bottom
+    ];
+    const diamondP1 = [
+      [ 2.2,  0.0 ],
+      [ 1.95,-0.38],
+      [ 2.45,-0.38],
+      [ 2.2, -0.76],
+    ];
+    TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=diamondP0[i][0]; n.props.y=diamondP0[i][1]; });
+    TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x=diamondP1[i][0]; n.props.y=diamondP1[i][1]; });
     // Headingi TPX skierowane w stronę centrum (XPT cel)
     const xptCel = ecs.nodes.filter(n=>n.type==='xpt'&&n.active)[0];
     if (xptCel) {
@@ -3484,6 +3498,7 @@ const GameMaster = {
       });
     }
     CenterBlock.reset();
+    state.ramaMode = 1;  // odbicie od ścian planszy
     state.accumulate = false;
     state.accClear = true;
     this.needsSync = true; this.needsRecompute = true;
@@ -3590,6 +3605,21 @@ const GameMaster = {
     const w2sr = r => r * state.zoom / asp * W / 2;
     const tpxNodes = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
 
+    // ── Ramka planszy ──
+    {
+      const [bx1,by1] = w2s(-GAME_CFG.BOARD_W, -GAME_CFG.BOARD_H);
+      const [bx2,by2] = w2s( GAME_CFG.BOARD_W,  GAME_CFG.BOARD_H);
+      ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=1.5;
+      ctx.setLineDash([8,6]);
+      ctx.strokeRect(bx1, by2, bx2-bx1, by1-by2);
+      ctx.setLineDash([]);
+      // Linia środkowa
+      const [mx1] = w2s(0, -GAME_CFG.BOARD_H);
+      const [mx2, my2] = w2s(0,  GAME_CFG.BOARD_H);
+      ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=1;
+      ctx.beginPath(); ctx.moveTo(mx1,by2); ctx.lineTo(mx2,by1); ctx.stroke();
+    }
+
     // ── Strefy punktowe + centrum slupek ──
     const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
     const targetXpt = xptActive[GAME_CFG.TARGET_XPT_IDX];
@@ -3648,19 +3678,46 @@ const GameMaster = {
         ctx.fillText('☠', tx-4, ty+4);
       }
 
-      // Zabarw TPX które stoją w strefie
-      tpxNodes.forEach(node => {
+      // Zabarw TPX + pokaż live punkty przy każdej kuli
+      tpxNodes.forEach((node, ni) => {
         const dx=node.props.x-targetXpt.props.x, dy=node.props.y-targetXpt.props.y;
         const d = Math.sqrt(dx*dx+dy*dy);
-        let zoneCol = null;
-        for (const z of GAME_CFG.SCORE_ZONES) { if (d<=z.r) { zoneCol=z.col; break; } }
-        if (!zoneCol) return;
+        let zoneCol = null, zonePts = 0;
+        for (const z of GAME_CFG.SCORE_ZONES) { if (d<=z.r) { zoneCol=z.col; zonePts=z.pts; break; } }
         const [nx2,ny2] = w2s(node.props.x, node.props.y);
         const nr = Math.max(8, w2sr(node.props.iLimitA||0.18));
-        ctx.beginPath(); ctx.arc(nx2,ny2,nr+4,0,Math.PI*2);
-        ctx.strokeStyle = zoneCol; ctx.lineWidth = 2;
-        ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
+        if (zoneCol) {
+          ctx.beginPath(); ctx.arc(nx2,ny2,nr+4,0,Math.PI*2);
+          ctx.strokeStyle = zoneCol; ctx.lineWidth = 2.5;
+          ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
+          // Badge punktowy nad kulą
+          ctx.font = 'bold 11px Menlo,monospace';
+          ctx.fillStyle = zoneCol;
+          ctx.shadowColor='rgba(0,0,0,0.9)'; ctx.shadowBlur=4;
+          ctx.fillText(`+${zonePts}`, nx2 - 6, ny2 - nr - 6);
+          ctx.shadowBlur=0;
+        }
       });
+
+      // Live wynik rundy (ile punktów TERAZ, bez zatwierdzenia)
+      let liveP0=0, liveP1=0;
+      tpxNodes.forEach((node,ni) => {
+        const dx=node.props.x-targetXpt.props.x, dy=node.props.y-targetXpt.props.y;
+        const d=Math.sqrt(dx*dx+dy*dy);
+        for (const z of GAME_CFG.SCORE_ZONES) {
+          if (d<=z.r) { if(ni<GAME_CFG.BALLS_PER_PLAYER) liveP0+=z.pts; else liveP1+=z.pts; break; }
+        }
+      });
+      if (liveP0>0 || liveP1>0) {
+        ctx.font='bold 11px Menlo,monospace';
+        ctx.shadowColor='rgba(0,0,0,0.9)'; ctx.shadowBlur=4;
+        const [tx2,ty2] = [tx,ty];
+        ctx.fillStyle='rgba(255,80,80,0.9)';
+        ctx.fillText(`P1: +${liveP0}`, tx2-38, ty2 - w2sr(GAME_CFG.SCORE_ZONES.at(-1).r) - 8);
+        ctx.fillStyle='rgba(50,160,255,0.9)';
+        ctx.fillText(`P2: +${liveP1}`, tx2+4, ty2 - w2sr(GAME_CFG.SCORE_ZONES.at(-1).r) - 8);
+        ctx.shadowBlur=0;
+      }
     }
 
     // ── Obwodki TPX w kolorach graczy ──
