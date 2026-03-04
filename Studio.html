@@ -1595,26 +1595,40 @@ function buildList(stack) {
         act:{ fn: () => { if(GameMaster.state !== 'off') { GameMaster._gameOver(); } } } },
     ]);
     push([
-      { type:'number', label:'siła rzutu', step:0.005, min:0.01, max:0.5,
+      { type:'number', label:'siła rzutu', step:0.01, min:0.01, max:1.0,
         get:()=>GAME_CFG.AIM_POWER_MAX,
         set:v=>{ GAME_CFG.AIM_POWER_MAX=+v.toFixed(3); },
         fmt:v=>v.toFixed(3) },
-      { type:'number', label:'tarcie', step:0.001, min:0.9, max:0.999,
+      { type:'number', label:'tarcie', step:0.002, min:0.85, max:1.0,
         get:()=>GAME_CFG.FRICTION,
         set:v=>{ GAME_CFG.FRICTION=+v.toFixed(4); },
         fmt:v=>v.toFixed(3) },
-      { type:'number', label:'odbicie ścian', step:0.05, min:0, max:1,
+      { type:'number', label:'odbicie ścian', step:0.05, min:0, max:2,
         get:()=>GAME_CFG.BOUNCE_DAMPING,
         set:v=>{ GAME_CFG.BOUNCE_DAMPING=+v.toFixed(2); },
+        fmt:v=>v.toFixed(2) },
+      { type:'number', label:'odbicie centrum', step:0.2, min:0, max:12,
+        get:()=>GAME_CFG.BOUNCE_CENTER,
+        set:v=>{ GAME_CFG.BOUNCE_CENTER=+v.toFixed(1); },
+        fmt:v=>v.toFixed(1) },
+      { type:'number', label:'zderzenia TPX', step:0.1, min:-1, max:3,
+        get:()=>GAME_CFG.BOUNCE_TPX,
+        set:v=>{ GAME_CFG.BOUNCE_TPX=+v.toFixed(2); },
         fmt:v=>v.toFixed(2) },
       { type:'number', label:'sprężystość', step:0.05, min:0, max:1,
         get:()=>GAME_CFG.COLLISION_RESTITUTION,
         set:v=>{ GAME_CFG.COLLISION_RESTITUTION=+v.toFixed(2); },
         fmt:v=>v.toFixed(2) },
-      { type:'number', label:'grav TPX', step:0.00000005, min:0, max:0.001,
+      { type:'number', label:'opacity', step:0.05, min:0, max:1,
+        get:()=>GAME_CFG.GAME_ALPHA,
+        set:v=>{ GAME_CFG.GAME_ALPHA=+v.toFixed(2);
+          ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>n.props.alpha=v);
+          syncECS(false); },
+        fmt:v=>Math.round(v*100)+'%' },
+      { type:'number', label:'grav TPX', step:0.000001, min:-0.005, max:0.005,
         get:()=>GAME_CFG.TPX_GRAV_SCALE,
-        set:v=>{ GAME_CFG.TPX_GRAV_SCALE=+v.toFixed(8); },
-        fmt:v=>v.toExponential(1) },
+        set:v=>{ GAME_CFG.TPX_GRAV_SCALE=+v.toFixed(7); },
+        fmt:v=>{ const s=v*1e6; return (s>=0?'+':'')+s.toFixed(1)+'e-6'; } },
       { type:'number', label:'grav XPT', step:0.01, min:0, max:2,
         get:()=>(() => { const x=ecs.nodes.find(n=>n.type==='xpt'); return x?x.props.gravStr:0; })(),
         set:v=>{ ecs.nodes.filter(n=>n.type==='xpt').forEach(n=>n.props.gravStr=+v.toFixed(2)); syncECS(false); },
@@ -1623,6 +1637,16 @@ function buildList(stack) {
         get:()=>GAME_CFG.THROW_DURATION_MS/1000,
         set:v=>{ GAME_CFG.THROW_DURATION_MS=Math.round(v*1000); },
         fmt:v=>v.toFixed(1)+'s' },
+      { type:'number', label:'rozmiar TPX', step:0.01, min:0.02, max:0.8,
+        get:()=>GAME_CFG.TPX_LIMIT_R,
+        set:v=>{ GAME_CFG.TPX_LIMIT_R=+v.toFixed(3);
+          ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>{ n.props.iLimitA=v; });
+          syncECS(false); },
+        fmt:v=>v.toFixed(3) },
+      { type:'number', label:'mnożnik masy', step:0.1, min:0.1, max:5.0,
+        get:()=>GAME_CFG.MASS_MULT,
+        set:v=>{ GAME_CFG.MASS_MULT=+v.toFixed(2); },
+        fmt:v=>v.toFixed(2) },
       { type:'number', label:'HP centrum', step:1, min:1, max:20,
         get:()=>CenterBlock.maxHp,
         set:v=>{ CenterBlock.maxHp=Math.round(v); CenterBlock.hp=Math.min(CenterBlock.hp,v); },
@@ -2919,6 +2943,11 @@ function updateUniforms(baseWord) {
 const GAME_CFG = {
   FRICTION:               0.978,  // więcej tarcia = szybszy oddech
   BOUNCE_DAMPING:         0.38,  // mniej odbicia
+  BOUNCE_CENTER:          3.2,
+  MASS_MULT:              1.0,    // globalny mnożnik masy
+  GAME_ALPHA:             0.6,    // opacity TPX w grze
+  TPX_LIMIT_R:            0.18,   // promień limitu wszystkich TPX w grze
+  BOUNCE_TPX:             0.65,   // sprężystość zderzenia TPX-TPX
   SETTLE_SPEED:           0.00008,
   BOARD_MARGIN:           0.04,
   BOARD_W:                2.6,   // połowa szerokości planszy (stała, niezależna od zoom)
@@ -3079,7 +3108,7 @@ const PhysicsSystem = {
     // Aktualizuj masy z luksów (words*steps = "cięzkość" kuli)
     allTpxs.forEach(node => {
       const b = _phyBodies.get(node.id);
-      if (b) b.mass = Math.max(0.1, (node.props.words * node.props.steps) / 384); // normalizacja: 32*12=384 → masa=1.0
+      if (b) b.mass = Math.max(0.1, (node.props.words * node.props.steps) / 384 * GAME_CFG.MASS_MULT); // normalizacja: 32*12=384 → masa=1.0
     });
 
     activeTpxs.forEach(node => {
@@ -3175,8 +3204,13 @@ const PhysicsSystem = {
         const str = (energy * TPX_GRAV_SCALE) / (soft * soft);
         // Ciągnie target — im cięższy (więcej luksów) tym trudniej go ruszyć
         const tMass = bTarget.mass || 1.0;
-        bTarget.vx += dx/d * str * t / tMass;
-        bTarget.vy += dy/d * str * t / tMass;
+        // Własny team = odpychanie, wrogi = przyciąganie
+        const _tpxAll = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
+        const pi = _tpxAll.indexOf(puller) < GAME_CFG.BALLS_PER_PLAYER ? 0 : 1;
+        const ti = _tpxAll.indexOf(target) < GAME_CFG.BALLS_PER_PLAYER ? 0 : 1;
+        const sign = (pi === ti) ? -1 : 1;
+        bTarget.vx += sign * dx/d * str * t / tMass;
+        bTarget.vy += sign * dy/d * str * t / tMass;
         // Uaktywnij target jeśli dostał wystarczający impuls
         if (!bTarget.active && (Math.abs(bTarget.vx)+Math.abs(bTarget.vy)) > 0.006) {
           bTarget.active = true;
@@ -3223,7 +3257,7 @@ const PhysicsSystem = {
     const mA = bA.mass || 1.0;
     const mB = bB.mass || 1.0;
     const invMassSum = bBactive ? (1/mA + 1/mB) : (1/mA);  // stojąca = nieskończona masa dla pushback
-    const j = -(1 + GAME_CFG.COLLISION_RESTITUTION) * vRel / invMassSum;
+    const j = -(1 + GAME_CFG.BOUNCE_TPX) * vRel / invMassSum;
     bA.vx -= (j / mA) * nx;  bA.vy -= (j / mA) * ny;
     bB.vx += (j / mB) * nx * (bBactive ? 1 : 0.75);
     bB.vy += (j / mB) * ny * (bBactive ? 1 : 0.75);
@@ -3625,6 +3659,8 @@ const GameMaster = {
     const diamondP1 = makeDiamond( cx);
     TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=diamondP0[i][0]; n.props.y=diamondP0[i][1]; });
     TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x=diamondP1[i][0]; n.props.y=diamondP1[i][1]; });
+    // Rozmiar limitu + headingi
+    ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>{ n.props.iLimitA = GAME_CFG.TPX_LIMIT_R; });
     // Headingi TPX skierowane w stronę centrum (XPT cel)
     const xptCel = ecs.nodes.filter(n=>n.type==='xpt'&&n.active)[0];
     if (xptCel) {
@@ -3636,7 +3672,7 @@ const GameMaster = {
     buildScoreZones();  // przelicz przy starcie (BOARD_W/H mogło się zmienić)
     CenterBlock.reset();
     state.ramaMode = 1;
-    ecs.nodes.filter(n=>n.type==='tpx').forEach(n=>{ n.props.iLtype=1; n._limitFrozen=false; });  // odbicie od ścian planszy
+    // init() już ustawił iLtype:1 + _gameActive:false — nic więcej tu nie robimy
     state.accumulate = false;
     state.accClear = true;
     this.needsSync = true; this.needsRecompute = true;
@@ -4024,8 +4060,7 @@ function loop() {
   // ── GAME TICK ──
   GameMaster.tick(now);
   if (GameMaster.needsSync) {
-    // Fizyka poruszyła węzły — zawsze pełny recompute (words=28,steps=8 = szybkie)
-    // accClear=true żeby nie było smug z poprzedniej pozycji
+    ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>{ n.props.alpha=GAME_CFG.GAME_ALPHA; });
     state.accClear = true;
     syncECS(true);
   }
