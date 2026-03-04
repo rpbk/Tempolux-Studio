@@ -651,28 +651,28 @@ const ecs = {
     { id:'n100', type:'tpx', active:true, name:'P1-A',
       props:{ bits:0, seed:1836311903, words:32, steps:12, stepLen:0.04,
               angle:90, twist:false, resetH:false, pulsar:false,
-              x:-1.8, y:-0.6, head:0,
+              x:-2.2, y:-0.6, head:0,
               drawMode:0, colMode:3, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n101', type:'tpx', active:true, name:'P1-B',
       props:{ bits:0, seed:2654435761, words:32, steps:12, stepLen:0.04,
               angle:90, twist:false, resetH:false, pulsar:false,
-              x:-1.8, y:-0.2, head:0,
+              x:-2.2, y:-0.2, head:0,
               drawMode:0, colMode:3, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n102', type:'tpx', active:true, name:'P1-C',
       props:{ bits:0, seed:1234567891, words:32, steps:12, stepLen:0.04,
               angle:90, twist:false, resetH:false, pulsar:false,
-              x:-1.8, y:0.2, head:0,
+              x:-2.2, y:0.2, head:0,
               drawMode:0, colMode:3, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n103', type:'tpx', active:true, name:'P1-D',
       props:{ bits:0, seed:9876543210, words:32, steps:12, stepLen:0.04,
               angle:90, twist:false, resetH:false, pulsar:false,
-              x:-1.8, y:0.6, head:0,
+              x:-2.2, y:0.6, head:0,
               drawMode:0, colMode:3, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
@@ -680,28 +680,28 @@ const ecs = {
     { id:'n104', type:'tpx', active:true, name:'P2-A',
       props:{ bits:0, seed:3141592653, words:32, steps:12, stepLen:0.04,
               angle:270, twist:false, resetH:false, pulsar:false,
-              x:1.8, y:-0.6, head:0,
+              x:2.2, y:-0.6, head:0,
               drawMode:0, colMode:6, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n105', type:'tpx', active:true, name:'P2-B',
       props:{ bits:0, seed:2718281828, words:32, steps:12, stepLen:0.04,
               angle:270, twist:false, resetH:false, pulsar:false,
-              x:1.8, y:-0.2, head:0,
+              x:2.2, y:-0.2, head:0,
               drawMode:0, colMode:6, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n106', type:'tpx', active:true, name:'P2-C',
       props:{ bits:0, seed:1618033988, words:32, steps:12, stepLen:0.04,
               angle:270, twist:false, resetH:false, pulsar:false,
-              x:1.8, y:0.2, head:0,
+              x:2.2, y:0.2, head:0,
               drawMode:0, colMode:6, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n107', type:'tpx', active:true, name:'P2-D',
       props:{ bits:0, seed:5772156649, words:32, steps:12, stepLen:0.04,
               angle:270, twist:false, resetH:false, pulsar:false,
-              x:1.8, y:0.6, head:0,
+              x:2.2, y:0.6, head:0,
               drawMode:0, colMode:6, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
@@ -716,7 +716,7 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
-  panX:0, panY:0, zoom:0.62, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
+  panX:0, panY:0, zoom:0.48, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -2338,7 +2338,8 @@ canvas.addEventListener("pointerdown", e => {
     e.preventDefault(); return;
   }
 
-  if (e.button === 1) { // middle mouse → pan
+  // MMB lub RMB → pan (zawsze, nawet w trybie gry)
+  if (e.button === 1 || e.button === 2) {
     isPanning = true;
     canvas.style.cursor = 'grab';
     e.preventDefault();
@@ -2403,6 +2404,7 @@ canvas.addEventListener("pointermove", e => {
   lastX = e.clientX; lastY = e.clientY;
 });
 
+canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
@@ -2827,23 +2829,33 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 
 const GAME_CFG = {
-  FRICTION:               0.984,
-  BOUNCE_DAMPING:         0.55,
+  FRICTION:               0.986,
+  BOUNCE_DAMPING:         0.58,
   SETTLE_SPEED:           0.00008,
   BOARD_MARGIN:           0.04,
-  COLLISION_RESTITUTION:  0.72,
-  ENERGY_TRANSFER_RATE:   0.3,
-  FX_LIMIT_FLASH_MULT:    2.8,
-  FX_LIMIT_FLASH_MS:      280,
-  AIM_POWER_MAX:          0.025,
-  AIM_PREVIEW_STEPS:      120,
+  COLLISION_RESTITUTION:  0.78,
+  ENERGY_TRANSFER_RATE:   0.25,
+  FX_LIMIT_FLASH_MULT:    1.35,   // mniejszy flash — jak bumper pinball
+  FX_LIMIT_FLASH_MS:      200,
+  AIM_POWER_MAX:          0.038,  // więcej siły startowej
+  AIM_PREVIEW_STEPS:      160,
   PLAYERS:                2,
-  BALLS_PER_PLAYER:       4,  // TPX 0-3 = gracz 0, TPX 4-7 = gracz 1
-  TARGET_XPT_IDX:         0,  // który XPT jest "dziurą" celem (slot 0)
-  THROW_DURATION_MS:      3000, // ile ms trwa rzut zanim się zatrzyma
-  SLOWMO_START_MS:        2000, // od kiedy zaczyna się slowmo (ms po rzucie)
-  SLOWMO_FACTOR:          0.18, // mnożnik dt podczas slowmo
-  SETTLE_WAIT_MS:         600,
+  BALLS_PER_PLAYER:       4,
+  TARGET_XPT_IDX:         0,
+  THROW_DURATION_MS:      3000,
+  LAST_THROW_EXTRA_MS:    2000,   // 5s dla ostatniej kuli (3+2 extra slowmo)
+  SLOWMO_START_MS:        2000,
+  SLOWMO_FACTOR:          0.15,
+  SETTLE_WAIT_MS:         350,
+  // Strefy punktowe wokół celu (promień w j.u. → punkty)
+  SCORE_ZONES: [
+    { r: 0.12, pts: 5, col: 'rgba(255,220,50,0.8)',  label: '5' },
+    { r: 0.28, pts: 3, col: 'rgba(255,160,30,0.6)',  label: '3' },
+    { r: 0.50, pts: 2, col: 'rgba(200,100,20,0.45)', label: '2' },
+    { r: 0.80, pts: 1, col: 'rgba(150,80,10,0.3)',   label: '1' },
+  ],
+  CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
+  TOTAL_ROUNDS:   3,
 };
 
 const GS = {  // game state enum
@@ -2919,6 +2931,22 @@ const PhysicsSystem = {
       if (node.props.x + r >  bx - m) { node.props.x =  bx - m - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y - r < -by + m) { node.props.y = -by + m + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
       if (node.props.y + r >  by - m) { node.props.y =  by - m - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
+
+      // Blokada centrum — kula nie przejdzie przez 0,0 (środkowy "słupek")
+      const cbr = GAME_CFG.CENTER_BLOCK_R + r;
+      const cdx = node.props.x, cdy = node.props.y;
+      const cdist = Math.sqrt(cdx*cdx + cdy*cdy);
+      if (cdist < cbr && cdist > 0.0001) {
+        const cnx = cdx/cdist, cny = cdy/cdist;
+        node.props.x = cnx * cbr;
+        node.props.y = cny * cbr;
+        // Odbij radialnie
+        const vdot = b.vx*cnx + b.vy*cny;
+        if (vdot < 0) {
+          b.vx -= 2*vdot*cnx * GAME_CFG.BOUNCE_DAMPING;
+          b.vy -= 2*vdot*cny * GAME_CFG.BOUNCE_DAMPING;
+        }
+      }
     });
 
     // Kolizje: aktywna kula może uderzyć w każdą (aktywną lub stojącą)
@@ -3047,6 +3075,7 @@ const CollisionFX = {
 // ── Aiming System ──
 const AimingSystem = {
   nodeId: null,
+  _lastThrownId: null,
   angle:  0,
   power:  0,  // 0–1
   active: false,
@@ -3190,12 +3219,14 @@ const AimingSystem = {
   },
 };
 
-// ── Turn Manager ──
+// ── Turn Manager — naprzemienna kolejność: P1, P2, P1, P2 … ──
 const TurnManager = {
   currentPlayer: 0,
   round: 0,
   ballsThrown: [0, 0],
   scores: [0, 0],
+  totalThrows: 0,        // łączna liczba rzutów w tej rundzie
+  isLastThrow: false,    // czy to ostatni rzut rundy?
 
   playerBalls(p) {
     const start = p * GAME_CFG.BALLS_PER_PLAYER;
@@ -3205,38 +3236,67 @@ const TurnManager = {
   nextBall() {
     return this.playerBalls(this.currentPlayer)[this.ballsThrown[this.currentPlayer]] || null;
   },
+  // Zapisuje rzut, zmienia gracza naprzemiennie, zwraca true jeśli runda skończona
   recordThrow() {
     this.ballsThrown[this.currentPlayer]++;
-    return this.ballsThrown[this.currentPlayer] >= GAME_CFG.BALLS_PER_PLAYER;
+    this.totalThrows++;
+    const total = GAME_CFG.BALLS_PER_PLAYER * GAME_CFG.PLAYERS;
+    // Zmień na następnego gracza który jeszcze ma bile
+    const next = (this.currentPlayer + 1) % GAME_CFG.PLAYERS;
+    if (this.ballsThrown[next] < GAME_CFG.BALLS_PER_PLAYER) {
+      this.currentPlayer = next;
+    }
+    const roundOver = this.ballsThrown.every(c => c >= GAME_CFG.BALLS_PER_PLAYER);
+    this.isLastThrow = (this.totalThrows === total - 1); // przed zapisaniem tej rundy
+    return roundOver;
   },
-  nextTurn()   { this.currentPlayer = (this.currentPlayer+1) % GAME_CFG.PLAYERS; },
   isRoundOver(){ return this.ballsThrown.every(c => c >= GAME_CFG.BALLS_PER_PLAYER); },
-  resetRound() { this.ballsThrown = [0,0]; this.round++; },
+  resetRound() { this.ballsThrown=[0,0]; this.totalThrows=0; this.isLastThrow=false; this.round++; },
+  // Ile rzutów zostało łącznie?
+  throwsLeft() {
+    const thrown = this.ballsThrown[0] + this.ballsThrown[1];
+    return GAME_CFG.BALLS_PER_PLAYER * GAME_CFG.PLAYERS - thrown;
+  },
 };
 
-// ── Score System ──
+// ── Score System — strefy punktowe ──
 const ScoreSystem = {
+  // Ostatni wynik rundy: [{player, node, pts, zone}]
+  lastRoundDetails: [],
+
   calcRound() {
-    // Znajdź XPT cel
     const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
     const target = xptActive[GAME_CFG.TARGET_XPT_IDX];
     if (!target) return null;
     const tx = target.props.x, ty = target.props.y;
     const dist = n => { const dx=n.props.x-tx, dy=n.props.y-ty; return Math.sqrt(dx*dx+dy*dy); };
 
-    const p0 = TurnManager.playerBalls(0).map(n=>({n,d:dist(n)})).sort((a,b)=>a.d-b.d);
-    const p1 = TurnManager.playerBalls(1).map(n=>({n,d:dist(n)})).sort((a,b)=>a.d-b.d);
-    if (!p0.length || !p1.length) return null;
+    this.lastRoundDetails = [];
+    let roundPts = [0, 0];
 
-    if (p0[0].d < p1[0].d) {
-      const pts = p0.filter(b=>b.d < p1[0].d).length;
-      TurnManager.scores[0] += pts;
-      return { player:0, points:pts };
-    } else {
-      const pts = p1.filter(b=>b.d < p0[0].d).length;
-      TurnManager.scores[1] += pts;
-      return { player:1, points:pts };
-    }
+    // Każda kula dostaje punkty za strefę w której stoi
+    const allBalls = [
+      ...TurnManager.playerBalls(0).map(n=>({n,player:0})),
+      ...TurnManager.playerBalls(1).map(n=>({n,player:1})),
+    ];
+
+    allBalls.forEach(({n, player}) => {
+      const d = dist(n);
+      let pts = 0, zoneIdx = -1;
+      for (let i = 0; i < GAME_CFG.SCORE_ZONES.length; i++) {
+        if (d <= GAME_CFG.SCORE_ZONES[i].r) { pts = GAME_CFG.SCORE_ZONES[i].pts; zoneIdx = i; break; }
+      }
+      if (pts > 0) {
+        roundPts[player] += pts;
+        this.lastRoundDetails.push({player, node:n, pts, zoneIdx});
+      }
+    });
+
+    TurnManager.scores[0] += roundPts[0];
+    TurnManager.scores[1] += roundPts[1];
+
+    const winner = roundPts[0] > roundPts[1] ? 0 : roundPts[1] > roundPts[0] ? 1 : -1;
+    return { player: winner, points: roundPts, roundPts };
   },
 };
 
@@ -3292,9 +3352,15 @@ const GameMaster = {
     if (!ball) return;
     const {vx,vy} = AimingSystem.confirm();
     PhysicsSystem.throw(ball.id, vx, vy);
+    AimingSystem._lastThrownId = ball.id;
     AimingSystem.active = false; AimingSystem.nodeId = null;
     this._throwTimer = 0;
     this._slowmoFactor = 1.0;
+    state.accClear = true; // czyste przejście, bez zgrzytów na release
+    // Ostatni rzut rundy? Dajemy 5s (3+2 extra)
+    this._throwDuration = TurnManager.throwsLeft() === 1
+      ? GAME_CFG.THROW_DURATION_MS + GAME_CFG.LAST_THROW_EXTRA_MS
+      : GAME_CFG.THROW_DURATION_MS;
     this._go(GS.THROWING);
   },
 
@@ -3302,9 +3368,17 @@ const GameMaster = {
     PhysicsSystem.init();
     TurnManager.resetRound();
     const asp = (canvas.width / canvas.height) || 1.77;
-    const startX = asp * 0.82;
+    const startX = asp * 1.05;  // szerzej
     TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=-startX; n.props.y=-0.6+i*0.4; });
     TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x= startX; n.props.y=-0.6+i*0.4; });
+    // Headingi TPX skierowane w stronę centrum (XPT cel)
+    const xptCel = ecs.nodes.filter(n=>n.type==='xpt'&&n.active)[0];
+    if (xptCel) {
+      ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n => {
+        const dx = xptCel.props.x - n.props.x, dy = xptCel.props.y - n.props.y;
+        n.props.head = Math.round(Math.atan2(dy, dx) * 180/Math.PI + 360) % 360;
+      });
+    }
     state.accumulate = false;
     state.accClear = true;
     this.needsSync = true; this.needsRecompute = true;
@@ -3312,10 +3386,11 @@ const GameMaster = {
   },
 
   _aiming() {
-    // Czas stoi — syncECS tylko raz przy wejściu (widok statyczny kul)
-    // Wektory prędkości rysujemy w drawOverlay
+    // Świat ŻYJE podczas aiming — kule które są active cały czas się toczą!
+    // Tylko nieruszony jeszcze cel stoi.
+    // Ale dt = 0 (czas zamrożony) → więc tak naprawdę pozycje nie zmieniamy.
+    // Rysujemy wektory prędkości w overlay.
     if (this._timer < 32) {
-      // Pierwsza klatka aiming: wymuś rerender
       state.accClear = true;
       this.needsSync = true;
       this.needsRecompute = true;
@@ -3324,13 +3399,12 @@ const GameMaster = {
 
   _throwing(rawDt) {
     this._throwTimer += rawDt;
-    const progress = this._throwTimer / GAME_CFG.THROW_DURATION_MS; // 0→1
+    const dur = this._throwDuration || GAME_CFG.THROW_DURATION_MS;
+    const slowStart = dur - (GAME_CFG.THROW_DURATION_MS - GAME_CFG.SLOWMO_START_MS);
 
-    // Slowmo w ostatniej sekundzie
-    if (this._throwTimer >= GAME_CFG.SLOWMO_START_MS) {
-      const slowProgress = (this._throwTimer - GAME_CFG.SLOWMO_START_MS) /
-                           (GAME_CFG.THROW_DURATION_MS - GAME_CFG.SLOWMO_START_MS);
-      this._slowmoFactor = Math.max(GAME_CFG.SLOWMO_FACTOR, 1.0 - slowProgress * (1 - GAME_CFG.SLOWMO_FACTOR));
+    if (this._throwTimer >= slowStart) {
+      const sp = (this._throwTimer - slowStart) / (dur - slowStart);
+      this._slowmoFactor = Math.max(GAME_CFG.SLOWMO_FACTOR, 1.0 - sp*(1-GAME_CFG.SLOWMO_FACTOR));
     } else {
       this._slowmoFactor = 1.0;
     }
@@ -3338,36 +3412,45 @@ const GameMaster = {
     PhysicsSystem.update(rawDt, this._slowmoFactor);
     this.needsSync = true;
 
-    // Koniec rzutu: timer dobiegł albo wszystko stoi
-    if (this._throwTimer >= GAME_CFG.THROW_DURATION_MS || PhysicsSystem.isSettled()) {
-      PhysicsSystem.freezeAll();
-      this._go(GS.SETTLING);
-    }
-  },
-
-  _settling(rawDt) {
-    // Krótka chwila zatrzymania żeby gracz widział wynik
-    this.needsSync = false; // nic się nie rusza
-    if (this._timer > 400) {
-      if (TurnManager.recordThrow()) {
-        if (TurnManager.isRoundOver()) { this._go(GS.SCORING); }
-        else { TurnManager.nextTurn(); this._go(GS.NEXT_TURN); }
+    if (this._throwTimer >= dur) {
+      // NIE freezeAll! Kule zachowują swoje wektory.
+      // Tylko "ta nowo rzucona" kula dostaje dużo mniejszy wektor (stopniowe hamowanie)
+      const ball = ecs.nodes.find(n=>n.id===AimingSystem._lastThrownId);
+      // Sprawdź czy runda skończona
+      const roundOver = TurnManager.isRoundOver();
+      if (roundOver) {
+        // Ostatni rzut — freeze dla punktacji
+        PhysicsSystem.freezeAll();
+        this._go(GS.SETTLING);
       } else {
+        // Następny gracz rzuca DO ruszającego się świata
+        TurnManager.recordThrow();
         this._go(GS.AIMING);
       }
     }
   },
 
+  _settling(rawDt) {
+    this.needsSync = false;
+    if (this._timer > 350) {
+      TurnManager.recordThrow();
+      this._go(GS.SCORING);
+    }
+  },
+
   _scoring() {
     this._scoreResult = ScoreSystem.calcRound();
+    const rp = this._scoreResult?.roundPts || [0,0];
     this._go(GS.ROUND_END);
   },
 
   _gameOver() {
     this.state = GS.OFF;
     const [s0,s1] = TurnManager.scores;
-    state.flashMsg = s0===s1 ? 'REMIS!' : `WYGRYWA P${s0>s1?1:2}!  (${s0}:${s1})`;
+    const msg = s0===s1 ? 'REMIS!' : `WYGRYWA P${s0>s1?1:2}!`;
+    state.flashMsg = `${msg}  ${s0}:${s1}`;
     renderUI();
+    GameModal.show(s0, s1);
   },
 
   _go(newState) {
@@ -3382,14 +3465,16 @@ const GameMaster = {
       [GS.THROWING]:  'leci...',
       [GS.SETTLING]:  'stop',
       [GS.SCORING]:   'punkty...',
-      [GS.ROUND_END]: this._scoreResult
-        ? `P${this._scoreResult.player+1} +${this._scoreResult.points}pkt  (${TurnManager.scores[0]}:${TurnManager.scores[1]})`
-        : 'runda skończona',
+      [GS.ROUND_END]: (() => {
+        if (!this._scoreResult) return 'runda skończona';
+        const rp = this._scoreResult.roundPts || [0,0];
+        return `runda: P1+${rp[0]} P2+${rp[1]}  |  total: ${TurnManager.scores[0]}:${TurnManager.scores[1]}`;
+      })(),
     };
     if (msgs[newState]) { state.flashMsg = msgs[newState]; renderUI(); }
   },
 
-  // Rysowanie nakładki gry (wywoływane po drawInspect)
+  // Rysowanie nakładki gry
   drawOverlay(ctx, W, H) {
     if (this.state === GS.OFF) return;
     const asp = canvas.width / canvas.height;
@@ -3397,124 +3482,198 @@ const GameMaster = {
       ((wx + state.panX) * state.zoom / asp + 1) / 2 * W,
       (1 - (wy + state.panY) * state.zoom) / 2 * H,
     ];
+    const w2sr = r => r * state.zoom / asp * W / 2;
+    const tpxNodes = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
 
-    // ── Marker celu (XPT cel) ──
+    // ── Strefy punktowe + centrum slupek ──
     const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
     const targetXpt = xptActive[GAME_CFG.TARGET_XPT_IDX];
     if (targetXpt) {
       const [tx, ty] = w2s(targetXpt.props.x, targetXpt.props.y);
-      const tr = Math.max(18, (targetXpt.props.iLimitA||0.22) * state.zoom / asp * W / 2);
-      // Pierścienie
-      for (let i = 3; i >= 1; i--) {
-        ctx.beginPath();
-        ctx.arc(tx, ty, tr * i * 0.55, 0, Math.PI*2);
-        ctx.strokeStyle = `rgba(255,220,50,${0.12 * i})`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(tx, ty, tr, 0, Math.PI*2);
-      ctx.strokeStyle = 'rgba(255,220,50,0.7)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      // Krzyżyk
-      ctx.strokeStyle = 'rgba(255,220,50,0.8)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(tx-10,ty); ctx.lineTo(tx+10,ty);
-      ctx.moveTo(tx,ty-10); ctx.lineTo(tx,ty+10);
-      ctx.stroke();
-      // Label
-      ctx.font = '10px Menlo,monospace';
-      ctx.fillStyle = 'rgba(255,220,50,0.7)';
-      ctx.fillText('CEL', tx+tr+4, ty+4);
-    }
 
-    // ── Wektory prędkości (debug) — widoczne podczas AIMING ──
-    if (this.state === GS.AIMING || this.state === GS.SETTLING) {
-      const asp2 = canvas.width / canvas.height;
-      const w2sV = (wx,wy) => [
-        ((wx+state.panX)*state.zoom/asp2+1)/2*W,
-        (1-(wy+state.panY)*state.zoom)/2*H,
-      ];
-      _phyBodies.forEach((b, nodeId) => {
-        const spd = Math.sqrt(b.vx*b.vx + b.vy*b.vy);
-        if (spd < 0.0003) return;
-        const node = ecs.nodes.find(n=>n.id===nodeId);
-        if (!node) return;
-        const [nx2, ny2] = w2sV(node.props.x, node.props.y);
-        const scale = 800;
-        const ex2 = nx2 + b.vx*scale, ey2 = ny2 - b.vy*scale;
-        const player = ecs.nodes.filter(n=>n.type==='tpx').indexOf(node);
-        const isP0 = player < GAME_CFG.BALLS_PER_PLAYER;
-        ctx.save();
-        ctx.strokeStyle = isP0 ? 'rgba(255,100,100,0.5)' : 'rgba(100,180,255,0.5)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3,4]);
-        ctx.beginPath(); ctx.moveTo(nx2,ny2); ctx.lineTo(ex2,ey2); ctx.stroke();
-        // grot
-        ctx.setLineDash([]);
-        ctx.fillStyle = isP0 ? 'rgba(255,100,100,0.6)' : 'rgba(100,180,255,0.6)';
-        const ang = Math.atan2(ey2-ny2, ex2-nx2);
-        ctx.beginPath();
-        ctx.moveTo(ex2, ey2);
-        ctx.lineTo(ex2-Math.cos(ang-0.4)*6, ey2-Math.sin(ang-0.4)*6);
-        ctx.lineTo(ex2-Math.cos(ang+0.4)*6, ey2-Math.sin(ang+0.4)*6);
-        ctx.closePath(); ctx.fill();
-        ctx.restore();
+      [...GAME_CFG.SCORE_ZONES].reverse().forEach(zone => {
+        const sr = w2sr(zone.r);
+        ctx.beginPath(); ctx.arc(tx, ty, sr, 0, Math.PI*2);
+        ctx.strokeStyle = zone.col; ctx.lineWidth = 1.5;
+        ctx.setLineDash([5,4]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = '9px Menlo,monospace'; ctx.fillStyle = zone.col;
+        ctx.fillText(zone.label, tx + sr - 10, ty - 4);
+      });
+
+      // Slupek centrum (blokada)
+      const cr = w2sr(GAME_CFG.CENTER_BLOCK_R);
+      ctx.beginPath(); ctx.arc(tx, ty, Math.max(6,cr), 0, Math.PI*2);
+      ctx.strokeStyle = 'rgba(255,100,50,0.9)'; ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,100,50,0.13)'; ctx.fill();
+      const cs2 = Math.max(4, cr * 0.7);
+      ctx.strokeStyle = 'rgba(255,100,50,0.8)'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tx-cs2,ty); ctx.lineTo(tx+cs2,ty);
+      ctx.moveTo(tx,ty-cs2); ctx.lineTo(tx,ty+cs2);
+      ctx.stroke();
+
+      // Zabarw TPX które stoją w strefie
+      tpxNodes.forEach(node => {
+        const dx=node.props.x-targetXpt.props.x, dy=node.props.y-targetXpt.props.y;
+        const d = Math.sqrt(dx*dx+dy*dy);
+        let zoneCol = null;
+        for (const z of GAME_CFG.SCORE_ZONES) { if (d<=z.r) { zoneCol=z.col; break; } }
+        if (!zoneCol) return;
+        const [nx2,ny2] = w2s(node.props.x, node.props.y);
+        const nr = Math.max(8, w2sr(node.props.iLimitA||0.18));
+        ctx.beginPath(); ctx.arc(nx2,ny2,nr+4,0,Math.PI*2);
+        ctx.strokeStyle = zoneCol; ctx.lineWidth = 2;
+        ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
       });
     }
 
-    // ── Timer rzutu (pasek na górze) ──
+    // ── Obwodki TPX w kolorach graczy ──
+    tpxNodes.forEach((node, i) => {
+      const isP0 = i < GAME_CFG.BALLS_PER_PLAYER;
+      const pcol     = isP0 ? '#ff3333' : '#2299ff';
+      const pcolFade = isP0 ? 'rgba(255,51,51,' : 'rgba(34,153,255,';
+      const isActive = _phyBodies.get(node.id)?.active;
+      const isAiming = node.id === AimingSystem.nodeId && AimingSystem.active;
+      const [nx2,ny2] = w2s(node.props.x, node.props.y);
+      const nr = Math.max(8, w2sr(node.props.iLimitA||0.18));
+
+      ctx.beginPath(); ctx.arc(nx2, ny2, nr, 0, Math.PI*2);
+      ctx.strokeStyle = isAiming ? pcol : (isActive ? pcolFade+'0.8)' : pcolFade+'0.35)');
+      ctx.lineWidth = isAiming ? 3 : (isActive ? 1.8 : 1);
+      ctx.setLineDash([]); ctx.stroke();
+
+      if (isAiming || isActive) {
+        ctx.font = '9px Menlo,monospace';
+        ctx.fillStyle = isAiming ? pcol : pcolFade+'0.65)';
+        ctx.fillText(node.name, nx2 + nr + 3, ny2 + 4);
+      }
+    });
+
+    // ── Wektory predkosci (zawsze widoczne gdy kula ma predkosc) ──
+    _phyBodies.forEach((b, nodeId) => {
+      const spd = Math.sqrt(b.vx*b.vx + b.vy*b.vy);
+      if (spd < 0.0005) return;
+      const node = ecs.nodes.find(n=>n.id===nodeId);
+      if (!node) return;
+      const [nx2,ny2] = w2s(node.props.x, node.props.y);
+      const scale = 600;
+      const ex2 = nx2 + b.vx*scale, ey2 = ny2 - b.vy*scale;
+      const nodeIdx = tpxNodes.indexOf(node);
+      const isP0 = nodeIdx < GAME_CFG.BALLS_PER_PLAYER;
+      ctx.save();
+      ctx.strokeStyle = isP0 ? 'rgba(255,80,80,0.45)' : 'rgba(50,160,255,0.45)';
+      ctx.lineWidth = 1; ctx.setLineDash([2,4]);
+      ctx.beginPath(); ctx.moveTo(nx2,ny2); ctx.lineTo(ex2,ey2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = isP0 ? 'rgba(255,80,80,0.55)' : 'rgba(50,160,255,0.55)';
+      const ang = Math.atan2(ey2-ny2, ex2-nx2);
+      ctx.beginPath();
+      ctx.moveTo(ex2,ey2);
+      ctx.lineTo(ex2-Math.cos(ang-0.4)*5, ey2-Math.sin(ang-0.4)*5);
+      ctx.lineTo(ex2-Math.cos(ang+0.4)*5, ey2-Math.sin(ang+0.4)*5);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+
+    // ── Timer rzutu (pasek na gorze) ──
     if (this.state === GS.THROWING) {
-      const progress = Math.min(1, this._throwTimer / GAME_CFG.THROW_DURATION_MS);
-      const isSlowmo = this._throwTimer >= GAME_CFG.SLOWMO_START_MS;
-      const barH = 5, barY = 6;
-      // tło
-      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      const dur = this._throwDuration || GAME_CFG.THROW_DURATION_MS;
+      const slowStart = dur - (GAME_CFG.THROW_DURATION_MS - GAME_CFG.SLOWMO_START_MS);
+      const progress = Math.min(1, this._throwTimer / dur);
+      const isSlowmo = this._throwTimer >= slowStart;
+      const barH = 6, barY = 4;
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
       ctx.fillRect(0, barY, W, barH);
-      // wypełnienie (odwrócone — ubywa)
       const fillW = W * (1 - progress);
-      const barCol = isSlowmo
-        ? `rgba(255,${Math.round(200*(1-progress))},50,0.85)`
-        : 'rgba(255,255,255,0.5)';
-      ctx.fillStyle = barCol;
+      ctx.fillStyle = isSlowmo
+        ? `rgba(255,${Math.round(180*(1-progress))},40,0.9)`
+        : (TurnManager.currentPlayer===0 ? 'rgba(255,80,80,0.7)' : 'rgba(50,160,255,0.7)');
       ctx.fillRect(0, barY, fillW, barH);
-      // SLOWMO label
       if (isSlowmo) {
-        ctx.font = 'bold 10px Menlo,monospace';
+        ctx.font = 'bold 9px Menlo,monospace';
         ctx.fillStyle = 'rgba(255,200,50,0.9)';
-        ctx.fillText('SLOWMO', W/2-22, barY+barH+12);
+        ctx.fillText('SLOWMO', W/2-22, barY+barH+11);
       }
     }
 
     // ── Celowanie ──
     AimingSystem.draw(ctx, W, H);
 
-    // ── Score board (lewy górny róg) ──
+    // ── Score board ──
     const [s0, s1] = TurnManager.scores;
-    const isP0turn  = TurnManager.currentPlayer === 0;
+    const isP0turn = TurnManager.currentPlayer === 0;
     ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 6;
+
     ctx.font = 'bold 14px Menlo,monospace';
+    ctx.fillStyle = isP0turn && this.state===GS.AIMING ? '#ff3333' : 'rgba(255,51,51,0.55)';
+    ctx.fillText(`P1  ${s0}`, 14, H-28);
+    TurnManager.playerBalls(0).forEach((n,i) => {
+      const thrown = i < TurnManager.ballsThrown[0];
+      ctx.beginPath(); ctx.arc(16+i*14, H-16, 4, 0, Math.PI*2);
+      ctx.fillStyle = thrown ? '#ff3333' : 'rgba(255,51,51,0.2)'; ctx.fill();
+    });
 
-    // P1
-    ctx.fillStyle = isP0turn && this.state === GS.AIMING ? '#ff4444' : 'rgba(255,68,68,0.6)';
-    ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 5;
-    ctx.fillText(`P1: ${s0}  ${isP0turn ? '◀' : ' '}`, 14, H - 30);
+    ctx.fillStyle = !isP0turn && this.state===GS.AIMING ? '#2299ff' : 'rgba(34,153,255,0.55)';
+    ctx.fillText(`P2  ${s1}`, W-70, H-28);
+    TurnManager.playerBalls(1).forEach((n,i) => {
+      const thrown = i < TurnManager.ballsThrown[1];
+      ctx.beginPath(); ctx.arc(W-68+i*14, H-16, 4, 0, Math.PI*2);
+      ctx.fillStyle = thrown ? '#2299ff' : 'rgba(34,153,255,0.2)'; ctx.fill();
+    });
 
-    // P2
-    ctx.fillStyle = !isP0turn && this.state === GS.AIMING ? '#44aaff' : 'rgba(68,170,255,0.6)';
-    ctx.fillText(`P2: ${s1}  ${!isP0turn ? '◀' : ' '}`, 14, H - 14);
-
-    // Stan / runda
-    ctx.font = '10px Menlo,monospace';
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.shadowBlur = 0;
-    const thrown0 = TurnManager.ballsThrown[0], thrown1 = TurnManager.ballsThrown[1];
-    ctx.fillText(`rnd ${TurnManager.round}  |  P1: ${thrown0}/${GAME_CFG.BALLS_PER_PLAYER}  P2: ${thrown1}/${GAME_CFG.BALLS_PER_PLAYER}  |  ${this.state}`, W/2 - 120, H - 8);
-
+    ctx.font = '9px Menlo,monospace'; ctx.fillStyle='rgba(255,255,255,0.3)'; ctx.shadowBlur=0;
+    ctx.fillText(`rnd ${TurnManager.round}/${GAME_CFG.TOTAL_ROUNDS}  ${this.state}  zostalo: ${TurnManager.throwsLeft()}`, W/2-80, H-8);
     ctx.restore();
   },
+};
+
+// ── Game Modal — ekran końcowy ──
+const GameModal = {
+  el: null,
+  init() {
+    const div = document.createElement('div');
+    div.id = 'game-modal';
+    div.style.cssText = [
+      'position:fixed;inset:0;display:none;align-items:center;justify-content:center',
+      'z-index:10000;background:rgba(0,0,0,0.82);backdrop-filter:blur(4px)',
+    ].join(';');
+    div.innerHTML = `
+      <div style="background:#0d0d1a;border:1px solid rgba(255,255,255,0.15);border-radius:14px;
+                  padding:36px 44px;text-align:center;font-family:Menlo,monospace;color:#fff;min-width:320px">
+        <div id="gm-title" style="font-size:26px;font-weight:bold;margin-bottom:12px;letter-spacing:2px"></div>
+        <div id="gm-scores" style="font-size:15px;color:rgba(255,255,255,0.65);margin-bottom:28px"></div>
+        <div style="display:flex;gap:14px;justify-content:center">
+          <button id="gm-reset" style="padding:10px 24px;background:#1a1a2e;border:1px solid #ef4444;
+            color:#ef4444;font:bold 12px Menlo,monospace;border-radius:8px;cursor:pointer">
+            ↺ NOWA GRA
+          </button>
+          <button id="gm-exit" style="padding:10px 24px;background:#1a1a2e;border:1px solid rgba(255,255,255,0.25);
+            color:rgba(255,255,255,0.5);font:bold 12px Menlo,monospace;border-radius:8px;cursor:pointer">
+            ← TEMPOLUX
+          </button>
+        </div>
+      </div>`;
+    document.body.appendChild(div);
+    this.el = div;
+    div.querySelector('#gm-reset').onclick = () => { this.hide(); GameMaster.start(); };
+    div.querySelector('#gm-exit').onclick  = () => { this.hide(); };
+  },
+  show(s0, s1) {
+    if (!this.el) this.init();
+    const winner = s0 > s1 ? 1 : s1 > s0 ? 2 : 0;
+    const p0col = '#ff4444', p1col = '#44aaff';
+    this.el.querySelector('#gm-title').innerHTML =
+      winner === 0 ? '<span style="color:#ffd700">REMIS!</span>'
+      : `<span style="color:${winner===1?p0col:p1col}">WYGRYWA GRACZ ${winner}!</span>`;
+    this.el.querySelector('#gm-scores').innerHTML =
+      `<span style="color:${p0col}">P1: ${s0} pkt</span>` +
+      `<span style="color:rgba(255,255,255,0.3);margin:0 16px">vs</span>` +
+      `<span style="color:${p1col}">P2: ${s1} pkt</span>`;
+    this.el.style.display = 'flex';
+  },
+  hide() { if (this.el) this.el.style.display = 'none'; },
 };
 
 // ── Przycisk START gry w overlay ──
