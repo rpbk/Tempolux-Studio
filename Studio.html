@@ -1563,6 +1563,26 @@ function buildList(stack) {
     ]);
   }
 
+  // ── GAME RESULT ──────────────────────────────────────────────────────
+  if (ctx.type === 'game_result') {
+    const [s0,s1] = TurnManager.scores;
+    const winner = s0>s1 ? 0 : s1>s0 ? 1 : -1;
+    const winMsg  = winner===0 ? 'WYGRYWA P1' : winner===1 ? 'WYGRYWA P2' : 'REMIS';
+    push([
+      { type:'action', label: winMsg, value:`${s0} : ${s1}`, noLR:true, act:{fn:()=>{}} },
+    ]);
+    push([
+      { type:'action', label:'nowa gra', value:'↺', noLR:true,
+        act:{fn:()=>{ ecs.ui.stack=[]; ecs.ui.cursor=0; GameMaster.start(); renderUI(); }} },
+      { type:'action', label:'wróć do tempoluxa', value:'←', noLR:true,
+        act:{fn:()=>{ ecs.ui.stack=[]; ecs.ui.cursor=0; renderUI(); }} },
+    ]);
+    push([
+      { type:'action', label:`P1  ${s0} pkt`, value:'', noLR:true, act:{fn:()=>{}} },
+      { type:'action', label:`P2  ${s1} pkt`, value:'', noLR:true, act:{fn:()=>{}} },
+    ]);
+  }
+
   // ── GAME CONFIG ──────────────────────────────────────────────────────
   if (ctx.type === 'game_cfg') {
     push([
@@ -3648,11 +3668,10 @@ const GameMaster = {
 
   _gameOver() {
     this.state = GS.OFF;
-    const [s0,s1] = TurnManager.scores;
-    const msg = s0===s1 ? 'REMIS!' : `WYGRYWA P${s0>s1?1:2}!`;
-    state.flashMsg = `${msg}  ${s0}:${s1}`;
+    // Pokaż wynik w naszym UI — kontekst game_result
+    ecs.ui.stack = [{ type:'game_result' }];
+    ecs.ui.cursor = 0;
     renderUI();
-    GameModal.show(s0, s1);
   },
 
   _go(newState) {
@@ -3678,7 +3697,8 @@ const GameMaster = {
 
   // Rysowanie nakładki gry
   drawOverlay(ctx, W, H) {
-    if (this.state === GS.OFF) return;
+    const inResult = ecs.ui.stack.some(s=>s.type==='game_result');
+    if (this.state === GS.OFF && !inResult) return;
     const asp = canvas.width / canvas.height;
     const w2s = (wx, wy) => [
       ((wx + state.panX) * state.zoom / asp + 1) / 2 * W,
@@ -3935,52 +3955,6 @@ const GameMaster = {
 };
 
 // ── Game Modal — ekran końcowy ──
-const GameModal = {
-  el: null,
-  init() {
-    const div = document.createElement('div');
-    div.id = 'game-modal';
-    div.style.cssText = [
-      'position:fixed;inset:0;display:none;align-items:center;justify-content:center',
-      'z-index:10000;background:rgba(0,0,0,0.82);backdrop-filter:blur(4px)',
-    ].join(';');
-    div.innerHTML = `
-      <div style="background:#0d0d1a;border:1px solid rgba(255,255,255,0.15);border-radius:14px;
-                  padding:36px 44px;text-align:center;font-family:Menlo,monospace;color:#fff;min-width:320px">
-        <div id="gm-title" style="font-size:26px;font-weight:bold;margin-bottom:12px;letter-spacing:2px"></div>
-        <div id="gm-scores" style="font-size:15px;color:rgba(255,255,255,0.65);margin-bottom:28px"></div>
-        <div style="display:flex;gap:14px;justify-content:center">
-          <button id="gm-reset" style="padding:10px 24px;background:#1a1a2e;border:1px solid #ef4444;
-            color:#ef4444;font:bold 12px Menlo,monospace;border-radius:8px;cursor:pointer">
-            ↺ NOWA GRA
-          </button>
-          <button id="gm-exit" style="padding:10px 24px;background:#1a1a2e;border:1px solid rgba(255,255,255,0.25);
-            color:rgba(255,255,255,0.5);font:bold 12px Menlo,monospace;border-radius:8px;cursor:pointer">
-            ← TEMPOLUX
-          </button>
-        </div>
-      </div>`;
-    document.body.appendChild(div);
-    this.el = div;
-    div.querySelector('#gm-reset').onclick = () => { this.hide(); GameMaster.start(); };
-    div.querySelector('#gm-exit').onclick  = () => { this.hide(); };
-  },
-  show(s0, s1) {
-    if (!this.el) this.init();
-    const winner = s0 > s1 ? 1 : s1 > s0 ? 2 : 0;
-    const p0col = '#ff4444', p1col = '#44aaff';
-    this.el.querySelector('#gm-title').innerHTML =
-      winner === 0 ? '<span style="color:#ffd700">REMIS!</span>'
-      : `<span style="color:${winner===1?p0col:p1col}">WYGRYWA GRACZ ${winner}!</span>`;
-    this.el.querySelector('#gm-scores').innerHTML =
-      `<span style="color:${p0col}">P1: ${s0} pkt</span>` +
-      `<span style="color:rgba(255,255,255,0.3);margin:0 16px">vs</span>` +
-      `<span style="color:${p1col}">P2: ${s1} pkt</span>`;
-    this.el.style.display = 'flex';
-  },
-  hide() { if (this.el) this.el.style.display = 'none'; },
-};
-
 // ── Start gry przez menu G ──
 
 // ══════════════════════════════════════════════════════════════════════
@@ -4137,10 +4111,10 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
   }
 
   // ── GAME OVERLAY (na wierzchu, po GPU render) ──
-  if (GameMaster.state !== GS.OFF) {
+  const _inGame = GameMaster.state !== GS.OFF || ecs.ui.stack.some(s=>s.type==='game_result'||s.type==='game_cfg');
+  if (_inGame) {
     ovCtx.clearRect(0, 0, ov.width, ov.height);
     if (state.showGrid) drawInspect();
-    // Zawsze rysuj overlay w trybie gry (celowanie + wyniki)
     GameMaster.drawOverlay(ovCtx, ov.width, ov.height);
   } else if (state.showGrid) {
     drawInspect();
