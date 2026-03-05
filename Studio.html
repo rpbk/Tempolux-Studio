@@ -2438,15 +2438,27 @@ function clientToWorld(e) {
   return { wx, wy };
 }
 
+// touch/pen drag-to-aim state
+let _aimDragActive = false;
+
 canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
   lastX = e.clientX; lastY = e.clientY;
 
-  // GAME: w trybie celowania LMB potwierdza rzut
-  if (e.button === 0 && GameMaster.state === GS.AIMING) {
-    AimingSystem.setFromMouse(e.clientX, e.clientY);
-    GameMaster.confirmThrow();
-    e.preventDefault(); return;
+  // GAME: celowanie
+  if (GameMaster.state === GS.AIMING && AimingSystem.active) {
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+      // Drag mode: zacznij celować, rzut dopiero na pointerup
+      _aimDragActive = true;
+      AimingSystem.setFromMouse(e.clientX, e.clientY);
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault(); return;
+    } else if (e.button === 0) {
+      // Mouse: stare zachowanie — klik = rzut
+      AimingSystem.setFromMouse(e.clientX, e.clientY);
+      GameMaster.confirmThrow();
+      e.preventDefault(); return;
+    }
   }
 
   // MMB lub RMB → pan (zawsze, nawet w trybie gry)
@@ -2478,6 +2490,14 @@ canvas.addEventListener("pointerdown", e => {
 });
 
 window.addEventListener("pointerup", e => {
+  // Drag-to-aim: rzut na release
+  if (_aimDragActive && GameMaster.state === GS.AIMING && AimingSystem.active) {
+    _aimDragActive = false;
+    AimingSystem.setFromMouse(e.clientX, e.clientY);
+    GameMaster.confirmThrow();
+    e.preventDefault(); return;
+  }
+  _aimDragActive = false;
   draggingNode = null;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
   drawInspect();
@@ -3418,6 +3438,7 @@ const AimingSystem = {
   angle:  0,
   power:  0,  // 0–1
   active: false,
+  _touchX: 0, _touchY: 0,  // ostatnia pozycja touch/pen (dla rubber-band)
 
   setFromMouse(mx, my) {
     if (!this.nodeId) return;
@@ -3430,6 +3451,7 @@ const AimingSystem = {
     const dx = mx - sx, dy = my - sy;
     this.angle = Math.atan2(dy, dx);
     this.power = Math.min(1, Math.sqrt(dx*dx+dy*dy) / 180);
+    this._touchX = mx; this._touchY = my;
   },
 
   confirm() {
@@ -3478,6 +3500,28 @@ const AimingSystem = {
     const len = 55 + this.power * 160;
     const ex  = sx + Math.cos(this.angle) * len;
     const ey  = sy + Math.sin(this.angle) * len;
+
+    // Touch/pen: rubber-band line od palca/rysika do piłki
+    if (_aimDragActive) {
+      ctx.save();
+      ctx.strokeStyle = colFade + '0.55)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(this._touchX, this._touchY);
+      ctx.stroke();
+      // Kółko w miejscu dotyku
+      ctx.beginPath();
+      ctx.arc(this._touchX, this._touchY, 14, 0, Math.PI*2);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([]);
+      ctx.stroke();
+      ctx.fillStyle = colFade + '0.15)';
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Cień (grubszy, przezroczysty)
     ctx.strokeStyle = colFade + '0.3)';
