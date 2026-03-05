@@ -707,7 +707,7 @@ const ecs = {
               iShape:1, iLtype:1, iLimitA:0.18 } },
     // ── CEL XPT w centrum ──
     { id:'n200', type:'xpt', active:true, name:'cel',
-      props:{ gravStr:0.28, x:0, y:0, iShape:1, iLtype:1, iLimitA:0.22 } },
+      props:{ gravStr:0.31, x:0, y:0, iShape:1, iLtype:1, iLimitA:0.22 } },
 ],
 };
 // Init TPX colors
@@ -2940,27 +2940,27 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 
 const GAME_CFG = {
-  FRICTION:               0.978,  // więcej tarcia = szybszy oddech
-  BOUNCE_DAMPING:         0.38,  // mniej odbicia
-  BOUNCE_CENTER:          3.2,
+  FRICTION:               0.970,  // więcej tarcia = szybszy oddech
+  BOUNCE_DAMPING:         0.00,  // mniej odbicia
+  BOUNCE_CENTER:          2.6,
   MASS_MULT:              1.0,    // globalny mnożnik masy
-  GAME_ALPHA:             0.6,    // opacity TPX w grze
-  TPX_LIMIT_R:            0.18,   // promień limitu wszystkich TPX w grze
-  BOUNCE_TPX:             0.65,   // sprężystość zderzenia TPX-TPX
+  GAME_ALPHA:             0.05,   // opacity TPX w grze
+  TPX_LIMIT_R:            0.420,  // promień limitu wszystkich TPX w grze
+  BOUNCE_TPX:             0.40,   // sprężystość zderzenia TPX-TPX
   SETTLE_SPEED:           0.00008,
   BOARD_MARGIN:           0.04,
-  BOARD_W:                2.6,   // połowa szerokości planszy (stała, niezależna od zoom)
-  BOARD_H:                1.55,  // połowa wysokości planszy
-  COLLISION_RESTITUTION:  0.55,  // mniej sprężyste zderzenia
+  BOARD_W:                15.4,  // połowa szerokości planszy (stała, niezależna od zoom)
+  BOARD_H:                4.9,   // połowa wysokości planszy
+  COLLISION_RESTITUTION:  0.60,  // mniej sprężyste zderzenia
   ENERGY_TRANSFER_RATE:   0.25,
   FX_LIMIT_FLASH_MULT:    1.35,   // mniejszy flash — jak bumper pinball
   FX_LIMIT_FLASH_MS:      200,
-  AIM_POWER_MAX:          0.038,  // więcej siły startowej
+  AIM_POWER_MAX:          0.818,  // więcej siły startowej
   AIM_PREVIEW_STEPS:      160,
   PLAYERS:                2,
   BALLS_PER_PLAYER:       4,
   TARGET_XPT_IDX:         0,
-  THROW_DURATION_MS:      3000,
+  THROW_DURATION_MS:      2500,
   LAST_THROW_EXTRA_MS:    2000,   // 5s dla ostatniej kuli (3+2 extra slowmo)
   SLOWMO_START_MS:        2000,
   SLOWMO_FACTOR:          0.15,
@@ -2973,7 +2973,7 @@ const GAME_CFG = {
     { r: 1.00, pts: 1, col: 'rgba(150,80,10,0.35)',  label: '1' },
   ],
   CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
-  TPX_GRAV_SCALE:  0.0000003, // bardzo subtelne — tylko lekki drift
+  TPX_GRAV_SCALE:  0.0000028, // bardzo subtelne — tylko lekki drift
   TPX_MIN_ENERGY:  300,       // min. energia żeby TPX przyciągał (wysoki próg)
   TOTAL_ROUNDS:   3,
 };
@@ -3006,7 +3006,7 @@ buildScoreZones();  // wywołaj na starcie
 
 const CenterBlock = {
   hp:       5.0,    // życie słupka; przy 0 znika
-  maxHp:    5.0,
+  maxHp:    1,
   radius:   0.06,   // aktualny promień (rośnie przy uderzeniu)
   baseR:    0.06,
   flashR:   0.06,   // chwilowe powiększenie przy uderzeniu
