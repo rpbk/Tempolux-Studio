@@ -393,12 +393,49 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
+<!-- Floating zoom control — always visible -->
+<div id="zoom-bar" style="
+  position:fixed; bottom:18px; right:16px;
+  display:flex; align-items:center; gap:6px;
+  background:rgba(0,0,0,0.72); border:1px solid rgba(255,255,255,0.12);
+  border-radius:24px; padding:6px 12px;
+  font-family:monospace; font-size:13px; color:#ccc;
+  user-select:none; touch-action:none; z-index:9999;
+">
+  <button id="zoom-out" style="
+    width:32px;height:32px;border-radius:50%;border:none;
+    background:rgba(255,255,255,0.1);color:#fff;font-size:20px;
+    cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;
+  ">−</button>
+  <span id="zoom-val" style="min-width:52px;text-align:center;color:#aaa;font-size:12px;">×0.37</span>
+  <button id="zoom-in" style="
+    width:32px;height:32px;border-radius:50%;border:none;
+    background:rgba(255,255,255,0.1);color:#fff;font-size:20px;
+    cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;
+  ">+</button>
+</div>
+
 <script type="module">
 
 const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
 const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
+
+// ── Zoom bar ────────────────────────────────────────────────────────────
+const zoomBar = document.getElementById("zoom-bar");
+const zoomVal = document.getElementById("zoom-val");
+function zoomStep(dir) {
+  const factor = dir > 0 ? (1/0.85) : 0.85;
+  state.zoom = Math.max(0.01, Math.min(20000, state.zoom * factor));
+  syncECS(false); renderUI();
+}
+document.getElementById("zoom-out").addEventListener("pointerdown", e => { e.stopPropagation(); zoomStep(-1); });
+document.getElementById("zoom-in" ).addEventListener("pointerdown", e => { e.stopPropagation(); zoomStep( 1); });
+// Update label — called from renderUI patch below
+function updateZoomLabel() {
+  if (zoomVal) zoomVal.textContent = '×' + state.zoom.toFixed(state.zoom < 1 ? 3 : 2);
+}
 
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -649,60 +686,60 @@ const ecs = {
   nodes: [
     // ── GRACZ 1 (czerwone) TPX 0-3 — drawMode:0 = linie ──
     { id:'n100', type:'tpx', active:true, name:'P1-A',
-      props:{ bits:0, seed:1836311903, words:32, steps:12, stepLen:0.04,
-              angle:90, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:1836311903, words:32, steps:1200, stepLen:0.04,
+              angle:15, twist:false, resetH:false, pulsar:true,
               x:-2.2, y:-0.6, head:0,
-              drawMode:0, colMode:3, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n101', type:'tpx', active:true, name:'P1-B',
-      props:{ bits:0, seed:2654435761, words:32, steps:12, stepLen:0.04,
-              angle:90, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:2654435761, words:32, steps:1200, stepLen:0.04,
+              angle:30, twist:false, resetH:false, pulsar:true,
               x:-2.2, y:-0.2, head:0,
-              drawMode:0, colMode:3, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n102', type:'tpx', active:true, name:'P1-C',
-      props:{ bits:0, seed:1234567891, words:32, steps:12, stepLen:0.04,
-              angle:90, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:1234567891, words:32, steps:1200, stepLen:0.04,
+              angle:90, twist:false, resetH:false, pulsar:true,
               x:-2.2, y:0.2, head:0,
-              drawMode:0, colMode:3, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n103', type:'tpx', active:true, name:'P1-D',
-      props:{ bits:0, seed:9876543210, words:32, steps:12, stepLen:0.04,
-              angle:90, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:9876543210, words:32, steps:1200, stepLen:0.04,
+              angle:127, twist:false, resetH:false, pulsar:true,
               x:-2.2, y:0.6, head:0,
-              drawMode:0, colMode:3, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3990100, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     // ── GRACZ 2 (niebieskie) TPX 4-7 — drawMode:0 = linie ──
     { id:'n104', type:'tpx', active:true, name:'P2-A',
-      props:{ bits:0, seed:3141592653, words:32, steps:12, stepLen:0.04,
-              angle:270, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:3141592653, words:32, steps:1200, stepLen:0.04,
+              angle:15, twist:false, resetH:false, pulsar:true,
               x:2.2, y:-0.6, head:0,
-              drawMode:0, colMode:6, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n105', type:'tpx', active:true, name:'P2-B',
-      props:{ bits:0, seed:2718281828, words:32, steps:12, stepLen:0.04,
-              angle:270, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:2718281828, words:32, steps:1200, stepLen:0.04,
+              angle:30, twist:false, resetH:false, pulsar:true,
               x:2.2, y:-0.2, head:0,
-              drawMode:0, colMode:6, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n106', type:'tpx', active:true, name:'P2-C',
-      props:{ bits:0, seed:1618033988, words:32, steps:12, stepLen:0.04,
-              angle:270, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:1618033988, words:32, steps:1200, stepLen:0.04,
+              angle:90, twist:false, resetH:false, pulsar:true,
               x:2.2, y:0.2, head:0,
-              drawMode:0, colMode:6, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     { id:'n107', type:'tpx', active:true, name:'P2-D',
-      props:{ bits:0, seed:5772156649, words:32, steps:12, stepLen:0.04,
-              angle:270, twist:false, resetH:false, pulsar:false,
+      props:{ bits:0, seed:5772156649, words:32, steps:1200, stepLen:0.04,
+              angle:127, twist:false, resetH:false, pulsar:true,
               x:2.2, y:0.6, head:0,
-              drawMode:0, colMode:6, blend:1, alpha:0.65,
+              drawMode:0, colMode:1, blend:1, alpha:0.65,
               lod:1, palSeed:3718144, xptExcludes:[],
               iShape:1, iLtype:1, iLimitA:0.18 } },
     // ── CEL XPT w centrum ──
@@ -730,7 +767,7 @@ const state = {
     eksport:      { from:0, to:-1 },
     import:       { from:0, to:-1 },
   },
-  hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
+  hudMode:0, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(8).fill(null),
   saveHistory:true,
@@ -1918,6 +1955,7 @@ function renderUI() {
         <span class="row-icon"></span>
       </div>
     </div></div></div>`;
+    updateZoomLabel();
     drawInspect(); return;
   }
   hud.classList.remove('hidden');
@@ -2008,6 +2046,7 @@ function renderUI() {
   }
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div>${statHtml}</div>`;
+  updateZoomLabel();
   drawInspect();
 }
 
@@ -2283,6 +2322,10 @@ window.addEventListener("keydown", e => {
 
   // H = hud toggle (always)
   if (k === 'h') { state.hudMode = (state.hudMode+1)%2; renderUI(); return; }
+
+  // - / = zoom out/in (always)
+  if (k === '-') { state.zoom = Math.max(0.01, state.zoom * 0.85); syncECS(false); renderUI(); return; }
+  if (k === '=') { state.zoom = Math.min(20000, state.zoom * (1/0.85)); syncECS(false); renderUI(); return; }
 
   // Escape = pop stack (back), or close HUD
   if (k === 'Escape') {
