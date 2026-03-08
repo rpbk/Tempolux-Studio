@@ -44,12 +44,11 @@ QUICK START (keyboard-first)
 - LMB click/drag : przesuń aktywną warstwę (focus = ecs.listCursor)
 - Shift podczas LMB drag : SNAP do siatki (SNAP_STEP w kodzie)
 
-WARSTWY (ECS, max 8 slotów)
-- TPX (Tempolux)  : emitter / draw layer / światło
-- XPT (Xulopmet)  : field / attractor / czarna dziura
+WARSTWY (ECS, max MAX_CH slotów)
+- TPX (Tempolux)  : emitter / draw layer / światło / grawiton
 
 GRANICE (LIMITS)
-- Każdy TPX/XPT ma wbudowaną granicę: iShape + iLtype + iLimitA.
+- Każdy TPX ma wbudowaną granicę: iShape + iLtype + iLimitA.
 - iShape: 0=off, 1=circle, N>=3=regular N-gon.
 - iLtype: 0=off, 1=wall(reflect), 2=hole(teleport-to-center).
 - Inwestygacja rysuje N-gon z offsetem π/N, aby 1:1 pasował do compute.
@@ -139,7 +138,7 @@ TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA (zgodna z kodem v17 RC)
 *   syncECS(false) → tylko redraw (bez recompute),         [accClear jeśli !accumulate]
 *
 * ARCHITEKTURA ECS (minimum prawdy):
-*   ecs.nodes = [{id, type:'tpx'|'xpt', active, name, props, colors?}]
+*   ecs.nodes = [{id, type:'tpx', active, name, props, colors?}]
 *   engine.emitters[8], engine.gravs[8], engine.limits[16]
 *   syncECS() mapuje nodes na sloty GPU + buduje maski połączeń
 *
@@ -393,49 +392,12 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
-<!-- Floating zoom control — always visible -->
-<div id="zoom-bar" style="
-  position:fixed; bottom:18px; right:16px;
-  display:flex; align-items:center; gap:6px;
-  background:rgba(0,0,0,0.72); border:1px solid rgba(255,255,255,0.12);
-  border-radius:24px; padding:6px 12px;
-  font-family:monospace; font-size:13px; color:#ccc;
-  user-select:none; touch-action:none; z-index:9999;
-">
-  <button id="zoom-out" style="
-    width:32px;height:32px;border-radius:50%;border:none;
-    background:rgba(255,255,255,0.1);color:#fff;font-size:20px;
-    cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;
-  ">−</button>
-  <span id="zoom-val" style="min-width:52px;text-align:center;color:#aaa;font-size:12px;">×0.37</span>
-  <button id="zoom-in" style="
-    width:32px;height:32px;border-radius:50%;border:none;
-    background:rgba(255,255,255,0.1);color:#fff;font-size:20px;
-    cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;
-  ">+</button>
-</div>
-
 <script type="module">
 
 const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
 const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
-
-// ── Zoom bar ────────────────────────────────────────────────────────────
-const zoomBar = document.getElementById("zoom-bar");
-const zoomVal = document.getElementById("zoom-val");
-function zoomStep(dir) {
-  const factor = dir > 0 ? (1/0.85) : 0.85;
-  state.zoom = Math.max(0.01, Math.min(20000, state.zoom * factor));
-  syncECS(false); renderUI();
-}
-document.getElementById("zoom-out").addEventListener("pointerdown", e => { e.stopPropagation(); zoomStep(-1); });
-document.getElementById("zoom-in" ).addEventListener("pointerdown", e => { e.stopPropagation(); zoomStep( 1); });
-// Update label — called from renderUI patch below
-function updateZoomLabel() {
-  if (zoomVal) zoomVal.textContent = '×' + state.zoom.toFixed(state.zoom < 1 ? 3 : 2);
-}
 
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -578,6 +540,7 @@ class PIGenerator {
 const PTS_PRESETS = [262144, 524288, 1048576, 2097152, 8388608];
 const PTS_LABELS  = ['256k', '512k', '1M', '2M', '8M'];
 let MAX_PTS = 1048576; // default 1M — safe for most machines
+const MAX_CH = 8;         // max channels (TPX nodes) — controls GPU slot arrays
 let GPU_INITIALIZED = false;
 
 // ── Eksport: stałe ────────────────────────────────────────────────────
@@ -605,8 +568,8 @@ const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
 // Per-type badge letters & display IDs
-const TYPE_LETTER = { tpx:'T', xpt:'X' };
-const TYPE_NAME   = { tpx:'Tempolux', xpt:'Xulopmet' };
+const TYPE_LETTER = { tpx:'T' };
+const TYPE_NAME   = { tpx:'Tempolux' };
 
 function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
@@ -621,7 +584,7 @@ function getTpxOrdinal(node) {
 // Which props trigger full recompute vs just visual redraw
 const RECOMPUTE_PROPS = new Set([
   'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head',
-  'iShape','iLtype','iLimitA','gravStr','xptExcludes'
+  'iShape','iLtype','iLimitA','gravStr','tpxRelations'
 ]);
 
 // Rafal Randomization locks (per-node, per-prop)
@@ -670,8 +633,7 @@ const PROP_DEF = {
 
 // NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
 const NODE_PROPS = {
-  tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed', '_sep_lim', 'iShape','iLtype','iLimitA'],
-  xpt:  ['gravStr','x','y', '_sep_lim', 'iShape','iLtype','iLimitA'],
+  tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed', '_sep_grav', 'gravStr', '_sep_lim', 'iShape','iLtype','iLimitA'],
 };
 
 // ── Default scene ──────────────────────────────────────────────────────
@@ -684,67 +646,27 @@ const ecs = {
   // UI: context stack + cursor. stack=[] means root.
   ui:{ stack:[], cursor:0 },
   nodes: [
-    // ── GRACZ 1 (czerwone) TPX 0-3 — drawMode:0 = linie ──
-    { id:'n100', type:'tpx', active:true, name:'P1-A',
-      props:{ bits:0, seed:1836311903, words:32, steps:1200, stepLen:0.04,
-              angle:15, twist:false, resetH:false, pulsar:true,
-              x:-2.2, y:-0.6, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3990100, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    { id:'n101', type:'tpx', active:true, name:'P1-B',
-      props:{ bits:0, seed:2654435761, words:32, steps:1200, stepLen:0.04,
-              angle:30, twist:false, resetH:false, pulsar:true,
-              x:-2.2, y:-0.2, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3990100, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    { id:'n102', type:'tpx', active:true, name:'P1-C',
-      props:{ bits:0, seed:1234567891, words:32, steps:1200, stepLen:0.04,
-              angle:90, twist:false, resetH:false, pulsar:true,
-              x:-2.2, y:0.2, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3990100, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    { id:'n103', type:'tpx', active:true, name:'P1-D',
-      props:{ bits:0, seed:9876543210, words:32, steps:1200, stepLen:0.04,
-              angle:127, twist:false, resetH:false, pulsar:true,
-              x:-2.2, y:0.6, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3990100, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    // ── GRACZ 2 (niebieskie) TPX 4-7 — drawMode:0 = linie ──
-    { id:'n104', type:'tpx', active:true, name:'P2-A',
-      props:{ bits:0, seed:3141592653, words:32, steps:1200, stepLen:0.04,
-              angle:15, twist:false, resetH:false, pulsar:true,
-              x:2.2, y:-0.6, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3718144, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    { id:'n105', type:'tpx', active:true, name:'P2-B',
-      props:{ bits:0, seed:2718281828, words:32, steps:1200, stepLen:0.04,
-              angle:30, twist:false, resetH:false, pulsar:true,
-              x:2.2, y:-0.2, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3718144, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    { id:'n106', type:'tpx', active:true, name:'P2-C',
-      props:{ bits:0, seed:1618033988, words:32, steps:1200, stepLen:0.04,
-              angle:90, twist:false, resetH:false, pulsar:true,
-              x:2.2, y:0.2, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3718144, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    { id:'n107', type:'tpx', active:true, name:'P2-D',
-      props:{ bits:0, seed:5772156649, words:32, steps:1200, stepLen:0.04,
-              angle:127, twist:false, resetH:false, pulsar:true,
-              x:2.2, y:0.6, head:0,
-              drawMode:0, colMode:1, blend:1, alpha:0.65,
-              lod:1, palSeed:3718144, xptExcludes:[],
-              iShape:1, iLtype:1, iLimitA:0.18 } },
-    // ── CEL XPT w centrum ──
-    { id:'n200', type:'xpt', active:true, name:'cel',
-      props:{ gravStr:0.31, x:0, y:0, iShape:1, iLtype:1, iLimitA:0.22 } },
+    { id:'n100', type:'tpx', active:true, name:'światło',
+      props:{ bits:3, seed:1836311903, words:420, steps:1440, stepLen:0.018,
+              angle:146, twist:true, resetH:false, pulsar:true,
+              x:-0.28, y:0.12, head:0,
+              drawMode:0, colMode:0, blend:1, alpha:0.05,
+              lod:1, palSeed:1618033988, gravStr:0, tpxRelations:{},
+              iShape:0, iLtype:1, iLimitA:0.5 } },
+    { id:'n101', type:'tpx', active:true, name:'ożł',
+      props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.102,
+              angle:181, twist:false, resetH:false, pulsar:true,
+              x:0.004285159977869449, y:0.40184125451817176, head:180,
+              drawMode:3, colMode:0, blend:0, alpha:0.2,
+              lod:1, palSeed:3052094410, gravStr:0, tpxRelations:{},
+              iShape:0, iLtype:1, iLimitA:0.5 } },
+    { id:'n102', type:'tpx', active:true, name:'coś',
+      props:{ bits:3, seed:3051907830, words:420, steps:888, stepLen:0.02,
+              angle:15, twist:true, resetH:false, pulsar:true,
+              x:-1.778, y:0, head:180,
+              drawMode:2, colMode:0, blend:1, alpha:0.08,
+              lod:1, palSeed:2718281828, gravStr:0, tpxRelations:{},
+              iShape:0, iLtype:1, iLimitA:0.5 } },
 ],
 };
 // Init TPX colors
@@ -753,7 +675,7 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
-  panX:0, panY:0, zoom:0.37, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
+  panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -767,17 +689,17 @@ const state = {
     eksport:      { from:0, to:-1 },
     import:       { from:0, to:-1 },
   },
-  hudMode:0, showGrid:true, presentDirty:true, flashMsg:null,
+  hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
-  tpxMachines: new Array(8).fill(null),
+  tpxMachines: new Array(MAX_CH).fill(null),
   saveHistory:true,
   renderProps: []
 };
 
 const engine = {
-  emitters: Array.from({length:8},  ()=>({active:false})),
-  limits:   Array.from({length:16}, ()=>({active:false})),
-  gravs:    Array.from({length:8},  ()=>({active:false}))
+  emitters: Array.from({length:MAX_CH}, ()=>({active:false})),
+  limits:   Array.from({length:MAX_CH*2}, ()=>({active:false})),
+  gravs:    Array.from({length:MAX_CH}, ()=>({active:false}))
 };
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1177,8 +1099,6 @@ function exportTpx(cfg) {
         out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
         out.push(`blend: ${lists.blend[p.blend] ?? p.blend}  przezrok: ${p.alpha}  detal: ${p.lod}`);
         out.push(`paleta: ${p.palSeed}`);
-      } else if (n.type === 'xpt') {
-        out.push(`siła: ${n.props.gravStr}  pozX: ${n.props.x}  pozY: ${n.props.y}`);
       } else if (n.type === 'stx') {
         out.push(`forma: ${lists.shape[n.props.shape] ?? n.props.shape}  granica: ${lists.ltype[n.props.ltype] ?? n.props.ltype}`);
         out.push(`wielkośćX: ${n.props.limitA}  wielkośćY: ${n.props.limitB}`);
@@ -1223,6 +1143,19 @@ function importTpx(cfg) {
           : text.trim();
         const payload = JSON.parse(jsonStr);
         if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
+        // Migrate old format: xptExcludes → tpxRelations (drop xpt nodes)
+        payload.history = payload.history.map(snap => ({
+          ...snap,
+          nodes: (snap.nodes || [])
+            .filter(n => n.type !== 'xpt')
+            .map(n => {
+              if (n.type === 'tpx' && n.props.xptExcludes) {
+                const { xptExcludes, ...rest } = n.props;
+                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{} } };
+              }
+              return n;
+            })
+        }));
         const ic   = cfg || state.exportCfg.import;
         const iMax = payload.history.length - 1;
         const iFrom = Math.max(0, ic.from ?? 0);
@@ -1268,19 +1201,17 @@ function formatPts(n) {
 
 function sceneTag() {
   const t = ecs.nodes.filter(n=>n.type==='tpx'&&n.active).length;
-  const x = ecs.nodes.filter(n=>n.type==='xpt'&&n.active).length;
-  return `T${t}X${x}`;
+  return `T${t}`;
 }
 
 // ══════════════════════════════════════════════════════════════════════
 // ECS OPERATIONS
 // ══════════════════════════════════════════════════════════════════════
 function addNode(type) {
-  // Enforce hardware limit: max 8 of each type
+  // Enforce hardware limit: max MAX_CH per type
   const count = ecs.nodes.filter(n => n.type === type).length;
-  if (count >= 8) {
-    // flash the status bar instead of alert
-    state.flashMsg = `max 8 ${TYPE_NAME[type]} (limit GPU)`;
+  if (count >= MAX_CH) {
+    state.flashMsg = `max ${MAX_CH} ${TYPE_NAME[type] || type} (limit GPU)`;
     setTimeout(() => { state.flashMsg = null; renderUI(); }, 2000);
     renderUI(); return;
   }
@@ -1293,11 +1224,9 @@ function addNode(type) {
     name  = 'tpx ' + typeCount;
     props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
-              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0, xptExcludes:[],
+              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
+              gravStr:0, tpxRelations:{},
               iShape:0, iLtype:1, iLimitA:0.5 };
-  } else if (type === 'xpt') {
-    name  = 'xtp ' + typeCount;
-    props = { gravStr:0.5, x:0, y:0, iShape:1, iLtype:1, iLimitA:0.5 };
   }
   const newNode = { id, type, active:true, name, props, lock:{} };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -1312,10 +1241,10 @@ function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
   snapshot();
   const deadId = ecs.nodes[index].id;
-  // remove from any xptExcludes in other TPX nodes
+  // remove from tpxRelations in other TPX nodes
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
-    n.props.xptExcludes = (n.props.xptExcludes||[]).filter(id => id !== deadId);
+    if (n.props.tpxRelations) delete n.props.tpxRelations[deadId];
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
@@ -1350,13 +1279,7 @@ function randomizeNode(n) {
     n.colors = genPalColors(n.props.palSeed);
     clampWords(n);
     syncECS(true);
-  } else if (n.type === 'xpt') {
-    if (!isLocked(n,'gravStr'))  n.props.gravStr = 0.05 + Math.random()*1.5;
-    if (!isLocked(n,'iShape'))   n.props.iShape  = Math.floor(Math.random() * (lists.shape.length - 1)) + 1;
-    if (!isLocked(n,'iLtype'))   n.props.iLtype  = 1 + Math.floor(Math.random() * 2);
-    if (!isLocked(n,'iLimitA'))  n.props.iLimitA = +(0.1 + Math.random() * 1.4).toFixed(3);
-    syncECS(true);
-  }
+  
   renderUI();
 }
 
@@ -1375,58 +1298,53 @@ function syncECS(doCompute = false) {
   engine.limits.forEach(l => l.active = false);
   engine.gravs.forEach(g => g.active = false);
 
-  let emIdx = 0, gravIdx = 0;
-  const xptSlotMap = {};
-
-  // XPT innate limits → lm slots 0–7 (one per XPT node)
-  let xptLimIdx = 0;
+  // Build tpxSlotMap: tpxId → grav/emitter slot index
+  const tpxSlotMap = {};
+  let slotIdx = 0;
   for (const n of ecs.nodes) {
-    if (xptLimIdx >= 8) break;
-    if (n.type !== 'xpt' || !n.active) continue;
-    if ((n.props.iShape||0) > 0 && (n.props.iLtype||0) > 0) {
-      const l = engine.limits[xptLimIdx];
-      l.active=true; l.shape=n.props.iShape; l.type=n.props.iLtype;
-      l.limitA=n.props.iLimitA||0.5; l.x=n.props.x; l.y=n.props.y;
-    }
-    xptLimIdx++;
+    if (n.type !== 'tpx' || !n.active) continue;
+    if (slotIdx >= MAX_CH) break;
+    tpxSlotMap[n.id] = slotIdx++;
   }
 
-  // TPX innate limits → lm slots 8–15 (one per TPX node)
+  // TPX innate limits → lm slots 0..MAX_CH-1
   let tpxLimIdx = 0;
   for (const n of ecs.nodes) {
-    if (tpxLimIdx >= 8) break;
+    if (tpxLimIdx >= MAX_CH) break;
     if (n.type !== 'tpx' || !n.active) continue;
     if ((n.props.iShape||0) > 0 && (n.props.iLtype||0) > 0) {
-      const l = engine.limits[8 + tpxLimIdx];
+      const l = engine.limits[tpxLimIdx];
       l.active=true; l.shape=n.props.iShape; l.type=n.props.iLtype;
       l.limitA=n.props.iLimitA||0.5; l.x=n.props.x; l.y=n.props.y;
     }
     tpxLimIdx++;
   }
 
-  // Rama: globalna granica viewportu — lm slot 15 (last, overrides if active)
+  // Rama: globalna granica viewportu — lm slot MAX_CH*2-1 (last slot)
   if (state.ramaMode > 0) {
-    const l = engine.limits[15];
-    l.active=true; l.shape=255;
+    const asp = canvas.width / canvas.height;
+    const l = engine.limits[MAX_CH * 2 - 1];
+    l.active=true; l.shape=255; // AABB special case (Rama)
     l.type=state.ramaMode;
-    // Stały rozmiar planszy — niezależny od zoom/pan!
-    l.limitA = GAME_CFG.BOARD_W;
-    l.limitB = GAME_CFG.BOARD_H;
-    l.x = 0; l.y = 0;
+    l.limitA = asp / state.zoom;
+    l.limitB = 1.0 / state.zoom;
+    l.x = -state.panX; l.y = -state.panY;
   }
 
-  // Map XPT → grav slots
+  // Map TPX → grav slots (each TPX is also a gravity well at its own x,y)
+  let gravIdx = 0;
   for (const n of ecs.nodes) {
-    if (gravIdx >= 8) break;
-    if (n.type !== 'xpt' || !n.active) continue;
+    if (gravIdx >= MAX_CH) break;
+    if (n.type !== 'tpx' || !n.active) continue;
     const g = engine.gravs[gravIdx];
-    g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr;
-    xptSlotMap[n.id] = gravIdx++;
+    g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr||0;
+    gravIdx++;
   }
 
   // Map TPX → emitter slots
+  let emIdx = 0;
   for (const n of ecs.nodes) {
-    if (emIdx >= 8) break;
+    if (emIdx >= MAX_CH) break;
     if (n.type !== 'tpx' || !n.active) continue;
     clampWords(n);
     const e = engine.emitters[emIdx];
@@ -1444,10 +1362,13 @@ function syncECS(doCompute = false) {
       const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length];
       Object.assign(e, hueGradientFromBase(base));
     }
-    // mask: bit k+8 = XPT slot k excluded
-    e.mask = 0;
-    for (const xid of (n.props.xptExcludes||[])) {
-      if (xptSlotMap[xid] !== undefined) e.mask |= (1 << (xptSlotMap[xid] + 8));
+    // Per-grav relation floats: tpxRelations[otherTpxId] → multiplier for that grav slot
+    // relFloats[j] = multiplier for grav slot j (0 = no effect, + = attract, - = repel)
+    e.relFloats = new Array(MAX_CH).fill(0);
+    const rels = n.props.tpxRelations || {};
+    for (const [otherId, mul] of Object.entries(rels)) {
+      const slot = tpxSlotMap[otherId];
+      if (slot !== undefined) e.relFloats[slot] = mul;
     }
     emIdx++;
   }
@@ -1527,19 +1448,16 @@ function buildList(stack) {
       { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx',
         value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true,
         act:'addNode', nodeType:'tpx' },
-      { type:'action', key:'2', info:{char:'⦵',color:'var(--col-xpt)'}, label:'xpt',
-        value:String(ecs.nodes.filter(n=>n.type==='xpt').length), noLR:true,
-        act:'addNode', nodeType:'xpt' },
     ]);
-    for (const t of ['tpx','xpt']) {
+    for (const t of ['tpx']) {
       const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
       if (!idxs.length) continue;
       push(idxs.map(ni => {
         const n = ecs.nodes[ni];
         const dId = getDisplayId(n);
-        const typeGlyph = t==='tpx'?'✻':'⦵';
-        const typeColor = t==='tpx'?'var(--col-tpx)':'var(--col-xpt)';
-        const front = (t==='tpx'&&n.colors) ? { type:'thumb', html:tpxBadge(n) }
+        const typeGlyph = '✻';
+        const typeColor = 'var(--col-tpx)';
+        const front = (n.colors) ? { type:'thumb', html:tpxBadge(n) }
           : { type:'key', text:dId, ktype:t, info:{char:typeGlyph, color:typeColor} };
         return { type:'nav', label:n.name,
           value:`<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`,
@@ -1575,12 +1493,6 @@ function buildList(stack) {
         set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
         fmt:()=>formatPts(MAX_PTS) },
     ]);
-    // ── GRA ──
-    push([
-      { type:'nav', key:'g', label:'gra', value:'▶ gra ›',
-        ctx:{type:'game_cfg'} },
-    ]);
-
     const expPct = state.exportPct;
     push([
       { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
@@ -1597,110 +1509,6 @@ function buildList(stack) {
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo',
         value: expPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(),
         ctx:{type:'export', act:'nagranie'} },
-    ]);
-  }
-
-  // ── GAME RESULT ──────────────────────────────────────────────────────
-  if (ctx.type === 'game_result') {
-    const [s0,s1] = TurnManager.scores;
-    const winner = s0>s1 ? 0 : s1>s0 ? 1 : -1;
-    const winMsg  = winner===0 ? 'WYGRYWA P1' : winner===1 ? 'WYGRYWA P2' : 'REMIS';
-    push([
-      { type:'action', label: winMsg, value:`${s0} : ${s1}`, noLR:true, act:{fn:()=>{}} },
-    ]);
-    push([
-      { type:'action', label:'nowa gra', value:'↺', noLR:true,
-        act:{fn:()=>{ ecs.ui.stack=[]; ecs.ui.cursor=0; GameMaster.start(); renderUI(); }} },
-      { type:'action', label:'wróć do tempoluxa', value:'←', noLR:true,
-        act:{fn:()=>{ ecs.ui.stack=[]; ecs.ui.cursor=0; renderUI(); }} },
-    ]);
-    push([
-      { type:'action', label:`P1  ${s0} pkt`, value:'', noLR:true, act:{fn:()=>{}} },
-      { type:'action', label:`P2  ${s1} pkt`, value:'', noLR:true, act:{fn:()=>{}} },
-    ]);
-  }
-
-  // ── GAME CONFIG ──────────────────────────────────────────────────────
-  if (ctx.type === 'game_cfg') {
-    push([
-      { type:'nav', pop:true, key:'Escape', label:'wróć', value:'' },
-    ]);
-    push([
-      { type:'action', label:'START GRY', value:'▶', noLR:true,
-        act:{ fn: () => { GameMaster.start(); ecs.ui.stack.pop(); renderUI(); } } },
-      { type:'action', label:'RESET', value:'↺', noLR:true,
-        act:{ fn: () => { if(GameMaster.state !== 'off') { GameMaster._gameOver(); } } } },
-    ]);
-    push([
-      { type:'number', label:'siła rzutu', step:0.01, min:0.01, max:1.0,
-        get:()=>GAME_CFG.AIM_POWER_MAX,
-        set:v=>{ GAME_CFG.AIM_POWER_MAX=+v.toFixed(3); },
-        fmt:v=>v.toFixed(3) },
-      { type:'number', label:'tarcie', step:0.002, min:0.85, max:1.0,
-        get:()=>GAME_CFG.FRICTION,
-        set:v=>{ GAME_CFG.FRICTION=+v.toFixed(4); },
-        fmt:v=>v.toFixed(3) },
-      { type:'number', label:'odbicie ścian', step:0.05, min:0, max:2,
-        get:()=>GAME_CFG.BOUNCE_DAMPING,
-        set:v=>{ GAME_CFG.BOUNCE_DAMPING=+v.toFixed(2); },
-        fmt:v=>v.toFixed(2) },
-      { type:'number', label:'odbicie centrum', step:0.1, min:0, max:12,
-        get:()=>GAME_CFG.BOUNCE_CENTER,
-        set:v=>{ GAME_CFG.BOUNCE_CENTER=+v.toFixed(1); },
-        fmt:v=>v.toFixed(1) },
-      { type:'number', label:'zderzenia TPX', step:0.1, min:-1, max:3,
-        get:()=>GAME_CFG.BOUNCE_TPX,
-        set:v=>{ GAME_CFG.BOUNCE_TPX=+v.toFixed(2); },
-        fmt:v=>v.toFixed(2) },
-      { type:'number', label:'sprężystość', step:0.05, min:0, max:1,
-        get:()=>GAME_CFG.COLLISION_RESTITUTION,
-        set:v=>{ GAME_CFG.COLLISION_RESTITUTION=+v.toFixed(2); },
-        fmt:v=>v.toFixed(2) },
-      { type:'number', label:'opacity', step:0.05, min:0, max:1,
-        get:()=>GAME_CFG.GAME_ALPHA,
-        set:v=>{ GAME_CFG.GAME_ALPHA=+v.toFixed(2);
-          ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>n.props.alpha=v);
-          syncECS(false); },
-        fmt:v=>Math.round(v*100)+'%' },
-      { type:'number', label:'grav TPX', step:0.0000005, min:-0.003, max:0.003,
-        get:()=>GAME_CFG.TPX_GRAV_SCALE,
-        set:v=>{ GAME_CFG.TPX_GRAV_SCALE=+v.toFixed(8); },
-        fmt:v=>{ const s=v*1e6; return (s>=0?'+':'')+s.toFixed(1)+'e-6'; } },
-      { type:'number', label:'grav XPT', step:0.01, min:0, max:2,
-        get:()=>(() => { const x=ecs.nodes.find(n=>n.type==='xpt'); return x?x.props.gravStr:0; })(),
-        set:v=>{ ecs.nodes.filter(n=>n.type==='xpt').forEach(n=>n.props.gravStr=+v.toFixed(2)); syncECS(false); },
-        fmt:v=>v.toFixed(2) },
-      { type:'number', label:'czas rzutu [s]', step:0.5, min:1, max:10,
-        get:()=>GAME_CFG.THROW_DURATION_MS/1000,
-        set:v=>{ GAME_CFG.THROW_DURATION_MS=Math.round(v*1000); },
-        fmt:v=>v.toFixed(1)+'s' },
-      { type:'number', label:'rozmiar TPX', step:0.01, min:0.02, max:0.8,
-        get:()=>GAME_CFG.TPX_LIMIT_R,
-        set:v=>{ GAME_CFG.TPX_LIMIT_R=+v.toFixed(3);
-          TPXState.resetAll(); TPXState.syncAll(); },  // zmiana rozmiaru → reset do idle z nowym r
-        fmt:v=>v.toFixed(3) },
-      { type:'number', label:'mnożnik masy', step:0.1, min:0.1, max:5.0,
-        get:()=>GAME_CFG.MASS_MULT,
-        set:v=>{ GAME_CFG.MASS_MULT=+v.toFixed(2); },
-        fmt:v=>v.toFixed(2) },
-      { type:'number', label:'HP centrum', step:1, min:1, max:20,
-        get:()=>CenterBlock.maxHp,
-        set:v=>{ CenterBlock.maxHp=Math.round(v); CenterBlock.hp=Math.min(CenterBlock.hp,v); },
-        fmt:v=>Math.round(v)+'' },
-    ]);
-    push([
-      { type:'number', label:'board W', step:0.1, min:1, max:20,
-        get:()=>GAME_CFG.BOARD_W,
-        set:v=>{ GAME_CFG.BOARD_W=+v.toFixed(1); },
-        fmt:v=>v.toFixed(1) },
-      { type:'number', label:'board H', step:0.1, min:1, max:20,
-        get:()=>GAME_CFG.BOARD_H,
-        set:v=>{ GAME_CFG.BOARD_H=+v.toFixed(1); },
-        fmt:v=>v.toFixed(1) },
-      { type:'number', label:'rundy', step:1, min:1, max:9,
-        get:()=>GAME_CFG.TOTAL_ROUNDS,
-        set:v=>{ GAME_CFG.TOTAL_ROUNDS=Math.round(v); },
-        fmt:v=>Math.round(v)+'' },
     ]);
   }
 
@@ -1806,26 +1614,26 @@ function buildList(stack) {
     });
     if (grp.length) push([...grp]);
 
-    // Connections
+    // Connections: TPX-to-TPX relations (float multiplier per other TPX)
     if (n.type === 'tpx') {
-      const xpts = ecs.nodes.filter(x=>x.type==='xpt');
-      if (xpts.length) push(xpts.map(xpt => ({
-        type:'toggle', label:xpt.name,
-        front:{ type:'key', text:getDisplayId(xpt), ktype:'xpt' },
-        get:()=>!(n.props.xptExcludes||[]).includes(xpt.id),
-        set:v=>{ snapshot(); const a=n.props.xptExcludes=(n.props.xptExcludes||[]);
-          const i=a.indexOf(xpt.id); v?(i>=0&&a.splice(i,1)):(i<0&&a.push(xpt.id)); syncECS(true); }
-      })));
-    }
-    if (n.type === 'xpt') {
-      const tpxs = ecs.nodes.filter(t=>t.type==='tpx');
-      if (tpxs.length) push(tpxs.map(tpx => ({
-        type:'toggle', label:tpx.name,
-        front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(tpx.colors)}"></span>` },
-        get:()=>!(tpx.props.xptExcludes||[]).includes(n.id),
-        set:v=>{ snapshot(); const a=tpx.props.xptExcludes=(tpx.props.xptExcludes||[]);
-          const i=a.indexOf(n.id); v?(i>=0&&a.splice(i,1)):(i<0&&a.push(n.id)); syncECS(true); }
-      })));
+      const others = ecs.nodes.filter(o => o.type === 'tpx' && o.id !== n.id);
+      if (others.length) {
+        push(others.map(other => ({
+          type:'number',
+          label: other.name,
+          front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(other.colors)}"></span>` },
+          step: 0.01,
+          fmt: v => v.toFixed(3),
+          snapH: true,
+          get: () => (n.props.tpxRelations||{})[other.id] || 0,
+          set: v => {
+            snapshot();
+            if (!n.props.tpxRelations) n.props.tpxRelations = {};
+            n.props.tpxRelations[other.id] = v;
+            syncECS(true);
+          }
+        })));
+      }
     }
   }
 
@@ -1905,7 +1713,6 @@ function handleRow(row, dir, force) {
   if (row.type === 'action') {
     if (row.lrFn && dir !== 0) { row.lrFn(dir); renderUI(); return; }
     if (!force && row.noLR) return;
-    if (row.act && typeof row.act === 'object' && row.act.fn) { row.act.fn(); renderUI(); return; }
     const fn = ACTIONS[row.act];
     if (fn) { fn(row); return; }
     return;
@@ -1951,11 +1758,10 @@ function renderUI() {
       <div class="row" data-ri="0" style="cursor:pointer">
         <div class="row-keys"><span class="kb">H</span></div>
         <span class="row-lbl">odhowaj</span>
-        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">\u2738</span><span style="color:var(--col-xpt);font-size:14px">\u2677</span></span>
+        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">\u2738</span></span>
         <span class="row-icon"></span>
       </div>
     </div></div></div>`;
-    updateZoomLabel();
     drawInspect(); return;
   }
   hud.classList.remove('hidden');
@@ -2036,7 +1842,7 @@ function renderUI() {
     }
     const warn = state.stats.pts > maxBits() * 0.8;
     statHtml = `<div class="stat-footer">
-      ${statRow('GPU', Math.round(MAX_PTS*8*16/1024/1024)+'MB')}
+      ${statRow('GPU', Math.round(MAX_PTS*MAX_CH*16/1024/1024)+'MB')}
       ${statRow('obecnie', formatPts(state.stats.pts))}
       ${statRow('max', formatPts(maxBits()))}
       ${statRow('zoom', state.zoom.toFixed(3))}
@@ -2046,7 +1852,6 @@ function renderUI() {
   }
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div>${statHtml}</div>`;
-  updateZoomLabel();
   drawInspect();
 }
 
@@ -2257,7 +2062,7 @@ function drawInspect() {
     }
 
     // innate limit N-gon overlay for tpx and xpt
-    if ((n.type === 'tpx' || n.type === 'xpt') && (n.props.iShape||0) > 0) {
+    if (n.type === 'tpx' && (n.props.iShape||0) > 0) {
       const [cx, cy] = w2s(n.props.x, n.props.y);
       const r = w2sr(n.props.iLimitA || 0.5);
       const shape = n.props.iShape;
@@ -2279,13 +2084,6 @@ function drawInspect() {
       ovCtx.setLineDash([]);
     }
 
-    if (n.type === 'xpt') {
-      const [gx,gy] = w2s(n.props.x, n.props.y);
-      const r = 10 + Math.abs(n.props.gravStr)*8;
-      ovCtx.beginPath(); ovCtx.arc(gx,gy,r,0,Math.PI*2); ovCtx.stroke();
-      ovCtx.beginPath(); ovCtx.moveTo(gx-6,gy); ovCtx.lineTo(gx+6,gy); ovCtx.moveTo(gx,gy-6); ovCtx.lineTo(gx,gy+6); ovCtx.stroke();
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, gx+14, gy-4);
-    }
     if (n.type === 'tpx') {
       const [ex,ey] = w2s(n.props.x, n.props.y);
       const sz = isSel ? 8 : 5;
@@ -2322,10 +2120,6 @@ window.addEventListener("keydown", e => {
 
   // H = hud toggle (always)
   if (k === 'h') { state.hudMode = (state.hudMode+1)%2; renderUI(); return; }
-
-  // - / = zoom out/in (always)
-  if (k === '-') { state.zoom = Math.max(0.01, state.zoom * 0.85); syncECS(false); renderUI(); return; }
-  if (k === '=') { state.zoom = Math.min(20000, state.zoom * (1/0.85)); syncECS(false); renderUI(); return; }
 
   // Escape = pop stack (back), or close HUD
   if (k === 'Escape') {
@@ -2481,31 +2275,11 @@ function clientToWorld(e) {
   return { wx, wy };
 }
 
-// touch/pen drag-to-aim state
-let _aimDragActive = false;
-
 canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
   lastX = e.clientX; lastY = e.clientY;
 
-  // GAME: celowanie
-  if (GameMaster.state === GS.AIMING && AimingSystem.active) {
-    if (e.pointerType === 'touch' || e.pointerType === 'pen') {
-      // Drag mode: zacznij celować, rzut dopiero na pointerup
-      _aimDragActive = true;
-      AimingSystem.setFromMouse(e.clientX, e.clientY);
-      canvas.setPointerCapture(e.pointerId);
-      e.preventDefault(); return;
-    } else if (e.button === 0) {
-      // Mouse: stare zachowanie — klik = rzut
-      AimingSystem.setFromMouse(e.clientX, e.clientY);
-      GameMaster.confirmThrow();
-      e.preventDefault(); return;
-    }
-  }
-
-  // MMB lub RMB → pan (zawsze, nawet w trybie gry)
-  if (e.button === 1 || e.button === 2) {
+  if (e.button === 1) { // middle mouse → pan
     isPanning = true;
     canvas.style.cursor = 'grab';
     e.preventDefault();
@@ -2533,28 +2307,12 @@ canvas.addEventListener("pointerdown", e => {
 });
 
 window.addEventListener("pointerup", e => {
-  // Drag-to-aim: rzut na release
-  if (_aimDragActive && GameMaster.state === GS.AIMING && AimingSystem.active) {
-    _aimDragActive = false;
-    AimingSystem.setFromMouse(e.clientX, e.clientY);
-    GameMaster.confirmThrow();
-    e.preventDefault(); return;
-  }
-  _aimDragActive = false;
   draggingNode = null;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
   drawInspect();
 });
 
 canvas.addEventListener("pointermove", e => {
-  // GAME: celowanie — aktualizuj podgląd
-  if (GameMaster.state === GS.AIMING && AimingSystem.active) {
-    AimingSystem.setFromMouse(e.clientX, e.clientY);
-    // Overlay odświeży się w loop() — nie potrzebujemy nic więcej
-    lastX = e.clientX; lastY = e.clientY;
-    return;
-  }
-
   if (isPanning) {
     const asp = canvas.width / canvas.height;
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
@@ -2578,7 +2336,6 @@ canvas.addEventListener("pointermove", e => {
   lastX = e.clientX; lastY = e.clientY;
 });
 
-canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
@@ -2606,10 +2363,10 @@ let rBGPlus_Alpha, rBGPlus_Add, rBGZO_Alpha, rBGZO_Add;
 let rBGsExt = {}; // key: `${drawMode}_${blendIdx}`
 let accTex, accView;
 const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
-const uniBuf     = device.createBuffer({size:2048, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+const uniBuf     = device.createBuffer({size:4096, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 const presUniBuf = device.createBuffer({size:48,   usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 let pBG;
-const uArr = new Float32Array(2048/4);
+const uArr = new Float32Array(4096/4);
 const pArr = new Float32Array(12);
 
 function recreateAcc() {
@@ -2631,7 +2388,7 @@ function buildShaderPipelines() {
   const MPU = Math.ceil(MAX_PTS / 32);
 
   const structs = `
-struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>};
+struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>,r0:vec4<f32>,r1:vec4<f32>};
 struct Limit{d0:vec4<f32>,d1:vec4<f32>};
 struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,16>,tr:array<Trk,8>};
 fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
@@ -2661,9 +2418,8 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
 @group(0) @binding(3) var<storage,read> gradField:array<vec2<f32>>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
-  let tIdx=id.y;let localWord=id.x;if(tIdx>=8u){return;}
+  let tIdx=id.y;let localWord=id.x;if(tIdx>=${MAX_CH}u){return;}
   let T=P.tr[tIdx];if(T.g.w<0.5){return;}
-  let mask=u32(T.h2.w);
   let baseWord=u32(P.g2.w);let word=baseWord+localWord;
   let steps=u32(T.g.z);let seed=u32(T.s.y);
   let start_idx=word*steps;if(start_idx+steps>${MP}u){return;}
@@ -2687,9 +2443,11 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     volt+=select(-1.0,1.0,bit>0.5);
     let turn=select(-T.g.x,T.g.x,bit>0.5);
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
-    for(var j=0u;j<8u;j++){
-      if((mask&(1u<<(j+8u)))!=0u){continue;}if(P.gr[j].z<0.5){continue;}
-      let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w;}
+    for(var j=0u;j<${MAX_CH}u;j++){
+      if(P.gr[j].z<0.5){continue;}
+      let rel=select(T.r1[j&3u],T.r0[j],j<4u);
+      if(abs(rel)<0.00001){continue;}
+      let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w*rel;}
     }
     let fStr=P.g4.x;
     if(fStr>0.0001){
@@ -2914,8 +2672,8 @@ function buildBuffers() {
   if (posBuf)     posBuf.destroy();
   if (cpuBitsBuf) cpuBitsBuf.destroy();
   if (gradBuf)    gradBuf.destroy();
-  posBuf     = device.createBuffer({size:8*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
-  cpuBitsBuf = device.createBuffer({size:8*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  posBuf     = device.createBuffer({size:MAX_CH*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
+  cpuBitsBuf = device.createBuffer({size:MAX_CH*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
   gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}); // vec2f per cell
   if (gradReadBuf) gradReadBuf.destroy();
@@ -2966,26 +2724,33 @@ function updateUniforms(baseWord) {
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
   uArr[12]=state.fieldStr||0; // g4.x — gradient field strength
-  for (let i=0;i<8;i++) {
+  for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
   }
-  for (let i=0;i<16;i++) {
-    const l=engine.limits[i], o=48+i*8;
+  const lmOff = (4 + MAX_CH) * 4;
+  for (let i=0;i<MAX_CH*2;i++) {
+    const l=engine.limits[i], o=lmOff+i*8;
     uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0;
     uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
   }
-  for (let i=0;i<8;i++) {
-    const e=engine.emitters[i], o=176+i*36; // tr starts at float 176 (after 16×8 lm slots)
+  const trOff = (4 + MAX_CH * 5) * 4; // float start of tr[] (after g1-g4, gr[N], lm[2N])
+  const TRK = 44; // floats per Trk (11 × vec4)
+  for (let i=0;i<MAX_CH;i++) {
+    const e=engine.emitters[i], o=trOff+i*TRK;
     uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
     uArr[o+4]=e.twist?1:0; uArr[o+5]=e.resetH?1:0; uArr[o+6]=e.pulsar?1:0;
     uArr[o+8]=e.bits||0; uArr[o+9]=e.seed||0; uArr[o+10]=e.colMode||0; uArr[o+11]=e.alpha||0.5;
-    uArr[o+14]=e.x||0; uArr[o+15]=e.y||0; uArr[o+35]=e.mask||0;
+    uArr[o+14]=e.x||0; uArr[o+15]=e.y||0;
     if(e.palC){uArr[o+16]=e.palC[0];uArr[o+17]=e.palC[1];uArr[o+18]=e.palC[2];}
     if(e.palD){uArr[o+20]=e.palD[0];uArr[o+21]=e.palD[1];uArr[o+22]=e.palD[2];}
     if(e.h0){uArr[o+24]=e.h0[0];uArr[o+25]=e.h0[1];uArr[o+26]=e.h0[2];} uArr[o+27]=(e.head||0)*(Math.PI/180);
     if(e.h1){uArr[o+28]=e.h1[0];uArr[o+29]=e.h1[1];uArr[o+30]=e.h1[2];} uArr[o+31]=e.lod||1;
     if(e.h2){uArr[o+32]=e.h2[0];uArr[o+33]=e.h2[1];uArr[o+34]=e.h2[2];}
+    // r0 (o+36..39): relation floats for grav slots 0-3
+    // r1 (o+40..43): relation floats for grav slots 4-7
+    const rf = e.relFloats || [];
+    for(let j=0;j<4;j++) { uArr[o+36+j]=rf[j]||0; uArr[o+40+j]=rf[j+4]||0; }
   }
   pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom;
   pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
@@ -2997,1225 +2762,16 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
-// GAME LAYER — warstwa gry na silniku Tempolux
-// Zasada: GPU/ECS zostają nienaruszone. Tu tylko modyfikujemy n.props.x/y
-// przed syncECS(), reszta dzieje się sama.
-// ══════════════════════════════════════════════════════════════════════
-
-const GAME_CFG = {
-  FRICTION:               0.970,  // więcej tarcia = szybszy oddech
-  BOUNCE_DAMPING:         0.00,  // mniej odbicia
-  BOUNCE_CENTER:          2.6,
-  MASS_MULT:              1.0,    // globalny mnożnik masy
-  GAME_ALPHA:             0.05,   // opacity TPX w grze
-  TPX_LIMIT_R:            0.420,  // promień limitu wszystkich TPX w grze
-  BOUNCE_TPX:             0.40,   // sprężystość zderzenia TPX-TPX
-  SETTLE_SPEED:           0.00008,
-  BOARD_MARGIN:           0.04,
-  BOARD_W:                15.4,  // połowa szerokości planszy (stała, niezależna od zoom)
-  BOARD_H:                4.9,   // połowa wysokości planszy
-  COLLISION_RESTITUTION:  0.60,  // mniej sprężyste zderzenia
-  ENERGY_TRANSFER_RATE:   0.25,
-  FX_LIMIT_FLASH_MULT:    1.35,   // mniejszy flash — jak bumper pinball
-  FX_LIMIT_FLASH_MS:      200,
-  AIM_POWER_MAX:          0.818,  // więcej siły startowej
-  AIM_PREVIEW_STEPS:      160,
-  PLAYERS:                2,
-  BALLS_PER_PLAYER:       4,
-  TARGET_XPT_IDX:         0,
-  THROW_DURATION_MS:      2500,
-  LAST_THROW_EXTRA_MS:    2000,   // 5s dla ostatniej kuli (3+2 extra slowmo)
-  SLOWMO_START_MS:        2000,
-  SLOWMO_FACTOR:          0.15,
-  SETTLE_WAIT_MS:         350,
-  // Strefy punktowe wokół celu (promień w j.u. → punkty)
-  SCORE_ZONES: [
-    { r: 0.14, pts: 5, col: 'rgba(255,220,50,0.9)',  label: '5' },
-    { r: 0.32, pts: 3, col: 'rgba(255,160,30,0.7)',  label: '3' },
-    { r: 0.60, pts: 2, col: 'rgba(200,100,20,0.55)', label: '2' },
-    { r: 1.00, pts: 1, col: 'rgba(150,80,10,0.35)',  label: '1' },
-  ],
-  CENTER_BLOCK_R: 0.06,  // promień blokady centrum (nie przejdziesz przez 0,0)
-  TPX_GRAV_SCALE:  0.0000028, // bardzo subtelne — tylko lekki drift
-  TPX_MIN_ENERGY:  300,       // min. energia żeby TPX przyciągał (wysoki próg)
-  TOTAL_ROUNDS:   3,
-};
-
-// ── Stan centrum — żyje, rośnie, może zniknąć ──
-// Buduje strefy punktowe: 8 stref, r_max = min(BOARD_W,BOARD_H), r styka boisko
-function buildScoreZones() {
-  const rMax = Math.min(GAME_CFG.BOARD_W, GAME_CFG.BOARD_H) * 0.97; // strefa 1 prawie przy krawędzi
-  const n    = 8;
-  // Kolory: centrum złote → peryferie ciemnoczerwone
-  const cols = [
-    'rgba(255,230,60,0.95)',  // 8 — złoto
-    'rgba(255,190,30,0.85)',  // 7
-    'rgba(255,140,20,0.75)',  // 6
-    'rgba(255,100,15,0.65)',  // 5
-    'rgba(220,70,10,0.55)',   // 4
-    'rgba(180,50,8,0.45)',    // 3
-    'rgba(140,35,6,0.35)',    // 2
-    'rgba(100,25,4,0.25)',    // 1
-  ];
-  // Rosnące r: najmniejsza strefa (8pkt) pierwsza, pętla d<=z.r trafia w centrum
-  GAME_CFG.SCORE_ZONES = [];
-  for (let i = 1; i <= n; i++) {
-    const r   = rMax * i / n;
-    const pts = n + 1 - i;  // i=1→8pkt, i=8→1pkt
-    GAME_CFG.SCORE_ZONES.push({ r, pts, col: cols[i-1], label: String(pts) });
-  }
-}
-buildScoreZones();  // wywołaj na starcie
-
-const CenterBlock = {
-  hp:       5.0,    // życie słupka; przy 0 znika
-  maxHp:    1,
-  radius:   0.06,   // aktualny promień (rośnie przy uderzeniu)
-  baseR:    0.06,
-  flashR:   0.06,   // chwilowe powiększenie przy uderzeniu
-  flashEnd: 0,
-  alive:    true,
-  respawnAt: 0,     // timestamp kiedy może wrócić (0 = nie respawnuje)
-
-  hit(force) {
-    if (!this.alive) return;
-    // Kara: rosnący limit przez chwilę (bumper efekt)
-    const boost = 0.04 + force * 0.18;
-    this.flashR = this.radius + boost;
-    this.flashEnd = performance.now() + 180 + force * 220;
-    // Utrata HP
-    this.hp = Math.max(0, this.hp - force * 1.2);
-    if (this.hp <= 0) {
-      this.alive = false;
-      this.respawnAt = 0; // nie wraca — gone for good w tej rundzie
-      state.flashMsg = '💥 CENTRUM ZNISZCZONE!'; renderUI();
-    }
-  },
-
-  reset() {
-    this.hp = this.maxHp; this.radius = this.baseR;
-    this.flashR = this.baseR; this.flashEnd = 0; this.alive = true; this.respawnAt = 0;
-  },
-
-  // Efektywny promień w danej klatce
-  effectiveR() {
-    if (!this.alive) return 0;
-    return performance.now() < this.flashEnd ? this.flashR : this.radius;
-  },
-
-  // Wywoływać co klatkę
-  update() {
-    if (!this.alive) return;
-    // Powoli shrinkuje z powrotem do baseR po flashu
-    const now = performance.now();
-    if (now >= this.flashEnd && this.radius > this.baseR) {
-      this.radius = Math.max(this.baseR, this.radius - 0.001);
-    }
-  },
-};
-
-const GS = {  // game state enum
-  OFF:'OFF', SETUP:'SETUP', AIMING:'AIMING',
-  THROWING:'THROWING', SETTLING:'SETTLING',
-  SCORING:'SCORING', NEXT_TURN:'NEXT_TURN',
-  ROUND_END:'ROUND_END', GAME_OVER:'GAME_OVER',
-};
-
-// ═══════════════════════════════════════════════════════
-// TPX STATE ORCHESTRATOR
-// idle   → iLtype:1 (wall),  _gameActive:false
-// thrown → iLtype:2 (hole),  _gameActive:true, _limitFrozen:true  
-// live   → iLtype:0 (off),   _gameActive:true, _limitFrozen:false
-// ═══════════════════════════════════════════════════════
-const TPXState = {
-  set(node, st) {
-    if (!node || node.type !== 'tpx') return;
-    node.props.iShape  = 1;
-    node.props.iLimitA = GAME_CFG.TPX_LIMIT_R;
-    if (st === 'idle') {
-      node.props.iLtype = 1; node._gameActive = false; node._limitFrozen = false;
-    } else if (st === 'thrown') {
-      node.props.iLtype = 2; node._gameActive = true;  node._limitFrozen = true;
-    } else if (st === 'live') {
-      node.props.iLtype = 0; node._gameActive = true;  node._limitFrozen = false;
-    }
-    node._needsRecompute = true;
-  },
-  activate(node) { if (node?._limitFrozen) this.set(node, 'live'); },
-  resetAll() {
-    ecs.nodes.filter(n => n.type === 'tpx' && n.active).forEach(n => this.set(n, 'idle'));
-  },
-};
-
-// ═══════════════════════════════════════════════════════
-// COLLISION BOND — wizualne spinanie TPX po zderzeniu
-// Zbondowany TPX wyklucza centralny XPT gdy jest blisko partnera
-// → drzewka binarne "kręcą się" wokół siebie zamiast centrum
-// ═══════════════════════════════════════════════════════
-const CollisionBond = {
-  bonds: new Map(),
-
-  onCollision(nA, nB) {
-    if (!nA?._gameActive || !nB?._gameActive) return;
-    this.bonds.set(nA.id, nB.id);
-    this.bonds.set(nB.id, nA.id);
-  },
-
-  applyBonds() {
-    const centralXpt = ecs.nodes.find(n => n.type === 'xpt' && n.active);
-    if (!centralXpt) return;
-    ecs.nodes.filter(n => n.type === 'tpx' && n.active && n._gameActive).forEach(node => {
-      const partnerId = this.bonds.get(node.id);
-      const ex = node.props.xptExcludes = (node.props.xptExcludes || []);
-      const cid = centralXpt.id;
-      if (!partnerId) {
-        const ci = ex.indexOf(cid); if (ci >= 0) { ex.splice(ci, 1); node._needsRecompute = true; }
-        return;
-      }
-      const partner = ecs.nodes.find(n => n.id === partnerId);
-      if (!partner?._gameActive) { this.bonds.delete(node.id); return; }
-      const dx = partner.props.x - node.props.x, dy = partner.props.y - node.props.y;
-      const near = (dx*dx + dy*dy) < 1.44;
-      const has  = ex.includes(cid);
-      if (near && !has) { ex.push(cid);       node._needsRecompute = true; }
-      if (!near && has) { ex.splice(ex.indexOf(cid), 1); node._needsRecompute = true; }
-    });
-  },
-
-  reset() {
-    this.bonds.clear();
-    ecs.nodes.filter(n => n.type === 'tpx' && n.active).forEach(n => {
-      n.props.xptExcludes = []; n._needsRecompute = true;
-    });
-  },
-};
-
-// ── Physics bodies: Map<nodeId, {vx,vy,mass,active}> ──
-// active=true → kula jest w ruchu (została rzucona)
-// active=false → kula stoi, ale zachowuje swój wektor (dla debug display)
-const _phyBodies = new Map();
-
-const PhysicsSystem = {
-  init() {
-    _phyBodies.clear();
-    ecs.nodes.filter(n=>n.type==='tpx').forEach(n=>{
-      _phyBodies.set(n.id, { vx:0, vy:0, mass:1, active:false });
-    });
-    TPXState.resetAll();
-  },
-  throw(nodeId, vx, vy) {
-    const b = _phyBodies.get(nodeId);
-    if (!b) return;
-    b.vx = vx; b.vy = vy; b.active = true;
-    const node = ecs.nodes.find(n=>n.id===nodeId);
-    TPXState.set(node, 'thrown');
-    state.accClear = true;
-    syncECS(false);
-  },
-  // Zatrzymaj wszystkie (koniec rzutu)
-  freezeAll() {
-    _phyBodies.forEach(b => { b.active = false; b.vx = 0; b.vy = 0; });
-  },
-  // Czy jakakolwiek kula jeszcze leci?
-  anyActive() {
-    return [..._phyBodies.values()].some(b => b.active);
-  },
-
-  update(dt, slowmoFactor = 1.0) {
-    const t = (dt / 16.67) * slowmoFactor;
-    // Tylko aktywne kule się ruszają — inne stoją jak słup
-    const activeTpxs = ecs.nodes.filter(n => {
-      if (n.type !== 'tpx' || !n.active) return false;
-      const b = _phyBodies.get(n.id);
-      return b && b.active;
-    });
-    const allTpxs   = ecs.nodes.filter(n => n.type === 'tpx' && n.active && n._gameActive);
-    const xpts     = ecs.nodes.filter(n => n.type === 'xpt' && n.active);
-
-    // Aktualizuj masy z luksów (words*steps = "cięzkość" kuli)
-    allTpxs.forEach(node => {
-      const b = _phyBodies.get(node.id);
-      if (b) b.mass = Math.max(0.1, (node.props.words * node.props.steps) / 384 * GAME_CFG.MASS_MULT); // normalizacja: 32*12=384 → masa=1.0
-    });
-
-    activeTpxs.forEach(node => {
-      const b = _phyBodies.get(node.id);
-
-      // Grawitacja XPT
-      xpts.forEach(xpt => {
-        const dx = xpt.props.x - node.props.x;
-        const dy = xpt.props.y - node.props.y;
-        const d2 = dx*dx + dy*dy + 0.0001;
-        const d  = Math.sqrt(d2);
-        const str = (xpt.props.gravStr||0) * 0.00018 / d2;
-        b.vx += dx/d * str * t;
-        b.vy += dy/d * str * t;
-      });
-
-      const fric = Math.pow(GAME_CFG.FRICTION, t);
-      b.vx *= fric;  b.vy *= fric;
-
-      node.props.x += b.vx * t;
-      node.props.y += b.vy * t;
-
-      // Granice planszy — STAŁE, niezależne od zoom
-      const m  = GAME_CFG.BOARD_MARGIN;
-      const r  = (node.props.iLimitA || 0.18) * 0.9;
-      const bx = GAME_CFG.BOARD_W - m;
-      const by = GAME_CFG.BOARD_H - m;
-      if (node.props.x - r < -bx) { node.props.x = -bx + r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; } if (node._limitFrozen) TPXState.activate(node);
-      if (node.props.x + r >  bx) { node.props.x =  bx - r; b.vx *= -GAME_CFG.BOUNCE_DAMPING; }
-      if (node.props.y - r < -by) { node.props.y = -by + r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
-      if (node.props.y + r >  by) { node.props.y =  by - r; b.vy *= -GAME_CFG.BOUNCE_DAMPING; }
-
-      // Blokada centrum — żywy słupek z HP
-      const effectR = CenterBlock.effectiveR();
-      if (effectR > 0) {
-        const cbr = effectR + r;
-        const cdx = node.props.x, cdy = node.props.y;
-        const cdist = Math.sqrt(cdx*cdx + cdy*cdy);
-        if (cdist < cbr && cdist > 0.0001) {
-          const cnx = cdx/cdist, cny = cdy/cdist;
-          node.props.x = cnx * cbr;
-          node.props.y = cny * cbr;
-          const vdot = b.vx*cnx + b.vy*cny;
-          if (vdot < 0) {
-              if (node._limitFrozen) TPXState.activate(node);
-            // Silne odbicie — centrum odpycha mocniej niż ściany
-            const bounceStr = GAME_CFG.BOUNCE_CENTER + (1 - CenterBlock.hp/CenterBlock.maxHp) * 0.6;
-            b.vx -= 2*vdot*cnx * bounceStr;
-            b.vy -= 2*vdot*cny * bounceStr;
-            // Kara energetyczna — utrata lumenów (words/steps)
-            const force = Math.min(1, Math.abs(vdot) * 25);
-            if (force > 0.05) {
-              const p = node.props;
-              p.words = Math.max(1, Math.round(p.words * (1 - force * 0.18)));
-              p.steps = Math.max(1, Math.round(p.steps * (1 - force * 0.12)));
-              node._needsRecompute = true;
-              // Uderz w centrum
-              CenterBlock.hit(force);
-              // Flash limitu kuli (mały bumper)
-              CollisionFX._flash(node, force * 0.6);
-            }
-          }
-        }
-      }
-    });
-
-    // ── TPX → TPX przyciąganie (luxy = siła grawitacji) ──
-    // Każdy TPX przyciąga/odpycha inne TPX proporcjonalnie do swoich lumenów.
-    // Aktywny (rzucony) TPX przyciąga mocniej — "łapie" wrogów.
-    // Siła: f = energy * TPX_GRAV_SCALE / d^2  (jak XPT ale słabsze)
-    const TPX_GRAV_SCALE = GAME_CFG.TPX_GRAV_SCALE;
-    const TPX_MIN_ENERGY = GAME_CFG.TPX_MIN_ENERGY;
-
-    for (let i = 0; i < activeTpxs.length; i++) {
-      const puller = activeTpxs[i];
-      const bPull  = _phyBodies.get(puller.id);
-      if (!bPull) continue;
-      const energy = EnergySystem.calc(puller);
-      if (energy < TPX_MIN_ENERGY) continue;
-
-      for (let j = 0; j < allTpxs.length; j++) {
-        const target = allTpxs[j];
-        if (target.id === puller.id) continue;
-        const bTarget = _phyBodies.get(target.id);
-        if (!bTarget || !bTarget.active) continue;  // tylko rzucone, nie stojące!
-
-        const dx = puller.props.x - target.props.x;
-        const dy = puller.props.y - target.props.y;
-        const d  = Math.sqrt(dx*dx + dy*dy) + 0.0001;
-        // Softened gravity: 1/(d+s)^2 zamiast 1/d^2 — brak eksplozji przy bliskim kontakcie
-        // s=0.35 daje plateau poniżej d<0.35, szerokie pole powyżej
-        const soft = d + 0.35;
-        const str = (energy * TPX_GRAV_SCALE) / (soft * soft);
-        // Ciągnie target — im cięższy (więcej luksów) tym trudniej go ruszyć
-        const tMass = bTarget.mass || 1.0;
-        // Własny team = odpychanie, wrogi = przyciąganie
-        const _tpxAll = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
-        const pi = _tpxAll.indexOf(puller) < GAME_CFG.BALLS_PER_PLAYER ? 0 : 1;
-        const ti = _tpxAll.indexOf(target) < GAME_CFG.BALLS_PER_PLAYER ? 0 : 1;
-        const sign = (pi === ti) ? -1 : 1;
-        bTarget.vx += sign * dx/d * str * t / tMass;
-        bTarget.vy += sign * dy/d * str * t / tMass;
-        // Uaktywnij target jeśli dostał wystarczający impuls
-        if (!bTarget.active && (Math.abs(bTarget.vx)+Math.abs(bTarget.vy)) > 0.006) {
-          bTarget.active = true;
-        }
-      }
-    }
-
-    // Kolizje: aktywna kula może uderzyć w każdą (aktywną lub stojącą)
-    for (let i = 0; i < activeTpxs.length; i++) {
-      for (let j = 0; j < allTpxs.length; j++) {
-        if (activeTpxs[i].id === allTpxs[j].id) continue;
-        PhysicsSystem._collide(activeTpxs[i], allTpxs[j]);
-      }
-    }
-  },
-
-  _collide(nA, nB) {
-    const rA = (nA.props.iLimitA||0.18) * 0.9;
-    const rB = (nB.props.iLimitA||0.18) * 0.9;
-    const dx = nB.props.x - nA.props.x;
-    const dy = nB.props.y - nA.props.y;
-    const dist = Math.sqrt(dx*dx + dy*dy);
-    const minD = rA + rB;
-    if (dist >= minD || dist < 0.0001) return;
-
-    const ov = minD - dist;
-    const nx = dx/dist, ny = dy/dist;
-    // Przesuń obie, ale nieaktywna nB dostaje pełne pchnięcie
-    const bB = _phyBodies.get(nB.id);
-    const bBactive = bB && bB.active;
-    nA.props.x -= nx * ov * (bBactive ? 0.5 : 0.8);
-    nB.props.x += nx * ov * (bBactive ? 0.5 : 0.2);
-    nA.props.y -= ny * ov * (bBactive ? 0.5 : 0.8);
-    nB.props.y += ny * ov * (bBactive ? 0.5 : 0.2);
-
-    const bA = _phyBodies.get(nA.id);
-    if (!bA || !bB) return;
-
-    const dvx = bB.vx - bA.vx, dvy = bB.vy - bA.vy;
-    const vRel = dvx*nx + dvy*ny;
-    if (vRel > 0) return;
-
-    // Właściwy impuls z masami: j = -(1+e)*vRel / (1/mA + 1/mB)
-    const mA = bA.mass || 1.0;
-    const mB = bB.mass || 1.0;
-    const invMassSum = bBactive ? (1/mA + 1/mB) : (1/mA);  // stojąca = nieskończona masa dla pushback
-    const j = -(1 + GAME_CFG.BOUNCE_TPX) * vRel / invMassSum;
-    bA.vx -= (j / mA) * nx;  bA.vy -= (j / mA) * ny;
-    bB.vx += (j / mB) * nx * (bBactive ? 1 : 0.75);
-    bB.vy += (j / mB) * ny * (bBactive ? 1 : 0.75);
-    if (!bBactive && (Math.abs(bB.vx)+Math.abs(bB.vy)) > 0.002) {
-      bB.active = true;
-    }
-
-    const force = Math.min(1, Math.abs(j) * 12);
-    if (nA._limitFrozen) TPXState.activate(nA);
-    if (nB._limitFrozen) TPXState.activate(nB);
-    CollisionFX.onCollision(nA, nB, force);
-    EnergySystem.exchange(nA, nB, force);
-    CollisionBond.onCollision(nA, nB);
-  },
-
-  isSettled() {
-    return [..._phyBodies.values()].every(b => !b.active || Math.abs(b.vx)+Math.abs(b.vy) < GAME_CFG.SETTLE_SPEED);
-  },
-};
-
-// ── Energy System ──
-const EnergySystem = {
-  calc(node) {
-    const p = node.props;
-    return (p.words||1) * (p.steps||1) * (1 + Math.abs(p.angle||0)/360) * (1 + Math.abs(p.twist||0)*0.08);
-  },
-  exchange(nA, nB, force) {
-    const eA = this.calc(nA), eB = this.calc(nB);
-    const delta = (eA - eB) * GAME_CFG.ENERGY_TRANSFER_RATE * Math.min(1, force);
-    this._applyDelta(nA, -delta, force);
-    this._applyDelta(nB,  delta, force);
-  },
-  _applyDelta(node, delta, force) {
-    const p = node.props;
-    // Rozkład energii na words/steps (zachowując stosunek)
-    const ratio = (p.words||1) / Math.max(1, p.steps||1);
-    const newBase = Math.max(2, (p.words||1)*(p.steps||1) + delta / Math.max(0.1, (1+Math.abs(p.angle||0)/360)));
-    p.words = Math.round(Math.max(1, Math.min(512, Math.sqrt(newBase * ratio))));
-    p.steps = Math.round(Math.max(1, Math.min(512, Math.sqrt(newBase / ratio))));
-    // Mały kick kąta przy mocnym uderzeniu
-    if (force > 0.5) p.angle = ((p.angle||0) + (Math.random()-0.5)*20*force + 360) % 360;
-    node._needsRecompute = true;
-  },
-};
-
-// ── Collision FX — flash limitów + morph kolorów ──
-const CollisionFX = {
-  _flashes: [],
-  _morphs: [],
-  onCollision(nA, nB, force) {
-    if (force > 0.15) { this._flash(nA, force); this._flash(nB, force); }
-    if (force > 0.55) { this._schedMorph(nA, nB, force); }
-  },
-  _flash(node, force) {
-    // Zapisz oryginał tylko raz (jeśli już jest flash, nie nadpisuj)
-    if (this._flashes.some(f => f.node === node)) return;
-    const orig = node.props.iLimitA;
-    node.props.iLimitA = Math.min(88, orig * GAME_CFG.FX_LIMIT_FLASH_MULT * (0.4+force));
-    this._flashes.push({ node, orig, end: performance.now() + GAME_CFG.FX_LIMIT_FLASH_MS });
-  },
-  _schedMorph(nA, nB, force) {
-    // Zamień palSeed między węzłami na chwilę → "kradzież koloru"
-    this._morphs.push({
-      nA, nB,
-      seedA0: nA.props.palSeed, seedB0: nB.props.palSeed,
-      seedA1: nB.props.palSeed, seedB1: nA.props.palSeed,
-      t0: performance.now(), dur: 600 * force,
-    });
-  },
-  update() {
-    const now = performance.now();
-    this._flashes = this._flashes.filter(f => {
-      if (now >= f.end) { f.node.props.iLimitA = f.orig; return false; }
-      return true;
-    });
-    this._morphs = this._morphs.filter(m => {
-      const t = Math.min(1, (now - m.t0) / m.dur);
-      // ping-pong: morph tam i z powrotem
-      const tt = t < 0.5 ? t*2 : (1-t)*2;
-      m.nA.props.palSeed = Math.round(m.seedA0 + (m.seedA1 - m.seedA0) * tt) >>> 0;
-      m.nB.props.palSeed = Math.round(m.seedB0 + (m.seedB1 - m.seedB0) * tt) >>> 0;
-      if (m.nA.colors) m.nA.colors = genPalColors(m.nA.props.palSeed);
-      if (m.nB.colors) m.nB.colors = genPalColors(m.nB.props.palSeed);
-      if (t >= 1) { m.nA._needsRecompute = true; m.nB._needsRecompute = true; return false; }
-      return true;
-    });
-  },
-};
-
-// ── Aiming System ──
-const AimingSystem = {
-  nodeId: null,
-  _lastThrownId: null,
-  angle:  0,
-  power:  0,  // 0–1
-  active: false,
-  _touchX: 0, _touchY: 0,  // ostatnia pozycja touch/pen (dla rubber-band)
-
-  setFromMouse(mx, my) {
-    if (!this.nodeId) return;
-    const node = ecs.nodes.find(n => n.id === this.nodeId);
-    if (!node) return;
-    // world → screen coords (używamy tej samej transformacji co w2s w drawInspect)
-    const asp = canvas.width / canvas.height;
-    const sx = ((node.props.x + state.panX) * state.zoom / asp + 1) / 2 * ov.width;
-    const sy = (1 - (node.props.y + state.panY) * state.zoom) / 2 * ov.height;
-    const dx = mx - sx, dy = my - sy;
-    this.angle = Math.atan2(dy, dx);
-    this.power = Math.min(1, Math.sqrt(dx*dx+dy*dy) / 180);
-    this._touchX = mx; this._touchY = my;
-  },
-
-  confirm() {
-    const spd = this.power * GAME_CFG.AIM_POWER_MAX;
-    return { vx: Math.cos(this.angle)*spd, vy: -Math.sin(this.angle)*spd };
-  },
-
-  draw(ctx, W, H) {
-    if (!this.nodeId || !this.active) return;
-    const node = ecs.nodes.find(n => n.id === this.nodeId);
-    if (!node) return;
-
-    const asp = canvas.width / canvas.height;
-    const w2s = (wx, wy) => [
-      ((wx + state.panX) * state.zoom / asp + 1) / 2 * W,
-      (1 - (wy + state.panY) * state.zoom) / 2 * H,
-    ];
-    const [sx, sy] = w2s(node.props.x, node.props.y);
-    const player = TurnManager.currentPlayer;
-    const col    = player === 0 ? '#ff4444' : '#44aaff';
-    const colFade= player === 0 ? 'rgba(255,68,68,' : 'rgba(68,170,255,';
-
-    ctx.save();
-
-    // ── Kółko wokół aktywnej kuli ──
-    ctx.beginPath();
-    ctx.arc(sx, sy, 22, 0, Math.PI*2);
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([]);
-    ctx.stroke();
-    // pulsujący fill
-    ctx.fillStyle = colFade + '0.08)';
-    ctx.fill();
-
-    // ── Krzyżyk celowania ──
-    const cs = 8;
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(sx-cs, sy); ctx.lineTo(sx+cs, sy);
-    ctx.moveTo(sx, sy-cs); ctx.lineTo(sx, sy+cs);
-    ctx.stroke();
-
-    // ── Linia celowania ──
-    const len = 55 + this.power * 160;
-    const ex  = sx + Math.cos(this.angle) * len;
-    const ey  = sy + Math.sin(this.angle) * len;
-
-    // Touch/pen: rubber-band line od palca/rysika do piłki
-    if (_aimDragActive) {
-      ctx.save();
-      ctx.strokeStyle = colFade + '0.55)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(this._touchX, this._touchY);
-      ctx.stroke();
-      // Kółko w miejscu dotyku
-      ctx.beginPath();
-      ctx.arc(this._touchX, this._touchY, 14, 0, Math.PI*2);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([]);
-      ctx.stroke();
-      ctx.fillStyle = colFade + '0.15)';
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Cień (grubszy, przezroczysty)
-    ctx.strokeStyle = colFade + '0.3)';
-    ctx.lineWidth = 5;
-    ctx.setLineDash([]);
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
-
-    // Linia główna
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 5]);
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Grot strzałki
-    const arrLen = 12, arrW = 6;
-    const ax = ex - Math.cos(this.angle)*arrLen, ay = ey - Math.sin(this.angle)*arrLen;
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.moveTo(ex, ey);
-    ctx.lineTo(ax + Math.cos(this.angle+Math.PI/2)*arrW, ay + Math.sin(this.angle+Math.PI/2)*arrW);
-    ctx.lineTo(ax - Math.cos(this.angle+Math.PI/2)*arrW, ay - Math.sin(this.angle+Math.PI/2)*arrW);
-    ctx.closePath(); ctx.fill();
-
-    // ── Podgląd trajektorii z zakrzywieniem XPT ──
-    const xpts = ecs.nodes.filter(n => n.type==='xpt' && n.active);
-    let px = node.props.x, py = node.props.y;
-    let vx = Math.cos(this.angle) * this.power * GAME_CFG.AIM_POWER_MAX;
-    let vy = -Math.sin(this.angle) * this.power * GAME_CFG.AIM_POWER_MAX;
-
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 8]);
-    // Gradient od jasnego do przeźroczystego
-    const grad = ctx.createLinearGradient(sx, sy, ex, ey);
-    grad.addColorStop(0, colFade + '0.6)');
-    grad.addColorStop(1, colFade + '0.0)');
-    ctx.strokeStyle = grad;
-    ctx.beginPath(); ctx.moveTo(sx, sy);
-    for (let i = 0; i < GAME_CFG.AIM_PREVIEW_STEPS; i++) {
-      xpts.forEach(xpt => {
-        const dx = xpt.props.x - px, dy = xpt.props.y - py;
-        const d2 = dx*dx+dy*dy+0.0001, d = Math.sqrt(d2);
-        const str = (xpt.props.gravStr||0)*0.00018/d2;
-        vx += dx/d*str; vy += dy/d*str;
-      });
-      vx *= GAME_CFG.FRICTION; vy *= GAME_CFG.FRICTION;
-      px += vx; py += vy;
-      const [spx, spy] = w2s(px, py);
-      ctx.lineTo(spx, spy);
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // ── Power bar (pod kulą) ──
-    const barW = 56, barH = 6, bx = sx - barW/2, by = sy + 28;
-    // tło
-    ctx.fillStyle = 'rgba(0,0,0,0.5)';
-    ctx.fillRect(bx-1, by-1, barW+2, barH+2);
-    // fill
-    const powerCol = `hsl(${120*(1-this.power)},90%,55%)`;
-    ctx.fillStyle = powerCol;
-    ctx.fillRect(bx, by, barW * this.power, barH);
-    // border
-    ctx.strokeStyle = colFade + '0.6)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(bx, by, barW, barH);
-
-    // ── Label gracza ──
-    ctx.font = 'bold 12px Menlo,monospace';
-    ctx.fillStyle = col;
-    ctx.shadowColor = 'rgba(0,0,0,0.8)';
-    ctx.shadowBlur  = 4;
-    const ballName = node.name || '';
-    ctx.fillText(`P${player+1}  ${ballName}  ${Math.round(this.power*100)}%`, bx - 4, by - 8);
-    ctx.shadowBlur = 0;
-
-    ctx.restore();
-  },
-};
-
-// ── Turn Manager — naprzemienna kolejność: P1, P2, P1, P2 … ──
-const TurnManager = {
-  currentPlayer: 0,
-  round: 0,
-  ballsThrown: [0, 0],
-  scores: [0, 0],
-  totalThrows: 0,        // łączna liczba rzutów w tej rundzie
-  isLastThrow: false,    // czy to ostatni rzut rundy?
-
-  playerBalls(p) {
-    const start = p * GAME_CFG.BALLS_PER_PLAYER;
-    return ecs.nodes.filter(n => n.type==='tpx' && n.active)
-                    .slice(start, start + GAME_CFG.BALLS_PER_PLAYER);
-  },
-  nextBall() {
-    return this.playerBalls(this.currentPlayer)[this.ballsThrown[this.currentPlayer]] || null;
-  },
-  // Zapisuje rzut, zmienia gracza naprzemiennie, zwraca true jeśli runda skończona
-  recordThrow() {
-    this.ballsThrown[this.currentPlayer]++;
-    this.totalThrows++;
-    const total = GAME_CFG.BALLS_PER_PLAYER * GAME_CFG.PLAYERS;
-    // Zmień na następnego gracza który jeszcze ma bile
-    const next = (this.currentPlayer + 1) % GAME_CFG.PLAYERS;
-    if (this.ballsThrown[next] < GAME_CFG.BALLS_PER_PLAYER) {
-      this.currentPlayer = next;
-    }
-    const roundOver = this.ballsThrown.every(c => c >= GAME_CFG.BALLS_PER_PLAYER);
-    this.isLastThrow = (this.totalThrows === total - 1); // przed zapisaniem tej rundy
-    return roundOver;
-  },
-  isRoundOver(){ return this.ballsThrown.every(c => c >= GAME_CFG.BALLS_PER_PLAYER); },
-  resetRound() { this.ballsThrown=[0,0]; this.totalThrows=0; this.isLastThrow=false; this.round++; },
-  // Ile rzutów zostało łącznie?
-  throwsLeft() {
-    const thrown = this.ballsThrown[0] + this.ballsThrown[1];
-    return GAME_CFG.BALLS_PER_PLAYER * GAME_CFG.PLAYERS - thrown;
-  },
-};
-
-// ── Score System — strefy punktowe ──
-const ScoreSystem = {
-  // Ostatni wynik rundy: [{player, node, pts, zone}]
-  lastRoundDetails: [],
-
-  calcRound() {
-    const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
-    const target = xptActive[GAME_CFG.TARGET_XPT_IDX];
-    if (!target) return null;
-    const tx = target.props.x, ty = target.props.y;
-    const dist = n => { const dx=n.props.x-tx, dy=n.props.y-ty; return Math.sqrt(dx*dx+dy*dy); };
-
-    this.lastRoundDetails = [];
-    let roundPts = [0, 0];
-
-    // Każda kula dostaje punkty za strefę w której stoi
-    const allBalls = [
-      ...TurnManager.playerBalls(0).filter(n=>n._gameActive).map(n=>({n,player:0})),
-      ...TurnManager.playerBalls(1).filter(n=>n._gameActive).map(n=>({n,player:1})),
-    ];
-
-    allBalls.forEach(({n, player}) => {
-      const d = dist(n);
-      let pts = 0, zoneIdx = -1;
-      for (let i = 0; i < GAME_CFG.SCORE_ZONES.length; i++) {
-        if (d <= GAME_CFG.SCORE_ZONES[i].r) { pts = GAME_CFG.SCORE_ZONES[i].pts; zoneIdx = i; break; }
-      }
-      if (pts > 0) {
-        roundPts[player] += pts;
-        this.lastRoundDetails.push({player, node:n, pts, zoneIdx});
-      }
-    });
-
-    TurnManager.scores[0] += roundPts[0];
-    TurnManager.scores[1] += roundPts[1];
-
-    const winner = roundPts[0] > roundPts[1] ? 0 : roundPts[1] > roundPts[0] ? 1 : -1;
-    return { player: winner, points: roundPts, roundPts };
-  },
-};
-
-/*
- * ════════════════════════════════════════════════════════
- * TEMPOLUX GAME — v5 FINAL POLISH
- * ════════════════════════════════════════════════════════
- * STANY TPX:
- *   idle   → iLtype:1 (wall, kula zamknięta)   — nierzucony
- *   thrown → iLtype:2 (hole, wciąganie)        — właśnie rzucony
- *   live   → iLtype:0 (off, bez limitu)         — po pierwszym zderzeniu
- *
- * ZARZĄDZANIE STANEM: tylko TPXState.set/activate/resetAll
- *
- * COLLISION BOND: przy zderzeniu A↔B → wzajemny bond
- *   gdy blisko (<1.2): wyklucz centralny XPT (drzewka wirują razem)
- *   gdy daleko: przywróć centralny XPT
- *
- * SCORING: 8 stref, r_max=min(BOARD_W,BOARD_H)*0.97
- *   strefa 8 (centrum) → strefa 1 (krawędź boiska)
- *   tylko _gameActive TPX liczą się do punktów
- *
- * MENU GRY: G → gra ›
- *   Wszystkie parametry fizyki live-editable:
- *   siła rzutu, tarcie, odbicia, grawitacje, rozmiar TPX,
- *   masa, opacity, HP centrum, rozmiary boiska, rundy
- * ════════════════════════════════════════════════════════
- */
-// ── Game Master — mózg ──
-const GameMaster = {
-  state: GS.OFF,
-  needsSync: false,
-  needsRecompute: false,
-  _timer: 0,       // ms od ostatniego _go()
-  _throwTimer: 0,  // ms od momentu rzutu
-  _lastNow: 0,
-  _scoreResult: null,
-  _slowmoFactor: 1.0,  // aktualny mnożnik czasu
-
-  start() {
-    TurnManager.scores = [0,0]; TurnManager.round = 0;
-    this._go(GS.SETUP);
-  },
-
-  tick(now) {
-    if (this.state === GS.OFF) return;
-    const rawDt = this._lastNow ? now - this._lastNow : 0;
-    this._lastNow = now;
-    this.needsSync = false;
-    this.needsRecompute = false;
-    this._timer += rawDt;
-
-    switch(this.state) {
-      case GS.SETUP:     this._setup();                break;
-      case GS.AIMING:    this._aiming();               break;
-      case GS.THROWING:  this._throwing(rawDt);        break;
-      case GS.SETTLING:  this._settling(rawDt);        break;
-      case GS.SCORING:   this._scoring();              break;
-      case GS.NEXT_TURN: if(this._timer>900) this._go(GS.AIMING); break;
-      case GS.ROUND_END: if(this._timer>2500) {
-        this._go(TurnManager.round >= 3 ? GS.GAME_OVER : GS.SETUP);
-      } break;
-      case GS.GAME_OVER: this._gameOver(); break;
-    }
-
-    CenterBlock.update();
-    CollisionBond.applyBonds();
-    CollisionFX.update();
-
-    if (ecs.nodes.some(n=>n._needsRecompute)) {
-      this.needsRecompute = true;
-      this.needsSync = true;
-      ecs.nodes.forEach(n=>n._needsRecompute=false);
-    }
-  },
-
-  confirmThrow() {
-    if (this.state !== GS.AIMING) return;
-    const ball = TurnManager.nextBall();
-    if (!ball) return;
-    const {vx,vy} = AimingSystem.confirm();
-    PhysicsSystem.throw(ball.id, vx, vy);
-    AimingSystem._lastThrownId = ball.id;
-    AimingSystem.active = false; AimingSystem.nodeId = null;
-    this._throwTimer = 0;
-    this._slowmoFactor = 1.0;
-    state.accClear = true; // czyste przejście, bez zgrzytów na release
-    // Ostatni rzut rundy? Dajemy 5s (3+2 extra)
-    this._throwDuration = TurnManager.throwsLeft() === 1
-      ? GAME_CFG.THROW_DURATION_MS + GAME_CFG.LAST_THROW_EXTRA_MS
-      : GAME_CFG.THROW_DURATION_MS;
-    this._go(GS.THROWING);
-  },
-
-  _setup() {
-    PhysicsSystem.init();
-    TurnManager.resetRound();
-    const asp = (canvas.width / canvas.height) || 1.77;
-    const cx   = GAME_CFG.BOARD_W * 0.78;
-    const rr   = GAME_CFG.BOARD_H * 0.22;
-    const makeDiamond = (sx) => [
-      [sx,        rr   ],
-      [sx - rr,   0    ],
-      [sx + rr,   0    ],
-      [sx,       -rr   ],
-    ];
-    const diamondP0 = makeDiamond(-cx);
-    const diamondP1 = makeDiamond( cx);
-    TurnManager.playerBalls(0).forEach((n,i)=>{ n.props.x=diamondP0[i][0]; n.props.y=diamondP0[i][1]; });
-    TurnManager.playerBalls(1).forEach((n,i)=>{ n.props.x=diamondP1[i][0]; n.props.y=diamondP1[i][1]; });
-    // Headingi w stronę centrum
-    const xptCel = ecs.nodes.filter(n=>n.type==='xpt'&&n.active)[0];
-    if (xptCel) {
-      ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n => {
-        const dx = xptCel.props.x - n.props.x, dy = xptCel.props.y - n.props.y;
-        n.props.head = Math.round(Math.atan2(dy, dx) * 180/Math.PI + 360) % 360;
-      });
-    }
-    buildScoreZones();
-    CenterBlock.reset();
-    CollisionBond.reset();
-    state.ramaMode = 1;
-    state.accumulate = false;
-    // OSTATNIE — nadpisz limity po wszystkich zmianach props
-    TPXState.resetAll();
-    state.accClear = true;
-    syncECS(false);
-    this.needsSync = true; this.needsRecompute = true;
-    this._go(GS.AIMING);
-  },
-
-  _aiming() {
-    // Świat ŻYJE podczas aiming — kule które są active cały czas się toczą!
-    // Tylko nieruszony jeszcze cel stoi.
-    // Ale dt = 0 (czas zamrożony) → więc tak naprawdę pozycje nie zmieniamy.
-    // Rysujemy wektory prędkości w overlay.
-    if (this._timer < 32) {
-      state.accClear = true;
-      this.needsSync = true;
-      this.needsRecompute = true;
-    }
-  },
-
-  _throwing(rawDt) {
-    this._throwTimer += rawDt;
-    const dur = this._throwDuration || GAME_CFG.THROW_DURATION_MS;
-    const slowStart = dur - (GAME_CFG.THROW_DURATION_MS - GAME_CFG.SLOWMO_START_MS);
-
-    if (this._throwTimer >= slowStart) {
-      const sp = (this._throwTimer - slowStart) / (dur - slowStart);
-      this._slowmoFactor = Math.max(GAME_CFG.SLOWMO_FACTOR, 1.0 - sp*(1-GAME_CFG.SLOWMO_FACTOR));
-    } else {
-      this._slowmoFactor = 1.0;
-    }
-
-    PhysicsSystem.update(rawDt, this._slowmoFactor);
-    this.needsSync = true;
-
-    if (this._throwTimer >= dur) {
-      // NIE freezeAll! Kule zachowują swoje wektory.
-      // Tylko "ta nowo rzucona" kula dostaje dużo mniejszy wektor (stopniowe hamowanie)
-      const ball = ecs.nodes.find(n=>n.id===AimingSystem._lastThrownId);
-      // Sprawdź czy runda skończona
-      const roundOver = TurnManager.isRoundOver();
-      if (roundOver) {
-        // Ostatni rzut — freeze dla punktacji
-        PhysicsSystem.freezeAll();
-        this._go(GS.SETTLING);
-      } else {
-        // Następny gracz rzuca DO ruszającego się świata
-        TurnManager.recordThrow();
-        this._go(GS.AIMING);
-      }
-    }
-  },
-
-  _settling(rawDt) {
-    this.needsSync = false;
-    if (this._timer > 350) {
-      TurnManager.recordThrow();
-      this._go(GS.SCORING);
-    }
-  },
-
-  _scoring() {
-    this._scoreResult = ScoreSystem.calcRound();
-    const rp = this._scoreResult?.roundPts || [0,0];
-    this._go(GS.ROUND_END);
-  },
-
-  _gameOver() {
-    this.state = GS.OFF;
-    // Pokaż wynik w naszym UI — kontekst game_result
-    ecs.ui.stack = [{ type:'game_result' }];
-    ecs.ui.cursor = 0;
-    renderUI();
-  },
-
-  _go(newState) {
-    this.state = newState;
-    this._timer = 0;
-    if (newState === GS.AIMING) {
-      const ball = TurnManager.nextBall();
-      if (ball) { AimingSystem.nodeId = ball.id; AimingSystem.active = true; AimingSystem.power = 0; }
-    }
-    const msgs = {
-      [GS.AIMING]:    `P${TurnManager.currentPlayer+1} — celuj`,
-      [GS.THROWING]:  'leci...',
-      [GS.SETTLING]:  'stop',
-      [GS.SCORING]:   'punkty...',
-      [GS.ROUND_END]: (() => {
-        if (!this._scoreResult) return 'runda skończona';
-        const rp = this._scoreResult.roundPts || [0,0];
-        return `runda: P1+${rp[0]} P2+${rp[1]}  |  total: ${TurnManager.scores[0]}:${TurnManager.scores[1]}`;
-      })(),
-    };
-    if (msgs[newState]) { state.flashMsg = msgs[newState]; renderUI(); }
-  },
-
-  // Rysowanie nakładki gry
-  drawOverlay(ctx, W, H) {
-    const inResult = ecs.ui.stack.some(s=>s.type==='game_result');
-    if (this.state === GS.OFF && !inResult) return;
-    const asp = canvas.width / canvas.height;
-    const w2s = (wx, wy) => [
-      ((wx + state.panX) * state.zoom / asp + 1) / 2 * W,
-      (1 - (wy + state.panY) * state.zoom) / 2 * H,
-    ];
-    const w2sr = r => r * state.zoom / asp * W / 2;
-    const tpxNodes = ecs.nodes.filter(n=>n.type==='tpx'&&n.active);
-
-    // ── Board — narożniki + linia środkowa ──
-    {
-      const bw = GAME_CFG.BOARD_W, bh = GAME_CFG.BOARD_H;
-      const corners = [[-bw,-bh],[-bw,bh],[bw,bh],[bw,-bh]];
-      const cs = Math.min(W,H) * 0.042; // długość ramion narożnika w px
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([]);
-      // Narożniki — L-kształt
-      corners.forEach(([wx,wy]) => {
-        const [sx,sy] = w2s(wx,wy);
-        const dx = wx < 0 ? cs : -cs;
-        const dy = wy < 0 ? cs : -cs;
-        ctx.beginPath();
-        ctx.moveTo(sx+dx, sy); ctx.lineTo(sx,sy); ctx.lineTo(sx, sy+dy);
-        ctx.stroke();
-      });
-      // Linia środkowa — delikatna pionowa
-      const [mx,mt] = w2s(0, bh), [,mb] = w2s(0,-bh);
-      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([6,8]);
-      ctx.beginPath(); ctx.moveTo(mx,mt); ctx.lineTo(mx,mb); ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // ── Strefy punktowe + centrum slupek ──
-    const xptActive = ecs.nodes.filter(n => n.type==='xpt' && n.active);
-    const targetXpt = xptActive[GAME_CFG.TARGET_XPT_IDX];
-    if (targetXpt) {
-      const [tx, ty] = w2s(targetXpt.props.x, targetXpt.props.y);
-
-      [...GAME_CFG.SCORE_ZONES].reverse().forEach(zone => {
-        const sr = w2sr(zone.r);
-        ctx.beginPath(); ctx.arc(tx, ty, sr, 0, Math.PI*2);
-        ctx.strokeStyle = zone.col; ctx.lineWidth = 1.5;
-        ctx.setLineDash([5,4]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = '9px Menlo,monospace'; ctx.fillStyle = zone.col;
-        ctx.fillText(zone.label, tx + sr - 10, ty - 4);
-      });
-
-      // Slupek centrum — żywy, z HP
-      if (CenterBlock.alive) {
-        const hpFrac = CenterBlock.hp / CenterBlock.maxHp;
-        const cr = Math.max(6, w2sr(CenterBlock.effectiveR()));
-        // Kolor: zielony→żółty→czerwony w zależności od HP
-        const hue = Math.round(hpFrac * 30); // 30=czerwony-ciepły, 0=czerwony
-        const sat = 90, lig = 55;
-        const colStr = `hsla(${hue},${sat}%,${lig}%,0.92)`;
-        const colFill = `hsla(${hue},${sat}%,${lig}%,${0.08 + (1-hpFrac)*0.18})`;
-
-        ctx.beginPath(); ctx.arc(tx, ty, cr, 0, Math.PI*2);
-        ctx.strokeStyle = colStr; ctx.lineWidth = 2.5 + (1-hpFrac)*2;
-        ctx.stroke();
-        ctx.fillStyle = colFill; ctx.fill();
-
-        // Krzyżyk
-        const cs2 = Math.max(4, cr * 0.65);
-        ctx.strokeStyle = colStr; ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(tx-cs2,ty); ctx.lineTo(tx+cs2,ty);
-        ctx.moveTo(tx,ty-cs2); ctx.lineTo(tx,ty+cs2);
-        ctx.stroke();
-
-        // HP pasek (mały łuk)
-        const arcFrac = hpFrac * Math.PI * 2;
-        ctx.beginPath();
-        ctx.arc(tx, ty, cr + 5, -Math.PI/2, -Math.PI/2 + arcFrac);
-        ctx.strokeStyle = colStr; ctx.lineWidth = 3; ctx.setLineDash([]);
-        ctx.stroke();
-
-        // Label HP
-        ctx.font = `bold ${Math.round(8+cr*0.3)}px Menlo,monospace`;
-        ctx.fillStyle = colStr;
-        ctx.fillText(`HP ${Math.ceil(CenterBlock.hp)}`, tx - 8, ty + cr + 16);
-      } else {
-        // Zniknięty — rysuj ślad (ghost)
-        ctx.beginPath(); ctx.arc(tx, ty, w2sr(CenterBlock.baseR), 0, Math.PI*2);
-        ctx.strokeStyle = 'rgba(255,80,20,0.18)'; ctx.lineWidth = 1;
-        ctx.setLineDash([2,5]); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = '8px Menlo,monospace'; ctx.fillStyle='rgba(255,80,20,0.3)';
-        ctx.fillText('☠', tx-4, ty+4);
-      }
-
-      // Zabarw TPX + pokaż live punkty przy każdej kuli
-      tpxNodes.forEach((node, ni) => {
-        const dx=node.props.x-targetXpt.props.x, dy=node.props.y-targetXpt.props.y;
-        const d = Math.sqrt(dx*dx+dy*dy);
-        let zoneCol = null, zonePts = 0;
-        for (const z of GAME_CFG.SCORE_ZONES) { if (d<=z.r) { zoneCol=z.col; zonePts=z.pts; break; } }
-        const [nx2,ny2] = w2s(node.props.x, node.props.y);
-        const nr = Math.max(8, w2sr(node.props.iLimitA||0.18));
-        if (zoneCol) {
-          ctx.beginPath(); ctx.arc(nx2,ny2,nr+4,0,Math.PI*2);
-          ctx.strokeStyle = zoneCol; ctx.lineWidth = 2.5;
-          ctx.setLineDash([3,3]); ctx.stroke(); ctx.setLineDash([]);
-          // Badge punktowy nad kulą
-          ctx.font = 'bold 11px Menlo,monospace';
-          ctx.fillStyle = zoneCol;
-          ctx.shadowColor='rgba(0,0,0,0.9)'; ctx.shadowBlur=4;
-          ctx.fillText(`+${zonePts}`, nx2 - 6, ny2 - nr - 6);
-          ctx.shadowBlur=0;
-        }
-      });
-
-      // Live wynik rundy (ile punktów TERAZ, bez zatwierdzenia)
-      let liveP0=0, liveP1=0;
-      tpxNodes.forEach((node,ni) => {
-        const dx=node.props.x-targetXpt.props.x, dy=node.props.y-targetXpt.props.y;
-        const d=Math.sqrt(dx*dx+dy*dy);
-        for (const z of GAME_CFG.SCORE_ZONES) {
-          if (d<=z.r) { if(ni<GAME_CFG.BALLS_PER_PLAYER) liveP0+=z.pts; else liveP1+=z.pts; break; }
-        }
-      });
-      if (liveP0>0 || liveP1>0) {
-        ctx.font='bold 11px Menlo,monospace';
-        ctx.shadowColor='rgba(0,0,0,0.9)'; ctx.shadowBlur=4;
-        const [tx2,ty2] = [tx,ty];
-        ctx.fillStyle='rgba(255,80,80,0.9)';
-        ctx.fillText(`P1: +${liveP0}`, tx2-38, ty2 - w2sr(GAME_CFG.SCORE_ZONES.at(-1).r) - 8);
-        ctx.fillStyle='rgba(50,160,255,0.9)';
-        ctx.fillText(`P2: +${liveP1}`, tx2+4, ty2 - w2sr(GAME_CFG.SCORE_ZONES.at(-1).r) - 8);
-        ctx.shadowBlur=0;
-      }
-    }
-
-    // ── Obwodki TPX — aktywne = kula, nieaktywne = ghost ──
-    tpxNodes.forEach((node, i) => {
-      const isP0       = i < GAME_CFG.BALLS_PER_PLAYER;
-      const pcol       = isP0 ? '#ff3333' : '#2299ff';
-      const pcolFade   = isP0 ? 'rgba(255,51,51,' : 'rgba(34,153,255,';
-      const isPhysActive = _phyBodies.get(node.id)?.active;   // w ruchu
-      const isGameActive = node._gameActive;                   // rzucony
-      const isAiming     = node.id === AimingSystem.nodeId && AimingSystem.active;
-      const [nx2,ny2] = w2s(node.props.x, node.props.y);
-      const nr = Math.max(8, w2sr(node.props.iLimitA||0.18));
-
-      if (!isGameActive) {
-        // GHOST — nierzucony: mały krzyżyk, bez kółka, fade
-        ctx.strokeStyle = pcolFade+'0.22)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([2,3]);
-        ctx.beginPath(); ctx.arc(nx2, ny2, nr*0.55, 0, Math.PI*2); ctx.stroke();
-        ctx.setLineDash([]);
-        // Numer kuli (która kolejna)
-        const ballIdx = i % GAME_CFG.BALLS_PER_PLAYER;
-        const thrown  = TurnManager.ballsThrown[isP0?0:1];
-        if (ballIdx >= thrown) {
-          ctx.font = '8px Menlo,monospace';
-          ctx.fillStyle = pcolFade+'0.3)';
-          ctx.fillText(ballIdx - thrown + 1, nx2-3, ny2+3);
-        }
-        return;
-      }
-
-      // AKTYWNA kula — pełna obwódka
-      ctx.beginPath(); ctx.arc(nx2, ny2, nr, 0, Math.PI*2);
-      ctx.strokeStyle = isAiming ? pcol : (isPhysActive ? pcolFade+'0.85)' : pcolFade+'0.5)');
-      ctx.lineWidth   = isAiming ? 3 : (isPhysActive ? 2 : 1.2);
-      ctx.setLineDash([]); ctx.stroke();
-
-      if (isAiming || isPhysActive) {
-        ctx.font = '9px Menlo,monospace';
-        ctx.fillStyle = isAiming ? pcol : pcolFade+'0.7)';
-        ctx.fillText(node.name, nx2 + nr + 3, ny2 + 4);
-      }
-    });
-
-    // ── Wektory predkosci (zawsze widoczne gdy kula ma predkosc) ──
-    _phyBodies.forEach((b, nodeId) => {
-      const spd = Math.sqrt(b.vx*b.vx + b.vy*b.vy);
-      if (spd < 0.0005) return;
-      const node = ecs.nodes.find(n=>n.id===nodeId);
-      if (!node) return;
-      const [nx2,ny2] = w2s(node.props.x, node.props.y);
-      const scale = 600;
-      const ex2 = nx2 + b.vx*scale, ey2 = ny2 - b.vy*scale;
-      const nodeIdx = tpxNodes.indexOf(node);
-      const isP0 = nodeIdx < GAME_CFG.BALLS_PER_PLAYER;
-      ctx.save();
-      ctx.strokeStyle = isP0 ? 'rgba(255,80,80,0.45)' : 'rgba(50,160,255,0.45)';
-      ctx.lineWidth = 1; ctx.setLineDash([2,4]);
-      ctx.beginPath(); ctx.moveTo(nx2,ny2); ctx.lineTo(ex2,ey2); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = isP0 ? 'rgba(255,80,80,0.55)' : 'rgba(50,160,255,0.55)';
-      const ang = Math.atan2(ey2-ny2, ex2-nx2);
-      ctx.beginPath();
-      ctx.moveTo(ex2,ey2);
-      ctx.lineTo(ex2-Math.cos(ang-0.4)*5, ey2-Math.sin(ang-0.4)*5);
-      ctx.lineTo(ex2-Math.cos(ang+0.4)*5, ey2-Math.sin(ang+0.4)*5);
-      ctx.closePath(); ctx.fill();
-      ctx.restore();
-    });
-
-    // ── Timer rzutu (pasek na gorze) ──
-    if (this.state === GS.THROWING) {
-      const dur = this._throwDuration || GAME_CFG.THROW_DURATION_MS;
-      const slowStart = dur - (GAME_CFG.THROW_DURATION_MS - GAME_CFG.SLOWMO_START_MS);
-      const progress = Math.min(1, this._throwTimer / dur);
-      const isSlowmo = this._throwTimer >= slowStart;
-      const barH = 6, barY = 4;
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(0, barY, W, barH);
-      const fillW = W * (1 - progress);
-      ctx.fillStyle = isSlowmo
-        ? `rgba(255,${Math.round(180*(1-progress))},40,0.9)`
-        : (TurnManager.currentPlayer===0 ? 'rgba(255,80,80,0.7)' : 'rgba(50,160,255,0.7)');
-      ctx.fillRect(0, barY, fillW, barH);
-      if (isSlowmo) {
-        ctx.font = 'bold 9px Menlo,monospace';
-        ctx.fillStyle = 'rgba(255,200,50,0.9)';
-        ctx.fillText('SLOWMO', W/2-22, barY+barH+11);
-      }
-    }
-
-    // ── Celowanie ──
-    AimingSystem.draw(ctx, W, H);
-
-    // ── Score board ──
-    const [s0, s1] = TurnManager.scores;
-    const isP0turn = TurnManager.currentPlayer === 0;
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.95)'; ctx.shadowBlur = 6;
-
-    ctx.font = 'bold 14px Menlo,monospace';
-    ctx.fillStyle = isP0turn && this.state===GS.AIMING ? '#ff3333' : 'rgba(255,51,51,0.55)';
-    ctx.fillText(`P1  ${s0}`, 14, H-28);
-    TurnManager.playerBalls(0).forEach((n,i) => {
-      const thrown = i < TurnManager.ballsThrown[0];
-      ctx.beginPath(); ctx.arc(16+i*14, H-16, 4, 0, Math.PI*2);
-      ctx.fillStyle = thrown ? '#ff3333' : 'rgba(255,51,51,0.2)'; ctx.fill();
-    });
-
-    ctx.fillStyle = !isP0turn && this.state===GS.AIMING ? '#2299ff' : 'rgba(34,153,255,0.55)';
-    ctx.fillText(`P2  ${s1}`, W-70, H-28);
-    TurnManager.playerBalls(1).forEach((n,i) => {
-      const thrown = i < TurnManager.ballsThrown[1];
-      ctx.beginPath(); ctx.arc(W-68+i*14, H-16, 4, 0, Math.PI*2);
-      ctx.fillStyle = thrown ? '#2299ff' : 'rgba(34,153,255,0.2)'; ctx.fill();
-    });
-
-    ctx.font = '9px Menlo,monospace'; ctx.fillStyle='rgba(255,255,255,0.3)'; ctx.shadowBlur=0;
-    ctx.fillText(`rnd ${TurnManager.round}/${GAME_CFG.TOTAL_ROUNDS}  ${this.state}  zostalo: ${TurnManager.throwsLeft()}`, W/2-80, H-8);
-    ctx.restore();
-  },
-};
-
-// ── Game Modal — ekran końcowy ──
-// ── Start gry przez menu G ──
-
-// ══════════════════════════════════════════════════════════════════════
 reinitGPU(MAX_PTS); // first init
 snapshot(); // seed historia klatka 1
 
 function loop() {
   state.stats.frames++;
-  const now = performance.now();  // zmiana: Date.now() → performance.now() dla dt
-  const _dateNow = now | 0;       // patch dla stat timera który używa Date.now()
-  if (_dateNow - state.stats.lastTime >= 1000) {
-    state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = _dateNow;
+  const now = Date.now();
+  if (now - state.stats.lastTime >= 1000) {
+    state.stats.fps = state.stats.frames; state.stats.frames = 0; state.stats.lastTime = now;
     let pts = 0;
-    for (let i=0;i<8;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
+    for (let i=0;i<MAX_CH;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
     state.stats.pts = pts;
     // Patch currently/warn stats without full re-render
     if (state.hudMode !== 0) {
@@ -4232,16 +2788,8 @@ function loop() {
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
   else if (!pBG) updatePres();
 
-  // ── GAME TICK ──
-  GameMaster.tick(now);
-  if (GameMaster.needsSync) {
-    ecs.nodes.filter(n=>n.type==='tpx'&&n.active).forEach(n=>{ n.props.alpha=GAME_CFG.GAME_ALPHA; });
-    state.accClear = true;
-    syncECS(true);
-  }
-
   let maxW = 0;
-  for (let i=0;i<8;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
+  for (let i=0;i<MAX_CH;i++) if (engine.emitters[i].active) maxW = Math.max(maxW, engine.emitters[i].words||0);
 
   const chunkWords = 2000;
   let doCompute = false, drawCommands = [];
@@ -4251,13 +2799,13 @@ function loop() {
     if (wLeft > 0) {
       doCompute = true;
       const bpE = Math.ceil(MAX_PTS/32);
-      for (let i=0;i<8;i++) {
+      for (let i=0;i<MAX_CH;i++) {
         const e=engine.emitters[i]; if(!e.active||(e.bits!==3&&e.bits!==7)) continue;
         const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress));
         const u32Used=Math.ceil(Math.min(wc*e.steps,MAX_PTS)/32);
         cpuBitsArr.fill(0, i*bpE, i*bpE+u32Used);
       }
-      for (let i=0;i<8;i++) {
+      for (let i=0;i<MAX_CH;i++) {
         const e=engine.emitters[i]; if(!e.active||(e.bits!==3&&e.bits!==7)||!state.tpxMachines[i]) continue;
         const tpx=state.tpxMachines[i], wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress));
         const off=i*Math.ceil(MAX_PTS/32);
@@ -4267,7 +2815,7 @@ function loop() {
         }
       }
       device.queue.writeBuffer(cpuBitsBuf,0,cpuBitsArr);
-      for (let i=0;i<8;i++) {
+      for (let i=0;i<MAX_CH;i++) {
         const e=engine.emitters[i]; if(!e.active) continue;
         const wc=Math.min(wLeft,Math.max(0,e.words-state.computeProgress)); if(wc<=0) continue;
         const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
@@ -4279,7 +2827,7 @@ function loop() {
       }
     } else { state.computing=false; }
   } else if (state.redrawAll) {
-    for (let i=0;i<8;i++) {
+    for (let i=0;i<MAX_CH;i++) {
       const e=engine.emitters[i]; if(!e.active) continue;
       const wc=Math.min(state.computeProgress,e.words); if(wc<=0) continue;
       const stride=Math.max(1,e.lod||1), isLines=(e.drawMode===0);
@@ -4311,7 +2859,7 @@ function loop() {
         }
         const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
         const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
-        if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),8);
+        if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),MAX_CH);
         cp.end();
       } else if (drawCommands.length>0||state.accClear) { updateUniforms(0); }
       if (drawCommands.length>0||state.accClear) {
@@ -4354,16 +2902,6 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
       const res = captureResolve; captureResolve = null;
       res();
     }
-  }
-
-  // ── GAME OVERLAY (na wierzchu, po GPU render) ──
-  const _inGame = GameMaster.state !== GS.OFF || ecs.ui.stack.some(s=>s.type==='game_result'||s.type==='game_cfg');
-  if (_inGame) {
-    ovCtx.clearRect(0, 0, ov.width, ov.height);
-    if (state.showGrid) drawInspect();
-    GameMaster.drawOverlay(ovCtx, ov.width, ov.height);
-  } else if (state.showGrid) {
-    drawInspect();
   }
 
   requestAnimationFrame(loop);
