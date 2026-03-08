@@ -540,7 +540,7 @@ class PIGenerator {
 const PTS_PRESETS = [262144, 524288, 1048576, 2097152, 8388608];
 const PTS_LABELS  = ['256k', '512k', '1M', '2M', '8M'];
 let MAX_PTS = 1048576; // default 1M — safe for most machines
-const MAX_CH = 8;         // max channels (TPX nodes) — controls GPU slot arrays
+const MAX_CH = 32;         // max channels (TPX nodes) — controls GPU slot arrays
 let GPU_INITIALIZED = false;
 
 // ── Eksport: stałe ────────────────────────────────────────────────────
@@ -1279,7 +1279,7 @@ function randomizeNode(n) {
     n.colors = genPalColors(n.props.palSeed);
     clampWords(n);
     syncECS(true);
-  
+  }
   renderUI();
 }
 
@@ -2363,10 +2363,11 @@ let rBGPlus_Alpha, rBGPlus_Add, rBGZO_Alpha, rBGZO_Add;
 let rBGsExt = {}; // key: `${drawMode}_${blendIdx}`
 let accTex, accView;
 const accSamp    = device.createSampler({magFilter:'linear',minFilter:'linear'});
-const uniBuf     = device.createBuffer({size:4096, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+const UBUF_SIZE  = 16384; 
+const uniBuf     = device.createBuffer({size:UBUF_SIZE, usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 const presUniBuf = device.createBuffer({size:48,   usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
 let pBG;
-const uArr = new Float32Array(4096/4);
+const uArr = new Float32Array(UBUF_SIZE/4);
 const pArr = new Float32Array(12);
 
 function recreateAcc() {
@@ -2386,11 +2387,12 @@ function updatePres() {
 function buildShaderPipelines() {
   const MP  = MAX_PTS;
   const MPU = Math.ceil(MAX_PTS / 32);
+  const R_VECS = Math.ceil(MAX_CH / 4); // <--- DODAJ TO (liczy ile wektorów potrzebujemy na relacje)
 
   const structs = `
-struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>,r0:vec4<f32>,r1:vec4<f32>};
+struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>,rels:array<vec4<f32>,${R_VECS}>};
 struct Limit{d0:vec4<f32>,d1:vec4<f32>};
-struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,8>,lm:array<Limit,16>,tr:array<Trk,8>};
+struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,${MAX_CH}>,lm:array<Limit,${MAX_CH * 2}>,tr:array<Trk,${MAX_CH}>};
 fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
 fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}
 fn ngon_sdf(p:vec2<f32>,n:u32,r:f32)->f32{
@@ -2445,7 +2447,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
     for(var j=0u;j<${MAX_CH}u;j++){
       if(P.gr[j].z<0.5){continue;}
-      let rel=select(T.r1[j&3u],T.r0[j],j<4u);
+      let rel = T.rels[j / 4u][j % 4u];
       if(abs(rel)<0.00001){continue;}
       let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w*rel;}
     }
@@ -2465,7 +2467,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     }
     let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
     // lm[0..7]=XPT innate, lm[8..15]=TPX innate (lm[15]=Rama)
-    for(var k=0u;k<16u;k++){
+    for(var k=0u;k<${MAX_CH * 2}u;k++){
       let L0=P.lm[k].d0;let L1=P.lm[k].d1;
       let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
       let R=L0.z;let center=L1.xy;
@@ -2735,7 +2737,8 @@ function updateUniforms(baseWord) {
     uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
   }
   const trOff = (4 + MAX_CH * 5) * 4; // float start of tr[] (after g1-g4, gr[N], lm[2N])
-  const TRK = 44; // floats per Trk (11 × vec4)
+  const R_VECS = Math.ceil(MAX_CH / 4);
+  const TRK = (9 + R_VECS) * 4; // dynamiczny rozmiar Trk w floatach
   for (let i=0;i<MAX_CH;i++) {
     const e=engine.emitters[i], o=trOff+i*TRK;
     uArr[o+0]=(e.angle||0)*(Math.PI/180); uArr[o+1]=e.stepLen||0; uArr[o+2]=e.steps||0; uArr[o+3]=e.active?e.words:0;
@@ -2747,10 +2750,11 @@ function updateUniforms(baseWord) {
     if(e.h0){uArr[o+24]=e.h0[0];uArr[o+25]=e.h0[1];uArr[o+26]=e.h0[2];} uArr[o+27]=(e.head||0)*(Math.PI/180);
     if(e.h1){uArr[o+28]=e.h1[0];uArr[o+29]=e.h1[1];uArr[o+30]=e.h1[2];} uArr[o+31]=e.lod||1;
     if(e.h2){uArr[o+32]=e.h2[0];uArr[o+33]=e.h2[1];uArr[o+34]=e.h2[2];}
-    // r0 (o+36..39): relation floats for grav slots 0-3
-    // r1 (o+40..43): relation floats for grav slots 4-7
+    // dynamiczne relacje dla wszystkich slotów grawitacyjnych
     const rf = e.relFloats || [];
-    for(let j=0;j<4;j++) { uArr[o+36+j]=rf[j]||0; uArr[o+40+j]=rf[j+4]||0; }
+    for(let j=0; j < MAX_CH; j++) { 
+        uArr[o + 36 + j] = rf[j] || 0; 
+    }
   }
   pArr[0]=state.bgMode; pArr[1]=state.panX; pArr[2]=state.panY; pArr[3]=state.zoom;
   pArr[4]=state.bgCol[0]; pArr[5]=state.bgCol[1]; pArr[6]=state.bgCol[2];
