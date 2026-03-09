@@ -550,6 +550,7 @@ const NASWIETLISZA_N = 64;  // ostatnich 64 klatek historii
 const NAGRANIE_FPS   = 24;  // klatkaż wideo
 const lists = {
   hyper: ['Grid', 'Smear'],
+  grav:   ['Globalna', 'Lokalna'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
   draw:   ['Linie', 'Punkty', 'Plusy', '0/1'],
   col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'XYZ'],
@@ -675,7 +676,7 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
-  panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0,
+  panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -1488,6 +1489,8 @@ function buildList(stack) {
         get:()=>state.fieldStr,
         set:v=>{ state.fieldStr=+v.toFixed(3); syncECS(true); },
         fmt:v=>v>0?v.toFixed(2)+' ●':'nie' },
+      { type:'list', key:'w', label:'grawitacja', opts:lists.grav, snapH:true,
+        get:()=>state.gravMode, set:v=>{ state.gravMode=v; syncECS(true); } },
       { type:'number', key:'m', label:'limit', step:1, snapH:false,
         get:()=>PTS_PRESETS.indexOf(MAX_PTS),
         set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
@@ -2449,7 +2452,26 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       if(P.gr[j].z<0.5){continue;}
       let rel = T.rels[j / 4u][j % 4u];
       if(abs(rel)<0.00001){continue;}
-      let d=P.gr[j].xy-p;if(dot(d,d)>0.0001){var dif=atan2(d.y,d.x)-head;dif-=6.283*floor(dif/6.283+0.5);head+=dif*P.gr[j].w*rel;}
+      
+      let d = P.gr[j].xy - p;
+      let distSq = dot(d, d);
+      
+      if(distSq > 0.0001){
+        var dif = atan2(d.y, d.x) - head;
+        dif -= 6.2831853 * floor(dif / 6.2831853 + 0.5);
+        
+        let force = P.gr[j].w * rel;
+        
+        if (P.g4.y > 0.5) {
+          // LOKALNA (Kwadratowa, 1/d^2)
+          // Dodajemy +0.05 w mianowniku jako "bufor" (softening), żeby promień
+          // nie wystrzelił w kosmos (dzielenie przez zero), gdy wpadnie w sam środek węzła.
+          head += dif * (force / (distSq + 0.05));
+        } else {
+          // GLOBALNA (Kierunkowa, niezależna od odległości)
+          head += dif * force;
+        }
+      }
     }
     let fStr=P.g4.x;
     if(fStr>0.0001){
@@ -2726,6 +2748,7 @@ function updateUniforms(baseWord) {
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
   uArr[12]=state.fieldStr||0; // g4.x — gradient field strength
+  uArr[13]=state.gravMode||0; // g4.y — tryb grawitacji (0=global, 1=local)
   for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
