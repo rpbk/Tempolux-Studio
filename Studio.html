@@ -1376,6 +1376,15 @@ function tlxRowsFromParamIds(paramIds, ctxOverrides = {}) {
 // ── Default scene ──────────────────────────────────────────────────────
 let idCounter = 100;
 function newId() { return 'n' + (idCounter++); }
+function syncIdCounterFromNodes(nodes) {
+  let maxId = -1;
+  for (const n of (nodes || [])) {
+    const m = /^n(\d+)$/.exec(String(n?.id || ''));
+    if (!m) continue;
+    maxId = Math.max(maxId, Number(m[1]));
+  }
+  idCounter = Math.max(idCounter, maxId + 1);
+}
 
 const ecs = {
   // listCursor = selected node index (kept in sync by buildList)
@@ -1406,6 +1415,7 @@ const ecs = {
               iShape:0, iLtype:1, iLimitA:0.5 } },
 ],
 };
+syncIdCounterFromNodes(ecs.nodes);
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
 
