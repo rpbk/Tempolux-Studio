@@ -706,10 +706,15 @@ const state = {
     stepMs: 1000 / 24,
     accMs: 0,
     lastTs: performance.now(),
-    amandaHeld: false,
+    amandaEnabled: false,
+    amandaG: 1,
     mouseWX: 0,
     mouseWY: 0,
     mouseGrav: 0,
+    entropyEnabled: false,
+    entropyG: 1,
+    entropyFlip: false,
+    entropyAccMs: 0,
     damping: 0.92,
     maxVel: 2.5,
     maxStep: 0.08,
@@ -1027,6 +1032,11 @@ function historySnap() {
     accumulate:  state.accumulate,
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
+    simAmandaEnabled: state.sim.amandaEnabled,
+    simAmandaG: state.sim.amandaG,
+    simMouseGrav: state.sim.mouseGrav,
+    simEntropyEnabled: state.sim.entropyEnabled,
+    simEntropyG: state.sim.entropyG,
     panX: state.panX, panY: state.panY, zoom: state.zoom,
   };
 }
@@ -1061,6 +1071,11 @@ function applySnap(snap, newIdx) {
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
+  state.sim.amandaEnabled = !!snap.simAmandaEnabled;
+  state.sim.amandaG = +(snap.simAmandaG ?? 1);
+  state.sim.mouseGrav = +(snap.simMouseGrav ?? 0);
+  state.sim.entropyEnabled = !!snap.simEntropyEnabled;
+  state.sim.entropyG = +(snap.simEntropyG ?? 1);
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
   syncECS(true); renderUI();
   historyLock = false;
@@ -1491,6 +1506,24 @@ function buildList(stack) {
     }
     push([
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
+      { type:'toggle', key:'a', label:'amanda', snapH:true,
+        get:()=>state.sim.amandaEnabled,
+        set:v=>{ state.sim.amandaEnabled=v; state.sim.accMs=0; state.sim.lastSnapMs=performance.now(); } },
+      { type:'number', key2:['u','p'], label:'g amandy', step:0.01, min:-8, max:8, snapH:true,
+        get:()=>state.sim.amandaG,
+        set:v=>{ state.sim.amandaG=+v.toFixed(3); },
+        fmt:v=>v.toFixed(2) },
+      { type:'number', key2:['j','k'], label:'g myszy', step:0.01, min:-8, max:8, snapH:true,
+        get:()=>state.sim.mouseGrav,
+        set:v=>{ state.sim.mouseGrav=+v.toFixed(3); },
+        fmt:v=>v.toFixed(2) },
+      { type:'toggle', key:'q', label:'state entropy', snapH:true,
+        get:()=>state.sim.entropyEnabled,
+        set:v=>{ state.sim.entropyEnabled=v; state.sim.entropyAccMs=0; } },
+      { type:'number', key2:['z','x'], label:'g entropy', step:0.01, min:0, max:8, snapH:true,
+        get:()=>state.sim.entropyG,
+        set:v=>{ state.sim.entropyG=+v.toFixed(3); },
+        fmt:v=>v.toFixed(2) },
       { type:'toggle', key:';', label:'akumuluj',
         get:()=>state.accumulate,
         set:v=>{ state.accumulate=v; if(!v) state.accClear=true; syncECS(false); } },
@@ -1511,10 +1544,6 @@ function buildList(stack) {
         fmt:v=>v>0?v.toFixed(2)+' ●':'nie' },
       { type:'list', key:'w', label:'grawitacja', opts:lists.grav, snapH:true,
         get:()=>state.gravMode, set:v=>{ state.gravMode=v; syncECS(true); } },
-      { type:'number', key2:['u','p'], label:'mysz graw', step:0.01, min:-4, max:4, snapH:true,
-        get:()=>state.sim.mouseGrav,
-        set:v=>{ state.sim.mouseGrav=+v.toFixed(3); },
-        fmt:v=>v===0?'nie':v.toFixed(2) },
       { type:'number', key:'m', label:'limit', step:1, snapH:false,
         get:()=>PTS_PRESETS.indexOf(MAX_PTS),
         set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
@@ -2148,14 +2177,41 @@ function updateMouseWorldFromEvent(e) {
   state.sim.mouseWY = wy;
 }
 
+function isLocalGravMode() {
+  return state.gravMode === 1;
+}
+
+function getSelectedTpx() {
+  const n = ecs.nodes[ecs.listCursor];
+  return (n && n.type === 'tpx') ? n : null;
+}
+
+function pairAllowedByGravMode(a, b, selected) {
+  if (!isLocalGravMode()) return true;
+  return !!selected && (a === selected || b === selected);
+}
+
+function getPairForceSigned(a, b, selected) {
+  if (!pairAllowedByGravMode(a, b, selected)) return 0;
+  const rel = (a.props.tpxRelations && a.props.tpxRelations[b.id]) || 0;
+  if (rel === 0) return 0;
+  return rel * (b.props.gravStr || 0) * (a.props.gravStr || 0);
+}
+
+const ENTROPY_NUMERIC_PROPS = ['words','steps','stepLen','angle','head','alpha','iLimitA'];
+const ENTROPY_LIST_PROPS = ['bits','drawMode','colMode','blend','lod','iShape','iLtype'];
+const ENTROPY_BOOL_PROPS = ['twist','resetH','pulsar'];
+
 function applyAmandaStep(dt) {
   const nodes = ecs.nodes.filter(n => n.type === 'tpx' && n.active);
   if (!nodes.length) return false;
 
   nodes.forEach(ensureNodeDyn);
 
-  const selected = ecs.nodes[ecs.listCursor];
+  const selected = getSelectedTpx();
   const mouseGrav = state.sim.mouseGrav || 0;
+  const amandaEnabled = !!state.sim.amandaEnabled;
+  const amandaG = state.sim.amandaG || 0;
   let changed = false;
 
   for (const n of nodes) {
@@ -2165,24 +2221,25 @@ function applyAmandaStep(dt) {
     let ax = 0;
     let ay = 0;
 
-    for (const other of nodes) {
-      if (other === n) continue;
-      const rel = (n.props.tpxRelations && n.props.tpxRelations[other.id]) || 0;
-      if (rel === 0) continue;
+    if (amandaEnabled && amandaG !== 0) {
+      for (const other of nodes) {
+        if (other === n) continue;
+        const pairForce = getPairForceSigned(n, other, selected);
+        if (pairForce === 0) continue;
 
-      const dx = other.props.x - n.props.x;
-      const dy = other.props.y - n.props.y;
-      const r2 = dx*dx + dy*dy + 0.0025;
-      const invR = 1 / Math.sqrt(r2);
-      const f = rel * (other.props.gravStr || 0) * selfGrav / r2;
+        const dx = other.props.x - n.props.x;
+        const dy = other.props.y - n.props.y;
+        const r2 = dx*dx + dy*dy + 0.0025;
+        const invR = 1 / Math.sqrt(r2);
+        const f = (pairForce * amandaG) / r2;
 
-      ax += dx * invR * f;
-      ay += dy * invR * f;
+        ax += dx * invR * f;
+        ay += dy * invR * f;
+      }
     }
 
     if (mouseGrav !== 0) {
-      const localOnly = state.gravMode === 1;
-      const allowedByMode = !localOnly || selected === n;
+      const allowedByMode = !isLocalGravMode() || selected === n;
 
       if (allowedByMode) {
         const dx = state.sim.mouseWX - n.props.x;
@@ -2215,20 +2272,105 @@ function applyAmandaStep(dt) {
   return changed;
 }
 
+function applyStateEntropyStep(dt, stepMs) {
+  if (!state.sim.entropyEnabled || state.sim.entropyG === 0) return false;
+
+  const nodes = ecs.nodes.filter(n => n.type === 'tpx' && n.active);
+  if (nodes.length < 2) return false;
+
+  const selected = getSelectedTpx();
+  const numDelta = new Map();
+  let changed = false;
+
+  const addNumDelta = (n, key, delta) => {
+    if (!numDelta.has(n.id)) numDelta.set(n.id, {});
+    const bucket = numDelta.get(n.id);
+    bucket[key] = (bucket[key] || 0) + delta;
+  };
+
+  const discreteFlipNow = state.sim.entropyAccMs + stepMs >= 1000;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const a = nodes[i];
+    for (let j = i + 1; j < nodes.length; j++) {
+      const b = nodes[j];
+      const pairForceA = Math.abs(getPairForceSigned(a, b, selected));
+      const pairForceB = Math.abs(getPairForceSigned(b, a, selected));
+      const pairForce = Math.max(pairForceA, pairForceB);
+      if (pairForce === 0) continue;
+
+      const strength = clamp(pairForce * state.sim.entropyG, 0, 1);
+      if (strength <= 0) continue;
+
+      const rate = 0.10 * strength;
+      for (const key of ENTROPY_NUMERIC_PROPS) {
+        const av = +a.props[key];
+        const bv = +b.props[key];
+        if (!Number.isFinite(av) || !Number.isFinite(bv) || av === bv) continue;
+        const delta = (bv - av) * rate * dt;
+        addNumDelta(a, key, +delta);
+        addNumDelta(b, key, -delta);
+      }
+
+      if (discreteFlipNow) {
+        const pickA = state.sim.entropyFlip;
+        for (const key of ENTROPY_LIST_PROPS) {
+          const av = a.props[key];
+          const bv = b.props[key];
+          if (av === undefined || bv === undefined || av === bv) continue;
+          a.props[key] = pickA ? bv : av;
+          b.props[key] = pickA ? av : bv;
+          changed = true;
+        }
+        for (const key of ENTROPY_BOOL_PROPS) {
+          const av = !!a.props[key];
+          const bv = !!b.props[key];
+          if (av === bv) continue;
+          a.props[key] = pickA ? bv : av;
+          b.props[key] = pickA ? av : bv;
+          changed = true;
+        }
+      }
+    }
+  }
+
+  for (const n of nodes) {
+    const delta = numDelta.get(n.id);
+    if (!delta) continue;
+    for (const key of Object.keys(delta)) {
+      let next = (+n.props[key]) + delta[key];
+      if (key === 'words' || key === 'steps' || key === 'lod') {
+        next = Math.max(1, Math.round(next));
+      }
+      if (key === 'alpha') {
+        next = clamp(next, 0, 1);
+      }
+      if (key === 'iLimitA') {
+        next = clamp(next, 0, 8);
+      }
+      n.props[key] = next;
+      changed = true;
+    }
+    clampWords(n);
+  }
+
+  state.sim.entropyAccMs += stepMs;
+  if (state.sim.entropyAccMs >= 1000) {
+    state.sim.entropyAccMs -= 1000;
+    state.sim.entropyFlip = !state.sim.entropyFlip;
+  }
+
+  return changed;
+}
+
+function simLoopActive() {
+  return !!state.sim.amandaEnabled || !!state.sim.entropyEnabled || state.sim.mouseGrav !== 0;
+}
+
 window.addEventListener("keydown", e => {
   const kRaw = e.key;
   const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
   if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
-
-  if (k === 'a') {
-    if (!e.repeat) {
-      state.sim.amandaHeld = true;
-      state.sim.accMs = 0;
-      state.sim.lastSnapMs = performance.now();
-    }
-    e.preventDefault();
-    return;
-  }
 
   const flat = state.uiFlat || [];
   const cur  = flat[ecs.ui.cursor];
@@ -2303,11 +2445,11 @@ window.addEventListener("keyup", e => {
   const kRaw = e.key;
   const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
   if (k === 'a') {
-    state.sim.amandaHeld = false;
+    // hotkey obsługuje sam wiersz UI
   }
 });
 window.addEventListener("blur", () => {
-  state.sim.amandaHeld = false;
+  state.sim.accMs = 0;
 });
 
 // HUD mouse events (delegation)
@@ -2944,9 +3086,17 @@ function loop() {
   state.sim.accMs += dtFrame;
 
   let simChanged = false;
-  while (state.sim.amandaHeld && state.sim.accMs >= state.sim.stepMs) {
+  while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
     state.sim.accMs -= state.sim.stepMs;
-    const moved = applyAmandaStep(state.sim.stepMs / 1000);
+
+    let moved = false;
+    if (state.sim.amandaEnabled || state.sim.mouseGrav !== 0) {
+      moved = applyAmandaStep(state.sim.stepMs / 1000) || moved;
+    }
+    if (state.sim.entropyEnabled) {
+      moved = applyStateEntropyStep(state.sim.stepMs / 1000, state.sim.stepMs) || moved;
+    }
+
     if (moved) {
       simChanged = true;
       if (state.saveHistory) {
@@ -2961,6 +3111,7 @@ function loop() {
 
   if (simChanged) {
     syncECS(true);
+    renderUI();
     drawInspect();
   }
 
