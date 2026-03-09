@@ -617,6 +617,7 @@ const TLX_REGISTRY = {
     'row-number': { id:'row-number', family:'base' },
     'row-toggle': { id:'row-toggle', family:'base' },
     'row-select': { id:'row-select', family:'base' },
+    'row-action': { id:'row-action', family:'base' },
     'knob':       { id:'knob', family:'pro' },
     'slider-v':   { id:'slider-v', family:'pro' },
     'toggle':     { id:'toggle', family:'pro' },
@@ -1006,6 +1007,7 @@ function tlxRegisterCoreParams() {
           midiMappable: valueType !== 'action',
           automatable: valueType !== 'action',
           lockable: RAFAL_LOCKABLE_PROPS.has(key),
+          act: valueType === 'action' ? 'actionParam' : undefined,
         }
       });
     }
@@ -1043,6 +1045,308 @@ function tlxRegisterCoreParams() {
   ]});
 }
 tlxRegisterCoreParams();
+
+function tlxRegisterUiArchitecture() {
+  const exportParams = [
+    {
+      id:'export.nagranie.fpsIdx', key:'fpsIdx', label:'fps', valueType:'list',
+      group:'export.nagranie', order:100, options: lists.expFps,
+      read: () => state.exportCfg.nagranie.fpsIdx,
+      write: (ctx, v) => { state.exportCfg.nagranie.fpsIdx = v; },
+    },
+    {
+      id:'export.nagranie.from', key:'from', label:'od', valueType:'number',
+      group:'export.nagranie', order:110, step:1, min:0,
+      read: () => Math.max(0, state.exportCfg.nagranie.from ?? 0),
+      write: (ctx, v) => {
+        const cfg = state.exportCfg.nagranie;
+        cfg.from = Math.round(v);
+        if ((cfg.to >= 0) && cfg.from > cfg.to) cfg.to = cfg.from;
+      },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.nagranie.to', key:'to', label:'do', valueType:'number',
+      group:'export.nagranie', order:120, step:1, min:0,
+      read: () => state.exportCfg.nagranie.to < 0 ? historyIdx : Math.min(state.exportCfg.nagranie.to, Math.max(0, historyIdx)),
+      write: (ctx, v) => {
+        const cfg = state.exportCfg.nagranie;
+        cfg.to = Math.round(v);
+        if (cfg.to >= 0 && cfg.from > cfg.to) cfg.from = cfg.to;
+      },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.klisza.framesIdx', key:'framesIdx', label:'klatki', valueType:'list',
+      group:'export.klisza', order:100, options: lists.expFrames,
+      read: () => state.exportCfg.klisza.framesIdx,
+      write: (ctx, v) => { state.exportCfg.klisza.framesIdx = v; },
+    },
+    {
+      id:'export.klisza.to', key:'to', label:'do', valueType:'number',
+      group:'export.klisza', order:110, step:1, min:0,
+      read: () => state.exportCfg.klisza.to < 0 ? historyIdx : Math.min(state.exportCfg.klisza.to, Math.max(0, historyIdx)),
+      write: (ctx, v) => { state.exportCfg.klisza.to = Math.round(v); },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.naswietlisza.framesIdx', key:'framesIdx', label:'klatki', valueType:'list',
+      group:'export.naswietlisza', order:100, options: lists.expFrames,
+      read: () => state.exportCfg.naswietlisza.framesIdx,
+      write: (ctx, v) => { state.exportCfg.naswietlisza.framesIdx = v; },
+    },
+    {
+      id:'export.naswietlisza.to', key:'to', label:'do', valueType:'number',
+      group:'export.naswietlisza', order:110, step:1, min:0,
+      read: () => state.exportCfg.naswietlisza.to < 0 ? historyIdx : Math.min(state.exportCfg.naswietlisza.to, Math.max(0, historyIdx)),
+      write: (ctx, v) => { state.exportCfg.naswietlisza.to = Math.round(v); },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.eksport.from', key:'from', label:'od', valueType:'number',
+      group:'export.eksport', order:100, step:1, min:0,
+      read: () => Math.max(0, state.exportCfg.eksport.from ?? 0),
+      write: (ctx, v) => {
+        const cfg = state.exportCfg.eksport;
+        cfg.from = Math.round(v);
+        if ((cfg.to >= 0) && cfg.from > cfg.to) cfg.to = cfg.from;
+      },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.eksport.to', key:'to', label:'do', valueType:'number',
+      group:'export.eksport', order:110, step:1, min:0,
+      read: () => state.exportCfg.eksport.to < 0 ? historyIdx : Math.min(state.exportCfg.eksport.to, Math.max(0, historyIdx)),
+      write: (ctx, v) => {
+        const cfg = state.exportCfg.eksport;
+        cfg.to = Math.round(v);
+        if (cfg.to >= 0 && cfg.from > cfg.to) cfg.from = cfg.to;
+      },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.import.from', key:'from', label:'od', valueType:'number',
+      group:'export.import', order:100, step:1, min:0,
+      read: () => Math.max(0, state.exportCfg.import.from ?? 0),
+      write: (ctx, v) => {
+        const cfg = state.exportCfg.import;
+        cfg.from = Math.round(v);
+        if ((cfg.to >= 0) && cfg.from > cfg.to) cfg.to = cfg.from;
+      },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.import.to', key:'to', label:'do', valueType:'number',
+      group:'export.import', order:110, step:1, min:0,
+      read: () => state.exportCfg.import.to < 0 ? historyIdx : Math.min(state.exportCfg.import.to, Math.max(0, historyIdx)),
+      write: (ctx, v) => {
+        const cfg = state.exportCfg.import;
+        cfg.to = Math.round(v);
+        if (cfg.to >= 0 && cfg.from > cfg.to) cfg.from = cfg.to;
+      },
+      format: v => String(Math.round(v) + 1),
+    },
+    {
+      id:'export.start', key:'start', label:'start', valueType:'action',
+      group:'export.action', order:100,
+      read: () => state.exportPct ?? '.START',
+      write: () => {},
+      valueFn: ctx => state.exportPct ?? ({ nagranie:'.WEBM', klisza:'.PNG', naswietlisza:'.PNG', eksport:'.TPX', import:'.TPX' }[ctx.exportAct] || '.START'),
+      behavior: { act:'startExport', snapHistory:false }
+    },
+  ];
+
+  for (const p of exportParams) {
+    tlxRegParam({
+      core: {
+        id: p.id,
+        scope: TLX_SCOPES.EXPORT,
+        targetType: 'export',
+        key: p.key,
+        valueType: p.valueType,
+        min: p.min,
+        max: p.max,
+        step: p.step,
+        read: p.read,
+        write: p.write,
+      },
+      presentation: {
+        label: p.label,
+        group: p.group,
+        order: p.order,
+        baseWidget: p.valueType === 'action' ? 'row-action' : tlxInferBaseWidget(p.valueType),
+        proController: null,
+        options: p.options,
+        format: p.format,
+        valueFn: p.valueFn,
+        noLR: p.valueType === 'action',
+      },
+      behavior: Object.assign({
+        morphable: false,
+        entropizable: false,
+        midiMappable: false,
+        automatable: false,
+        recompute: 'none',
+        snapHistory: false,
+      }, p.behavior || {})
+    });
+  }
+
+  // override / extend views & groups so entire sacred UI goes through registry
+  tlxRegGroup({
+    id:'ui.root.top',
+    scope: TLX_SCOPES.UI,
+    label:'Root top',
+    order:10,
+    buildRows: (ctx) => [
+      { type:'action', key:'h', label:'howaj', value:'TX 888 PL', noLR:true, act:'hud' },
+      { type:'toggle', key:'i', label:'inwestygacja', get:()=>state.showGrid, set:v=>{ state.showGrid=!!v; syncECS(false); }, _registryLike:true },
+      { type:'toggle', key:'y', label:'save history', get:()=>state.saveHistory, set:v=>{ state.saveHistory=!!v; }, _registryLike:true },
+      { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
+      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
+    ]
+  });
+  tlxRegGroup({
+    id:'ui.root.nodes',
+    scope: TLX_SCOPES.UI,
+    label:'Nodes',
+    order:20,
+    buildRows: (ctx) => {
+      const rows = [[{ type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' }]];
+      for (const t of ['tpx']) {
+        const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
+        if (!idxs.length) continue;
+        rows.push(idxs.map(ni => {
+          const n = ecs.nodes[ni];
+          const dId = getDisplayId(n);
+          const typeGlyph = '✻';
+          const typeColor = 'var(--col-tpx)';
+          const front = (n.colors) ? { type:'thumb', html:tpxBadge(n) }
+            : { type:'key', text:dId, ktype:t, info:{char:typeGlyph, color:typeColor} };
+          return { type:'nav', label:n.name,
+            value:`<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`,
+            _valueIsHtml:true,
+            front, icon: n.active?'●':'○',
+            iconAttrs:`data-vis-idx="${ni}" style="cursor:pointer"`,
+            ctx:{type:'node', nodeIdx:ni, _retCursor:0},
+            nodeIdx:ni, _nodeRow:true };
+        }));
+      }
+      return rows;
+    }
+  });
+  tlxRegGroup({
+    id:'ui.root.actions',
+    scope: TLX_SCOPES.UI,
+    label:'Root actions',
+    order:30,
+    buildRows: () => [[
+      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
+      { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
+    ]]
+  });
+  tlxRegGroup({
+    id:'ui.root.export',
+    scope: TLX_SCOPES.UI,
+    label:'Export summary',
+    order:900,
+    buildRows: () => [[
+      { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
+      { type:'nav', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport',
+        value: (() => { const c=state.exportCfg.eksport; const maxH=Math.max(0,historyIdx); const t=(c.to<0)?maxH:Math.min(c.to,maxH); return `${c.from+1}→${t+1} .TPX ›`; })(),
+        ctx:{type:'export', act:'eksport'} },
+      { type:'action', key:'e', info:{char:'e',color:'var(--col-export)'}, label:'obraz', value:state.exportPct??'.PNG', hl:state.exportPct!==null, noLR:true, act:'exportpng' },
+      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'klisza', value: state.exportPct ?? `${lists.expFrames[state.exportCfg.klisza.framesIdx]}kl ›`, ctx:{type:'export', act:'klisza'} },
+      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'naświetlisza', value: state.exportPct ?? `${lists.expFrames[state.exportCfg.naswietlisza.framesIdx]}kl ›`, ctx:{type:'export', act:'naswietlisza'} },
+      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo', value: state.exportPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(), ctx:{type:'export', act:'nagranie'} },
+    ]]
+  });
+
+  tlxRegGroup({
+    id:'ui.node.shell',
+    scope: TLX_SCOPES.UI,
+    label:'Node shell',
+    order:10,
+    buildRows: () => [[
+      { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
+      { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
+      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
+    ]]
+  });
+  tlxRegGroup({
+    id:'ui.node.meta',
+    scope: TLX_SCOPES.UI,
+    label:'Node meta',
+    order:20,
+    buildRows: (ctx) => {
+      const n = ctx.node;
+      if (!n) return [];
+      return [[
+        { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
+        { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'randomNode' },
+      ]];
+    }
+  });
+  tlxRegGroup({
+    id:'node.tpx.relations',
+    scope: TLX_SCOPES.NODE,
+    label:'Relacje',
+    order:600,
+    buildRows: (ctx) => {
+      const n = ctx.node;
+      if (!n || n.type !== 'tpx') return [];
+      const others = ecs.nodes.filter(o => o.type === 'tpx' && o.id !== n.id);
+      if (!others.length) return [];
+      return [others.map(other => ({
+        type:'list',
+        label: other.name,
+        front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(other.colors)}"></span>` },
+        opts: lists.relType,
+        snapH: true,
+        get: () => getRelationMode(n, other.id),
+        set: v => { snapshot(); ensureNodeRelations(n); setRelationMode(n, other.id, v); syncECS(true); }
+      }))];
+    }
+  });
+
+  tlxRegGroup({
+    id:'ui.export.shell',
+    scope: TLX_SCOPES.UI,
+    label:'Export shell',
+    order:10,
+    buildRows: () => [[{ type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' }]]
+  });
+  tlxRegGroup({
+    id:'ui.export.current',
+    scope: TLX_SCOPES.EXPORT,
+    label:'Export current',
+    order:20,
+    buildRows: (ctx) => {
+      const act = ctx.exportAct;
+      if (!act) return [];
+      const map = {
+        nagranie: ['export.nagranie.fpsIdx','export.nagranie.from','export.nagranie.to'],
+        klisza: ['export.klisza.framesIdx','export.klisza.to'],
+        naswietlisza: ['export.naswietlisza.framesIdx','export.naswietlisza.to'],
+        eksport: ['export.eksport.from','export.eksport.to'],
+        import: ['export.import.from','export.import.to'],
+      };
+      const rows = tlxRowsFromParamIds(map[act] || [], Object.assign({}, ctx, { scope:TLX_SCOPES.EXPORT, exportAct:act }));
+      const maxH = Math.max(0, historyIdx);
+      rows.forEach(r => {
+        if (r.type === 'number') r.max = maxH;
+      });
+      return rows.length ? [rows, [Object.assign(tlxRowFromParam('export.start', { scope:TLX_SCOPES.EXPORT, exportAct:act }), { _exportAct:act, hl:state.exportPct!==null })]] : [];
+    }
+  });
+
+  // override views with final architecture
+  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','system.gpu','system.logic','ui.root.export'] });
+  tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','ui.node.meta','node.tpx.gen','node.tpx.emit','node.tpx.mat','node.tpx.grav','node.tpx.lim','node.tpx.relations'] });
+  tlxRegView({ id:'base.exportConfig', type:'base', layout:'rows', groups:['ui.export.shell','ui.export.current'] });
+}
+
+tlxRegisterUiArchitecture();
 
 function tlxRowsFromParamIds(paramIds, ctxOverrides = {}) {
   return paramIds
@@ -1884,7 +2188,6 @@ function tlxRowFromParam(paramId, ctxOverrides = {}) {
   const ctx = tlxParamCtx(ctxOverrides);
   const hotkeys = def.presentation.hotkeys || {};
   const valueType = def.core.valueType;
-  if (valueType === 'action') return null;
 
   const base = {
     label: def.presentation.label,
@@ -1899,6 +2202,20 @@ function tlxRowFromParam(paramId, ctxOverrides = {}) {
 
   const read = () => tlxReadParam(paramId, ctx);
   const write = v => { tlxWriteParam(paramId, ctx, v); tlxMarkUiDirty('value', paramId); };
+
+  if (valueType === 'action') {
+    return {
+      ...base,
+      type:'action',
+      key: hotkeys.key || null,
+      key2: hotkeys.key2 || null,
+      noLR: def.presentation.noLR !== false,
+      act: def.behavior.act || def.presentation.act || null,
+      value: def.presentation.valueFn ? (() => def.presentation.valueFn(ctx)) : (def.presentation.value ?? (read ? (() => read()) : '·')),
+      snapH: !!def.behavior.snapHistory,
+      _actionParamId: paramId,
+    };
+  }
 
   if (valueType === 'bool') {
     return {
@@ -1938,15 +2255,21 @@ function tlxRowFromParam(paramId, ctxOverrides = {}) {
   };
 }
 
+function tlxRowsFromGroup(groupId, ctxOverrides = {}) {
+  const group = TLX_REGISTRY.groups[groupId];
+  if (!group) return [];
+  const ctx = tlxParamCtx(ctxOverrides);
+  if (typeof group.buildRows === 'function') {
+    return group.buildRows(ctx) || [];
+  }
+  return tlxRowsFromParamIds(group.params || [], ctxOverrides);
+}
+
 function tlxBuildRowsFromView(viewId, ctxOverrides = {}) {
   const view = TLX_REGISTRY.views[viewId];
   if (!view) return [];
   TLX_RUNTIME_UI.activeViewId = viewId;
-  return (view.groups || []).map(groupId => {
-    const group = TLX_REGISTRY.groups[groupId];
-    if (!group) return [];
-    return tlxRowsFromParamIds(group.params || [], ctxOverrides);
-  }).filter(rows => rows.length);
+  return (view.groups || []).map(groupId => tlxRowsFromGroup(groupId, ctxOverrides)).filter(rows => rows.length);
 }
 
 function buildList(stack) {
@@ -1954,166 +2277,20 @@ function buildList(stack) {
   const groups = [], flat = [];
   const push = rows => { if (!rows.length) return; groups.push(rows); rows.forEach(r => flat.push(r)); };
 
-  // ── ROOT ────────────────────────────────────────────────────────────
   if (ctx.type === 'root') {
-    push([
-      { type:'action', key:'h', label:'howaj', value:'TX 888 PL', noLR:true, act:'hud' },
-      { type:'toggle', key:'i', label:'inwestygacja',
-        get:()=>state.showGrid, set:v=>{ state.showGrid=v; syncECS(false); } },
-      { type:'toggle', key:'y', label:'save history',
-        get:()=>state.saveHistory, set:v=>{ state.saveHistory=v; } },
-      { type:'action', key2:['z','x'], label:'historia',
-        value:`${historyIdx+1}/${Math.max(history.length,1)}`,
-        lrFn:d=>historyStep(d), noEnter:true },
-      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
-    ]);
-    push([
-      { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx',
-        value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true,
-        act:'addNode', nodeType:'tpx' },
-    ]);
-    for (const t of ['tpx']) {
-      const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
-      if (!idxs.length) continue;
-      push(idxs.map(ni => {
-        const n = ecs.nodes[ni];
-        const dId = getDisplayId(n);
-        const typeGlyph = '✻';
-        const typeColor = 'var(--col-tpx)';
-        const front = (n.colors) ? { type:'thumb', html:tpxBadge(n) }
-          : { type:'key', text:dId, ktype:t, info:{char:typeGlyph, color:typeColor} };
-        return { type:'nav', label:n.name,
-          value:`<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`,
-          _valueIsHtml:true,
-          front, icon: n.active?'●':'○',
-          iconAttrs:`data-vis-idx="${ni}" style="cursor:pointer"`,
-          ctx:{type:'node', nodeIdx:ni, _retCursor:0/* filled at push time */},
-          nodeIdx:ni, _nodeRow:true };
-      }));
-    }
-    push([
-      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
-      { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
-    ]);
     tlxBuildRowsFromView('base.rootScene', { scope:TLX_SCOPES.SCENE }).forEach(rows => push(rows));
-    const expPct = state.exportPct;
-    push([
-      { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
-      { type:'nav', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport',
-        value: (() => { const c=state.exportCfg.eksport; const maxH=Math.max(0,historyIdx); const t=(c.to<0)?maxH:Math.min(c.to,maxH); return `${c.from+1}→${t+1} .TPX ›`; })(),
-        ctx:{type:'export', act:'eksport'} },
-      { type:'action', key:'e', info:{char:'e',color:'var(--col-export)'}, label:'obraz', value:expPct??'.PNG', hl:expPct!==null, noLR:true, act:'exportpng' },
-      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'klisza',
-        value: expPct ?? `${lists.expFrames[state.exportCfg.klisza.framesIdx]}kl ›`,
-        ctx:{type:'export', act:'klisza'} },
-      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'naświetlisza',
-        value: expPct ?? `${lists.expFrames[state.exportCfg.naswietlisza.framesIdx]}kl ›`,
-        ctx:{type:'export', act:'naswietlisza'} },
-      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo',
-        value: expPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(),
-        ctx:{type:'export', act:'nagranie'} },
-    ]);
   }
 
-  // ── EXPORT CONFIG ────────────────────────────────────────────────────
   if (ctx.type === 'export') {
-    const act  = ctx.act;
-    const cfg  = state.exportCfg[act];
-    const expPct = state.exportPct;
-
-    push([
-      { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
-    ]);
-
-    const maxH  = Math.max(0, historyIdx);  // 0-based max index
-    // "do" zawsze pokazuje numer klatki (1-based); -1 = śledzenie końca → wyświetlaj jako historyIdx+1
-    const resolveToIdx = cfg => (cfg.to < 0) ? historyIdx : Math.min(cfg.to, maxH);
-
-    if (act === 'nagranie' || act === 'eksport' || act === 'import') {
-      push([
-        ...(act === 'nagranie' ? [
-          { type:'list', key:'f', label:'fps', opts:lists.expFps,
-            get:()=>cfg.fpsIdx, set:v=>{cfg.fpsIdx=v;} },
-        ] : []),
-        { type:'number', key:'[', label:'od', step:1, min:0, max:maxH,
-          get:()=>Math.max(0, cfg.from??0),
-          set:v=>{ cfg.from=Math.round(v); if((cfg.to>=0)&&cfg.from>cfg.to) cfg.to=cfg.from; },
-          fmt:v=>String(v+1) },
-        { type:'number', key:']', label:'do', step:1, min:0, max:maxH,
-          get:()=>resolveToIdx(cfg),
-          set:v=>{ cfg.to=Math.round(v); if(cfg.to>=0&&cfg.from>cfg.to) cfg.from=cfg.to; },
-          fmt:v=>String(v+1) },
-      ]);
-    }
-    if (act === 'klisza' || act === 'naswietlisza') {
-      push([
-        { type:'list',   key:'n',  label:'klatki', opts:lists.expFrames,
-          get:()=>cfg.framesIdx, set:v=>{cfg.framesIdx=v;} },
-        { type:'number', key:']',  label:'do',   step:1, min:0, max:maxH,
-          get:()=>resolveToIdx(cfg),
-          set:v=>{ cfg.to=Math.round(v); },
-          fmt:v=>String(v+1) },
-      ]);
-    }
-
-    const startVal = expPct ?? (act==='nagranie' ? '.WEBM' : act==='eksport'||act==='import' ? '.TPX' : '.PNG');
-    push([
-      { type:'action', key:'Enter', label:'start',
-        value: startVal, hl: expPct !== null, noLR:true,
-        act:'startExport', _exportAct:act },
-    ]);
+    tlxBuildRowsFromView('base.exportConfig', { scope:TLX_SCOPES.EXPORT, exportAct:ctx.act }).forEach(rows => push(rows));
   }
 
-  // ── NODE ────────────────────────────────────────────────────────────
   if (ctx.type === 'node') {
     const ni = ctx.nodeIdx;
     const n = ecs.nodes[ni];
     if (!n) { stack.pop(); return buildList(stack); }
     ecs.listCursor = ni;
-
-    push([
-      { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
-      { type:'action', key2:['z','x'], label:'historia',
-        value:`${historyIdx+1}/${Math.max(history.length,1)}`,
-        lrFn:d=>historyStep(d), noEnter:true },
-      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
-    ]);
-    push([
-      { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
-      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'randomNode' },
-    ]);
-
-    // Props from registry → grouped sacred inspector rows
     tlxBuildRowsFromView('base.nodeInspector', { scope:TLX_SCOPES.NODE, node:n }).forEach(rows => push(rows));
-
-    // Param actions (seed / palSeed) still live as explicit rows for now
-    push([
-      { label:'ziarno', _prop:'seed', _ni:ni, _lockable: RAFAL_LOCKABLE_PROPS.has('seed'),
-        type:'action', key:'.', act:'propAction', noLR:true, value:()=>String(n.props.seed>>>0).slice(-6) },
-      { label:'paleta', _prop:'palSeed', _ni:ni, _lockable: RAFAL_LOCKABLE_PROPS.has('palSeed'),
-        type:'action', key:'p', act:'propAction', noLR:true, value:()=>String(n.props.palSeed>>>0).slice(-6) },
-    ]);
-
-    // Connections: TPX-to-TPX relations (uproszczone UI, pełna siła zostaje w tle)
-    if (n.type === 'tpx') {
-      const others = ecs.nodes.filter(o => o.type === 'tpx' && o.id !== n.id);
-      if (others.length) {
-        push(others.map(other => ({
-          type:'list',
-          label: other.name,
-          front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(other.colors)}"></span>` },
-          opts: lists.relType,
-          snapH: true,
-          get: () => getRelationMode(n, other.id),
-          set: v => {
-            snapshot();
-            ensureNodeRelations(n);
-            setRelationMode(n, other.id, v);
-            syncECS(true);
-          }
-        })));
-      }
-    }
   }
 
   return { flat, groups };
@@ -2159,6 +2336,26 @@ const ACTIONS = {
     if (r._prop==='seed')    n.props.seed    = Date.now()>>>0;
     if (r._prop==='palSeed') { n.props.palSeed=Date.now()>>>0; n.colors=genPalColors(n.props.palSeed); }
     syncECS(true); renderUI();
+  },
+  actionParam: (r) => {
+    const n = ecs.nodes[r._ni ?? ecs.listCursor];
+    if (r._paramId === 'node.tpx.seed') {
+      snapshot();
+      if (!n) return;
+      n.props.seed = Date.now()>>>0;
+      syncECS(true);
+      renderUI();
+      return;
+    }
+    if (r._paramId === 'node.tpx.palSeed') {
+      snapshot();
+      if (!n) return;
+      n.props.palSeed = Date.now()>>>0;
+      n.colors = genPalColors(n.props.palSeed);
+      syncECS(true);
+      renderUI();
+      return;
+    }
   },
   startExport: (r) => {
     const act = r._exportAct;
