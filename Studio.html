@@ -2148,7 +2148,11 @@ function syncECS(doCompute = false) {
     }
     // Per-grav relation floats: tpxRelations[otherTpxId] → multiplier for that grav slot
     // relFloats[j] = multiplier for grav slot j (0 = no effect, + = attract, - = repel)
+    // Default: all OTHER active TPX slots = 1.0 (Naturalna) — explicit entries override
     e.relFloats = new Array(MAX_CH).fill(0);
+    for (const [otherId, slot] of Object.entries(tpxSlotMap)) {
+      if (otherId !== n.id) e.relFloats[slot] = 1.0;
+    }
     const rels = n.props.tpxRelations || {};
     for (const [otherId, mul] of Object.entries(rels)) {
       const slot = tpxSlotMap[otherId];
