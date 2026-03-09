@@ -70,6 +70,10 @@ mini refactor spec — registry / global UI / pro UI groundwork
 - dodane viewy bazowe i pierwszy szkic pro decków jako source-of-truth pod przyszły modularny PRO UI
 - NODE_PROPS są automatycznie mapowane do registry, więc łatwiej dopisywać nowe parametry, docs i controllery
 - zachowany row-based sacred inspector, ale pod spodem dostał architekturę pod local UI / pro UI / MIDI
+- increment: ujednolicony kontrakt buildRows() -> zawsze Row[]
+- increment: dynamiczne grupy (nodes / relations / export / shell) przepięte na jeden płaski shape danych
+- increment: tlxNormalizeRows() jako bezpiecznik kompatybilności dla resztek starego formatu
+- increment: buildList/render pipeline opiera się już na jednym sposobie budowania grup z registry
 
 v1.1 
 - usunięcie STX, 
@@ -1212,11 +1216,11 @@ function tlxRegisterUiArchitecture() {
     label:'Nodes',
     order:20,
     buildRows: (ctx) => {
-      const rows = [[{ type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' }]];
+      const rows = [{ type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' }];
       for (const t of ['tpx']) {
         const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
         if (!idxs.length) continue;
-        rows.push(idxs.map(ni => {
+        rows.push(...idxs.map(ni => {
           const n = ecs.nodes[ni];
           const dId = getDisplayId(n);
           const typeGlyph = '✻';
@@ -1240,17 +1244,17 @@ function tlxRegisterUiArchitecture() {
     scope: TLX_SCOPES.UI,
     label:'Root actions',
     order:30,
-    buildRows: () => [[
+    buildRows: () => [
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
       { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
-    ]]
+    ]
   });
   tlxRegGroup({
     id:'ui.root.export',
     scope: TLX_SCOPES.UI,
     label:'Export summary',
     order:900,
-    buildRows: () => [[
+    buildRows: () => [
       { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
       { type:'nav', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport',
         value: (() => { const c=state.exportCfg.eksport; const maxH=Math.max(0,historyIdx); const t=(c.to<0)?maxH:Math.min(c.to,maxH); return `${c.from+1}→${t+1} .TPX ›`; })(),
@@ -1259,7 +1263,7 @@ function tlxRegisterUiArchitecture() {
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'klisza', value: state.exportPct ?? `${lists.expFrames[state.exportCfg.klisza.framesIdx]}kl ›`, ctx:{type:'export', act:'klisza'} },
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'naświetlisza', value: state.exportPct ?? `${lists.expFrames[state.exportCfg.naswietlisza.framesIdx]}kl ›`, ctx:{type:'export', act:'naswietlisza'} },
       { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo', value: state.exportPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(), ctx:{type:'export', act:'nagranie'} },
-    ]]
+    ]
   });
 
   tlxRegGroup({
@@ -1267,11 +1271,11 @@ function tlxRegisterUiArchitecture() {
     scope: TLX_SCOPES.UI,
     label:'Node shell',
     order:10,
-    buildRows: () => [[
+    buildRows: () => [
       { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
       { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
       { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
-    ]]
+    ]
   });
   tlxRegGroup({
     id:'ui.node.meta',
@@ -1281,10 +1285,10 @@ function tlxRegisterUiArchitecture() {
     buildRows: (ctx) => {
       const n = ctx.node;
       if (!n) return [];
-      return [[
+      return [
         { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
         { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'randomNode' },
-      ]];
+      ];
     }
   });
   tlxRegGroup({
@@ -1297,7 +1301,7 @@ function tlxRegisterUiArchitecture() {
       if (!n || n.type !== 'tpx') return [];
       const others = ecs.nodes.filter(o => o.type === 'tpx' && o.id !== n.id);
       if (!others.length) return [];
-      return [others.map(other => ({
+      return others.map(other => ({
         type:'list',
         label: other.name,
         front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(other.colors)}"></span>` },
@@ -1305,7 +1309,7 @@ function tlxRegisterUiArchitecture() {
         snapH: true,
         get: () => getRelationMode(n, other.id),
         set: v => { snapshot(); ensureNodeRelations(n); setRelationMode(n, other.id, v); syncECS(true); }
-      }))];
+      }));
     }
   });
 
@@ -1314,7 +1318,7 @@ function tlxRegisterUiArchitecture() {
     scope: TLX_SCOPES.UI,
     label:'Export shell',
     order:10,
-    buildRows: () => [[{ type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' }]]
+    buildRows: () => [{ type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' }]
   });
   tlxRegGroup({
     id:'ui.export.current',
@@ -1336,7 +1340,7 @@ function tlxRegisterUiArchitecture() {
       rows.forEach(r => {
         if (r.type === 'number') r.max = maxH;
       });
-      return rows.length ? [rows, [Object.assign(tlxRowFromParam('export.start', { scope:TLX_SCOPES.EXPORT, exportAct:act }), { _exportAct:act, hl:state.exportPct!==null })]] : [];
+      return rows.length ? [...rows, Object.assign(tlxRowFromParam('export.start', { scope:TLX_SCOPES.EXPORT, exportAct:act }), { _exportAct:act, hl:state.exportPct!==null })] : [];
     }
   });
 
@@ -2255,14 +2259,24 @@ function tlxRowFromParam(paramId, ctxOverrides = {}) {
   };
 }
 
+function tlxNormalizeRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  const out = [];
+  for (const row of rows) {
+    if (Array.isArray(row)) out.push(...tlxNormalizeRows(row));
+    else if (row) out.push(row);
+  }
+  return out;
+}
+
 function tlxRowsFromGroup(groupId, ctxOverrides = {}) {
   const group = TLX_REGISTRY.groups[groupId];
   if (!group) return [];
   const ctx = tlxParamCtx(ctxOverrides);
   if (typeof group.buildRows === 'function') {
-    return group.buildRows(ctx) || [];
+    return tlxNormalizeRows(group.buildRows(ctx) || []);
   }
-  return tlxRowsFromParamIds(group.params || [], ctxOverrides);
+  return tlxNormalizeRows(tlxRowsFromParamIds(group.params || [], ctxOverrides));
 }
 
 function tlxBuildRowsFromView(viewId, ctxOverrides = {}) {
