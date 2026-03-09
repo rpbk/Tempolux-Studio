@@ -673,6 +673,12 @@ const ecs = {
 // Init TPX colors
 ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props.palSeed));
 
+function ensureNodeDyn(n) {
+  if (!n) return;
+  if (!n.dyn) n.dyn = { vx: 0, vy: 0 };
+}
+ecs.nodes.forEach(ensureNodeDyn);
+
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
@@ -694,8 +700,21 @@ const state = {
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
   saveHistory:true,
-  mouseGrav: 0,
-  renderProps: []
+  renderProps: [],
+  sim: {
+    fps: 24,
+    stepMs: 1000 / 24,
+    accMs: 0,
+    lastTs: performance.now(),
+    amandaHeld: false,
+    mouseWX: 0,
+    mouseWY: 0,
+    mouseGrav: 0,
+    damping: 0.92,
+    maxVel: 2.5,
+    maxStep: 0.08,
+    lastSnapMs: 0,
+  }
 };
 
 const engine = {
@@ -1030,7 +1049,7 @@ function applySnap(snap, newIdx) {
   historyLock = true;
   if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
-  ecs.nodes.forEach(n=>ensureNodeLocks(n));
+  ecs.nodes.forEach(n=>{ ensureNodeLocks(n); ensureNodeDyn(n); });
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
   });
@@ -1230,7 +1249,7 @@ function addNode(type) {
               gravStr:0, tpxRelations:{},
               iShape:0, iLtype:1, iLimitA:0.5 };
   }
-  const newNode = { id, type, active:true, name, props, lock:{} };
+  const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
   ecs.nodes.push(newNode);
   ecs.listCursor = ecs.nodes.length - 1;
@@ -1472,13 +1491,6 @@ function buildList(stack) {
     }
     push([
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
-      { type:'toggle', key:'a', info:{char:'A',color:'#f9a'}, label:'amanda', snapH:false,
-        get:()=>amandaKeyHeld,
-        set:v=>{ amandaKeyHeld=v; if(v) amandaEnsureRunning(); else amandaEnsureStopped(); } },
-      { type:'number', key2:['<','>'], label:'g amandy', step:0.1, snapH:false,
-        get:()=>state.mouseGrav,
-        set:v=>{ state.mouseGrav=+v.toFixed(2); amandaEnsureRunning(); amandaEnsureStopped(); },
-        fmt:v=>v===0?'off':v.toFixed(2) },
       { type:'toggle', key:';', label:'akumuluj',
         get:()=>state.accumulate,
         set:v=>{ state.accumulate=v; if(!v) state.accClear=true; syncECS(false); } },
@@ -1499,6 +1511,10 @@ function buildList(stack) {
         fmt:v=>v>0?v.toFixed(2)+' ●':'nie' },
       { type:'list', key:'w', label:'grawitacja', opts:lists.grav, snapH:true,
         get:()=>state.gravMode, set:v=>{ state.gravMode=v; syncECS(true); } },
+      { type:'number', key2:['u','p'], label:'mysz graw', step:0.01, min:-4, max:4, snapH:true,
+        get:()=>state.sim.mouseGrav,
+        set:v=>{ state.sim.mouseGrav=+v.toFixed(3); },
+        fmt:v=>v===0?'nie':v.toFixed(2) },
       { type:'number', key:'m', label:'limit', step:1, snapH:false,
         get:()=>PTS_PRESETS.indexOf(MAX_PTS),
         set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
@@ -2121,10 +2137,98 @@ function dispatchAction(act, dir) {
   handleRow({type:'action', act, noLR:false}, dir||1, true);
 }
 
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function updateMouseWorldFromEvent(e) {
+  const { wx, wy } = clientToWorld(e);
+  state.sim.mouseWX = wx;
+  state.sim.mouseWY = wy;
+}
+
+function applyAmandaStep(dt) {
+  const nodes = ecs.nodes.filter(n => n.type === 'tpx' && n.active);
+  if (!nodes.length) return false;
+
+  nodes.forEach(ensureNodeDyn);
+
+  const selected = ecs.nodes[ecs.listCursor];
+  const mouseGrav = state.sim.mouseGrav || 0;
+  let changed = false;
+
+  for (const n of nodes) {
+    const selfGrav = n.props.gravStr || 0;
+    if (selfGrav === 0) continue;
+
+    let ax = 0;
+    let ay = 0;
+
+    for (const other of nodes) {
+      if (other === n) continue;
+      const rel = (n.props.tpxRelations && n.props.tpxRelations[other.id]) || 0;
+      if (rel === 0) continue;
+
+      const dx = other.props.x - n.props.x;
+      const dy = other.props.y - n.props.y;
+      const r2 = dx*dx + dy*dy + 0.0025;
+      const invR = 1 / Math.sqrt(r2);
+      const f = rel * (other.props.gravStr || 0) * selfGrav / r2;
+
+      ax += dx * invR * f;
+      ay += dy * invR * f;
+    }
+
+    if (mouseGrav !== 0) {
+      const localOnly = state.gravMode === 1;
+      const allowedByMode = !localOnly || selected === n;
+
+      if (allowedByMode) {
+        const dx = state.sim.mouseWX - n.props.x;
+        const dy = state.sim.mouseWY - n.props.y;
+        const r2 = dx*dx + dy*dy + 0.01;
+        const invR = 1 / Math.sqrt(r2);
+        const f = mouseGrav * selfGrav / r2;
+
+        ax += dx * invR * f;
+        ay += dy * invR * f;
+      }
+    }
+
+    n.dyn.vx = (n.dyn.vx + ax * dt) * state.sim.damping;
+    n.dyn.vy = (n.dyn.vy + ay * dt) * state.sim.damping;
+
+    n.dyn.vx = clamp(n.dyn.vx, -state.sim.maxVel, state.sim.maxVel);
+    n.dyn.vy = clamp(n.dyn.vy, -state.sim.maxVel, state.sim.maxVel);
+
+    const stepX = clamp(n.dyn.vx * dt, -state.sim.maxStep, state.sim.maxStep);
+    const stepY = clamp(n.dyn.vy * dt, -state.sim.maxStep, state.sim.maxStep);
+
+    if (stepX !== 0 || stepY !== 0) {
+      n.props.x += stepX;
+      n.props.y += stepY;
+      changed = true;
+    }
+  }
+
+  return changed;
+}
+
 window.addEventListener("keydown", e => {
   const kRaw = e.key;
   const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
   if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+
+  if (k === 'a') {
+    if (!e.repeat) {
+      state.sim.amandaHeld = true;
+      state.sim.accMs = 0;
+      state.sim.lastSnapMs = performance.now();
+    }
+    e.preventDefault();
+    return;
+  }
 
   const flat = state.uiFlat || [];
   const cur  = flat[ecs.ui.cursor];
@@ -2193,6 +2297,17 @@ window.addEventListener("keydown", e => {
       return;
     }
   }
+});
+
+window.addEventListener("keyup", e => {
+  const kRaw = e.key;
+  const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
+  if (k === 'a') {
+    state.sim.amandaHeld = false;
+  }
+});
+window.addEventListener("blur", () => {
+  state.sim.amandaHeld = false;
 });
 
 // HUD mouse events (delegation)
@@ -2286,108 +2401,9 @@ function clientToWorld(e) {
   return { wx, wy };
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// TRYB AMANDY — ruch węzłów (grawitacja CPU, 24fps)
-// ══════════════════════════════════════════════════════════════════════
-const AMANDA_FPS  = 24;
-const AMANDA_DT   = 1 / AMANDA_FPS;
-const AMANDA_G    = 0.004;  // stała grawitacyjna
-const AMANDA_DAMP = 0.96;   // tłumienie prędkości
-
-let amandaKeyHeld = false;
-let amandaInterval = null;
-let amandaMouseWX = 0, amandaMouseWY = 0;
-
-canvas.addEventListener('pointermove', ev => {
-  const rect = canvas.getBoundingClientRect();
-  const nx = (ev.clientX - rect.left) / rect.width  * 2 - 1;
-  const ny = 1 - (ev.clientY - rect.top)  / rect.height * 2;
-  const asp = canvas.width / canvas.height;
-  amandaMouseWX = (nx * asp) / state.zoom - state.panX;
-  amandaMouseWY = ny / state.zoom - state.panY;
-});
-
-function amandaTick() {
-  const nodes = ecs.nodes.filter(n => n.type === 'tpx' && n.active);
-  if (nodes.length === 0) return;
-
-  nodes.forEach(n => { if (n._vx === undefined) { n._vx = 0; n._vy = 0; } });
-
-  for (let i = 0; i < nodes.length; i++) {
-    let ax = 0, ay = 0;
-    const ni = nodes[i];
-
-    // TPX↔TPX grawitacja (tylko przy wciśniętym 'a')
-    if (amandaKeyHeld) {
-      for (let j = 0; j < nodes.length; j++) {
-        if (i === j) continue;
-        const nj = nodes[j];
-        const rels = ni.props.tpxRelations || {};
-        let rel = rels[nj.id];
-        if (rel === undefined) rel = (state.gravMode === 0) ? 1 : 0;
-        if (rel === 0) continue;
-        const dx = nj.props.x - ni.props.x;
-        const dy = nj.props.y - ni.props.y;
-        const dist2 = dx * dx + dy * dy + 0.0001;
-        const dist  = Math.sqrt(dist2);
-        const force = rel * (nj.props.gravStr || 0) * AMANDA_G / dist2;
-        ax += force * dx / dist;
-        ay += force * dy / dist;
-      }
-    }
-
-    // Grawitacja myszy
-    if (state.mouseGrav !== 0) {
-      const gStr = ni.props.gravStr || 0;
-      const applies = (state.gravMode === 0) || (gStr !== 0);
-      if (applies) {
-        const dx = amandaMouseWX - ni.props.x;
-        const dy = amandaMouseWY - ni.props.y;
-        const dist2 = dx * dx + dy * dy + 0.0001;
-        const dist  = Math.sqrt(dist2);
-        const force = state.mouseGrav * AMANDA_G / dist2;
-        ax += force * dx / dist;
-        ay += force * dy / dist;
-      }
-    }
-
-    ni._ax = ax;
-    ni._ay = ay;
-  }
-
-  let anyMoved = false;
-  nodes.forEach(n => {
-    n._vx = (n._vx + n._ax * AMANDA_DT) * AMANDA_DAMP;
-    n._vy = (n._vy + n._ay * AMANDA_DT) * AMANDA_DAMP;
-    if (Math.abs(n._vx) > 1e-7 || Math.abs(n._vy) > 1e-7) {
-      n.props.x += n._vx * AMANDA_DT;
-      n.props.y += n._vy * AMANDA_DT;
-      anyMoved = true;
-    }
-  });
-
-  if (!anyMoved) return;
-  syncECS(true);
-  if (state.saveHistory) snapshot();
-}
-
-function amandaNeedsRunning() { return amandaKeyHeld || state.mouseGrav !== 0; }
-
-function amandaEnsureRunning() {
-  if (!amandaInterval && amandaNeedsRunning()) {
-    amandaInterval = setInterval(amandaTick, 1000 / AMANDA_FPS);
-  }
-}
-
-function amandaEnsureStopped() {
-  if (amandaInterval && !amandaNeedsRunning()) {
-    clearInterval(amandaInterval);
-    amandaInterval = null;
-  }
-}
-
 canvas.addEventListener("pointerdown", e => {
   if (e.target.closest('.hud')) return;
+  updateMouseWorldFromEvent(e);
   lastX = e.clientX; lastY = e.clientY;
 
   if (e.button === 1) { // middle mouse → pan
@@ -2423,14 +2439,8 @@ window.addEventListener("pointerup", e => {
   drawInspect();
 });
 
-window.addEventListener("keyup", e => {
-  if (e.key.toLowerCase() === 'a') {
-    amandaKeyHeld = false;
-    amandaEnsureStopped();
-  }
-});
-
 canvas.addEventListener("pointermove", e => {
+  updateMouseWorldFromEvent(e);
   if (isPanning) {
     const asp = canvas.width / canvas.height;
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
@@ -2925,6 +2935,33 @@ function loop() {
         if (valEl) valEl.textContent = formatPts(pts);
       }
     }
+  }
+
+  const ts = performance.now();
+  let dtFrame = ts - state.sim.lastTs;
+  state.sim.lastTs = ts;
+  dtFrame = Math.min(dtFrame, 100);
+  state.sim.accMs += dtFrame;
+
+  let simChanged = false;
+  while (state.sim.amandaHeld && state.sim.accMs >= state.sim.stepMs) {
+    state.sim.accMs -= state.sim.stepMs;
+    const moved = applyAmandaStep(state.sim.stepMs / 1000);
+    if (moved) {
+      simChanged = true;
+      if (state.saveHistory) {
+        const nowMs = performance.now();
+        if (nowMs - state.sim.lastSnapMs >= state.sim.stepMs - 1) {
+          snapshot();
+          state.sim.lastSnapMs = nowMs;
+        }
+      }
+    }
+  }
+
+  if (simChanged) {
+    syncECS(true);
+    drawInspect();
   }
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
