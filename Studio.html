@@ -72,6 +72,7 @@ mini refactor spec — registry / global UI / pro UI groundwork
 - zachowany row-based sacred inspector, ale pod spodem dostał architekturę pod local UI / pro UI / MIDI
 - increment: ujednolicony kontrakt buildRows() -> zawsze Row[]
 - increment: dynamiczne grupy (nodes / relations / export / shell) przepięte na jeden płaski shape danych
+- increment: pair-physics dirty flag; zmiany grawitacji / relacji / pozycji odświeżają interakcje bez potrzeby ręcznego przestawiania relacji
 - increment: tlxNormalizeRows() jako bezpiecznik kompatybilności dla resztek starego formatu
 - increment: buildList/render pipeline opiera się już na jednym sposobie budowania grup z registry
 
@@ -682,6 +683,18 @@ function tlxConsumeUiDirty() {
   TLX_RUNTIME_UI.dirtyViews.clear();
 }
 
+// Pair-interaction invalidation:
+// Amanda / entropy / mouse gravity / relation UI all read from the same pair selector.
+// There is no heavy cached matrix here, but we still keep a dedicated dirty flag so that
+// any state change affecting pair logic gets normalized into one predictable refresh path.
+function tlxMarkPairPhysicsDirty(recompute = true) {
+  state.sim.tick = 0;
+  state.sim.accMs = 0;
+  state.sim.pairDirty = true;
+  state.sim.pairDirtyNeedsRecompute = !!recompute;
+  tlxMarkUiDirty('group', 'node.tpx.relations');
+}
+
 // Memory / limit presets
 const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
@@ -747,6 +760,7 @@ function setRelationMode(n, otherId, mode){
   n.props.tpxRelStrengths[otherId] = mag;
   if (mode === 2) n.props.tpxRelations[otherId] = 0;
   else n.props.tpxRelations[otherId] = mode === 1 ? -mag : mag;
+  tlxMarkPairPhysicsDirty(true);
 }
 
 const PROP_DEF = {
@@ -834,28 +848,28 @@ function tlxRegisterCoreParams() {
       id:'scene.amandaG', key:'amandaG', label:'g amandy', valueType:'number',
       hotkeys:{ key2:['u','p'] }, group:'scene.physics', order:110, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.amandaG,
-      write: (ctx, v) => { ctx.scene.sim.amandaG = +v.toFixed(3); },
+      write: (ctx, v) => { ctx.scene.sim.amandaG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.mouseGrav', key:'mouseGrav', label:'g myszy', valueType:'number',
       hotkeys:{ key2:['j','k'] }, group:'scene.physics', order:120, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.mouseGrav,
-      write: (ctx, v) => { ctx.scene.sim.mouseGrav = +v.toFixed(3); },
+      write: (ctx, v) => { ctx.scene.sim.mouseGrav = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.entropyEnabled', key:'entropyEnabled', label:'state entropy', valueType:'bool',
       hotkeys:{ key:'q' }, group:'scene.physics', order:130,
       read: ctx => ctx.scene.sim.entropyEnabled,
-      write: (ctx, v) => { ctx.scene.sim.entropyEnabled = !!v; ctx.scene.sim.tick = 0; },
+      write: (ctx, v) => { ctx.scene.sim.entropyEnabled = !!v; tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.entropyG', key:'entropyG', label:'g entropy', valueType:'number',
       hotkeys:{ key2:['z','x'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.entropyG,
-      write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); },
+      write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
@@ -904,7 +918,7 @@ function tlxRegisterCoreParams() {
       id:'scene.gravMode', key:'gravMode', label:'grawitacja', valueType:'list',
       hotkeys:{ key:'w' }, group:'scene.physics', order:150, options: lists.grav,
       read: ctx => ctx.scene.gravMode,
-      write: (ctx, v) => { ctx.scene.gravMode = v; ctx.scene.sim.tick = 0; syncECS(true); },
+      write: (ctx, v) => { ctx.scene.gravMode = v; tlxMarkPairPhysicsDirty(true); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
@@ -918,7 +932,7 @@ function tlxRegisterCoreParams() {
       id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'cadence @1u', valueType:'number',
       group:'system.logic', order:110, step:1, min:1, max:240, format:v=>`${Math.round(v)}f`,
       read: () => TLX_PHYS.pairDistUnitFrames,
-      write: (ctx, v) => { TLX_PHYS.pairDistUnitFrames = Math.round(v); state.sim.tick = 0; },
+      write: (ctx, v) => { TLX_PHYS.pairDistUnitFrames = Math.round(v); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:false, recompute:'none' }
     },
     {
@@ -988,6 +1002,7 @@ function tlxRegisterCoreParams() {
             if (valueType === 'action') return;
             ctx.node.props[key] = v;
             clampWords(ctx.node);
+            if (key === 'gravStr' || key === 'x' || key === 'y') tlxMarkPairPhysicsDirty(true);
             syncECS(RECOMPUTE_PROPS.has(key));
           },
         },
@@ -3750,6 +3765,12 @@ function loop() {
   state.sim.lastTs = ts;
   dtFrame = Math.min(dtFrame, 100);
   state.sim.accMs += dtFrame;
+
+  if (state.sim.pairDirty) {
+    if (state.sim.pairDirtyNeedsRecompute) syncECS(true);
+    state.sim.pairDirty = false;
+    state.sim.pairDirtyNeedsRecompute = false;
+  }
 
   let simChanged = false;
   while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
