@@ -676,7 +676,7 @@ ecs.nodes.filter(n=>n.type==='tpx').forEach(n => n.colors = genPalColors(n.props
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
-  panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
+  panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0, amandaMode: false, mouseGrav: 0, mouseX: 0, mouseY: 0, mouseActive: false,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -1444,6 +1444,7 @@ function buildList(stack) {
         value:`${historyIdx+1}/${Math.max(history.length,1)}`,
         lrFn:d=>historyStep(d), noEnter:true },
       { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
+
     ]);
     push([
       { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx',
@@ -1470,7 +1471,12 @@ function buildList(stack) {
       }));
     }
     push([
+      { type:'number', key:'g', label:'graw kursora', step:0.1, snapH:true,
+        get:()=>state.mouseGrav, set:v=>{ state.mouseGrav=+v.toFixed(2); } },
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
+      { type:'toggle', key:'a', label:'tryb amandy', 
+        get:()=>state.amandaMode, 
+        set:v=>{ state.amandaMode=v; } },
       { type:'toggle', key:';', label:'akumuluj',
         get:()=>state.accumulate,
         set:v=>{ state.accumulate=v; if(!v) state.accClear=true; syncECS(false); } },
@@ -2316,6 +2322,8 @@ window.addEventListener("pointerup", e => {
 });
 
 canvas.addEventListener("pointermove", e => {
+  const { wx, wy } = clientToWorld(e);
+  state.mouseX = wx; state.mouseY = wy; state.mouseActive = true;
   if (isPanning) {
     const asp = canvas.width / canvas.height;
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
@@ -2326,6 +2334,8 @@ canvas.addEventListener("pointermove", e => {
     drawInspect();
     return;
   }
+
+  canvas.addEventListener("pointerleave", e => { state.mouseActive = false; });
 
   if (draggingNode && (e.buttons & 1)) {
     const { wx, wy } = clientToWorld(e);
@@ -2811,6 +2821,92 @@ function loop() {
       }
     }
   }
+  // --- TRYB AMANDY: Fizyka N-ciał na CPU i Myszka ---
+  if (state.amandaMode && !draggingNode) {
+    if (!state.computing) {
+      // Magiczny wtrysk: aktualizujemy bufory startowe (initBuf) bez czyszczenia płótna!
+      let tempAcc = state.accumulate;
+      state.accumulate = true; 
+      syncECS(true); 
+      state.accumulate = tempAcc;
+      
+      state.computing = true;
+      state.computeProgress = 0;
+      if (!state.accumulate) state.accClear = false; 
+    }
+    let stateChanged = false;
+
+    for (let i = 0; i < ecs.nodes.length; i++) {
+      let n1 = ecs.nodes[i];
+      if (n1.type !== 'tpx' || !n1.active) continue;
+      n1.vx = n1.vx || 0; n1.vy = n1.vy || 0;
+
+      // 1. Relacje N-ciał
+      for (let j = 0; j < ecs.nodes.length; j++) {
+        if (i === j) continue;
+        let n2 = ecs.nodes[j];
+        if (n2.type !== 'tpx' || !n2.active) continue;
+
+        let rel = (n1.props.tpxRelations || {})[n2.id] || 0;
+        if (Math.abs(rel) < 0.0001) continue;
+
+        let dx = n2.props.x - n1.props.x;
+        let dy = n2.props.y - n1.props.y;
+        let distSq = dx * dx + dy * dy;
+
+        if (distSq > 0.0001) {
+          let dist = Math.sqrt(distSq);
+          let force = (n2.props.gravStr || 0) * rel * 0.002;
+          if (state.gravMode > 0.5) force /= (distSq + 0.05);
+          n1.vx += (dx / dist) * force;
+          n1.vy += (dy / dist) * force;
+        }
+      }
+
+      // 2. Grawitacja Kursora (Pasterz)
+      if (state.mouseGrav !== 0 && state.mouseActive) {
+        let dx = state.mouseX - n1.props.x;
+        let dy = state.mouseY - n1.props.y;
+        let distSq = dx * dx + dy * dy;
+        if (distSq > 0.0001) {
+          let dist = Math.sqrt(distSq);
+          let force = state.mouseGrav * 0.005;
+          if (state.gravMode > 0.5) force /= (distSq + 0.05);
+          n1.vx += (dx / dist) * force;
+          n1.vy += (dy / dist) * force;
+        }
+      }
+    }
+
+    // 3. Aplikowanie prędkości i aktualizacja silnika
+    let emIdx = 0, grIdx = 0, lmIdx = 0;
+    for (let n of ecs.nodes) {
+      if (n.type !== 'tpx' || !n.active) continue;
+      
+      n.vx *= 0.98; // Tarcie
+      n.vy *= 0.98;
+      
+      if (Math.abs(n.vx) > 0.0001 || Math.abs(n.vy) > 0.0001) {
+        n.props.x += n.vx;
+        n.props.y += n.vy;
+        stateChanged = true;
+      }
+
+      if (emIdx < MAX_CH) { engine.emitters[emIdx].x = n.props.x; engine.emitters[emIdx].y = n.props.y; emIdx++; }
+      if (grIdx < MAX_CH) { engine.gravs[grIdx].x = n.props.x; engine.gravs[grIdx].y = n.props.y; grIdx++; }
+      
+      // UWAGA: Celowo NIE aktualizujemy tutaj limits (engine.limits).
+      // Promień musi być ograniczony limitem z miejsca, w którym wystartował, inaczej od razu umrze!
+      lmIdx++;
+    }
+    
+    // ZAPIS 60 FPS: Jeżeli stan się zmienił, robimy snapshot i odświeżamy widok!
+    if (stateChanged) {
+      snapshot(); 
+      if (state.showGrid) drawInspect();
+    }
+  }
+  // --- KONIEC TRYBU AMANDY ---
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
   else if (!pBG) updatePres();
@@ -2873,21 +2969,22 @@ function loop() {
   if (needGPU || state.presentDirty) {
     const enc = device.createCommandEncoder();
     if (needGPU) {
-      if (doCompute) {
-        updateUniforms(state.computeProgress);
-        // gradient field pass — reads accTex (previous frame), writes gradBuf
-        if (state.fieldStr > 0 && fGradBG) {
-          const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
-          fp.dispatchWorkgroups(FIELD_RES/8, FIELD_RES/8); fp.end();
-          // readback for inspect overlay (async, result available next frame)
-          if (state.showGrid && gradReadBuf && gradReadBuf.mapState === 'unmapped') {
-            enc.copyBufferToBuffer(gradBuf, 0, gradReadBuf, 0, FIELD_RES*FIELD_RES*8);
+      if (doCompute) { 
+        state.computeProgress += chunkWords; 
+        if (state.computeProgress >= maxW) { 
+          if (state.amandaMode) {
+            // Re-seed: promienie dotarły do końca, więc budujemy nowe z nowych pozycji węzłów!
+            let tempAcc = state.accumulate;
+            state.accumulate = true; // chronimy płótno przed hard-flushem
+            syncECS(true);
+            state.accumulate = tempAcc;
+
+            state.computeProgress = 0; // Zawijamy maszynę światła!
+            if (!state.accumulate) state.accClear = true; // Czyścimy płótno co pełen cykl o ile nie ma "akumuluj"
+          } else {
+            state.computing = false; // Normalny tryb - GPU idzie spać
           }
-        }
-        const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
-        const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
-        if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),MAX_CH);
-        cp.end();
+        } 
       } else if (drawCommands.length>0||state.accClear) { updateUniforms(0); }
       if (drawCommands.length>0||state.accClear) {
         const pass=enc.beginRenderPass({colorAttachments:[{view:accView,loadOp:state.accClear?'clear':'load',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
