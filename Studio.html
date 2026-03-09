@@ -257,10 +257,10 @@ TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA (zgodna z kodem v17 RC)
 
   /* HUD sizing */
   --panel-w: 320px;
-  --key-zone-w: 48px;
-  --val-zone-w: 88px;
-  --row-h: 24px;
-  --kb-size: 22px;
+  --key-zone-w: 40px;
+  --val-zone-w: 120px;
+  --row-h: 20px;
+  --kb-size: 20px;
 
   /* spacing */
   --gap: calc(var(--u) * 1);
@@ -278,7 +278,7 @@ TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA (zgodna z kodem v17 RC)
   --col-stx: #f0c040;
 }
 
-  .lk{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-left:6px;border:1px solid rgba(255,255,255,.18);border-radius:6px;font:11px/1 ui-monospace,monospace;color:rgba(255,255,255,.75);user-select:none;}
+  .lk{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:0;border:1px solid rgba(255,255,255,.20);border-radius:2px;font:11px/1 ui-monospace,monospace;color:rgba(255,255,255,.45);user-select:none;flex-shrink:0;}
   .lk--on{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.30);color:rgba(255,255,255,.95);}
 
 /* ── 2. RESET ────────────────────────────────────────────────────────── */
@@ -302,7 +302,7 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .col { display: flex; flex-direction: column; background: transparent; padding: 0px; gap: 0; width: 100%; }
 .col--single { width: 100%; }
 .col-scroll { overflow-y: auto; flex: 1; min-height: 0; }
-.group { display: flex; flex-direction: column; padding-bottom: 8px; }
+.group { display: flex; flex-direction: column; padding-bottom: 4px; }
 
 /* ── 5. ROW BASE ─────────────────────────────────────────────────────── */
 .row { display: flex; align-items: center; height: var(--row-h); min-height: var(--row-h); cursor: default; flex-shrink: 0; 
@@ -327,7 +327,7 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .row-lbl { flex: 1; color: rgba(255,255,255,0.60); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
 .row-val { min-width: var(--val-zone-w); text-align: right; color: var(--txt-val); font-size: 1em; white-space: nowrap; flex-shrink: 0; }
 .row-val--hl { color: var(--txt-val-hl); }
-.row-icon { width: 20px; flex-shrink: 0; text-align: center; color: var(--txt-mid); cursor: pointer; padding-left: 8px; padding-right: 0; font-size: 12px; opacity: 0.95; display: flex; align-items: center; justify-content: center; }
+.row-icon { width: 20px; flex-shrink: 0; text-align: center; color: var(--txt-mid); cursor: pointer; padding: 0; font-size: 12px; display: flex; align-items: center; justify-content: center; }
 .row-lbl u { text-underline-offset: 3px; text-decoration-thickness: 2px; }
 
 /* ── 8. KEY BADGES ───────────────────────────────────────────────────── */
@@ -381,6 +381,14 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .ph--active .row-val  { color: var(--txt-val); }
 .ph--active .row-icon { color: var(--txt-mid); }
 .ph--active .kb { border-color: var(--border-kb); color: var(--txt-base); }
+
+
+/* ── 10b. BUTTON ROW ─────────────────────────────────────────────────── */
+.row--btn .row-keys { width: 40px; }
+.row--btn .row-lbl  { text-align: center; color: var(--txt-base); letter-spacing: 0.05em; }
+.row--btn .row-val  { display: none; }
+.row--btn .row-icon { display: none; }
+.row--btn.row--active .row-lbl { color: var(--txt-on); }
 
 /* ── 10. SEPARATOR ───────────────────────────────────────────────────── */
 .row-sep { height: var(--row-h); flex-shrink: 0; opacity: 0; }
@@ -764,46 +772,48 @@ function setRelationMode(n, otherId, mode){
 }
 
 const PROP_DEF = {
-  bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['4','5'] },
-  seed:    { lbl:'ziarno',   type:'action', keys:['.'] },
-  words:   { lbl:'tempa',      step:1, min:1, keys:['c','v'] },
-  steps:   { lbl:'luxy',    step:10, min:1, keys:['f','g'] },
+  bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['1','2'] },
+  seed:    { lbl:'ziarno',   type:'action', keys:['3'] },
+  words:   { lbl:'tempa',      step:1, min:1, keys:['4','5'] },
+  steps:   { lbl:'luxy',    step:10, min:1, keys:['6','7'] },
   stepLen: { lbl:'krok',     step:0.001, format:v=>v.toFixed(4), keys:['s','w'] },
-  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['a','d'] },
+  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['8','9'] },
   twist:   { lbl:'skręt',    type:'bool', keys:['q'] },
-  resetH:  { lbl:'rekąt',    type:'bool', keys:['y'] },
-  pulsar:  { lbl:'pulsar',   type:'bool', keys:['u'] },
-  x:       { lbl:'poz X',    step:0.01, format:v=>v.toFixed(3), keys:['6','7'] },
-  y:       { lbl:'poz Y',    step:0.01, format:v=>v.toFixed(3), keys:['8','9'] },
-  head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[';',"'"] },
-  drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['e'] },
-  colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['k'] },
-  blend:   { lbl:'blend',    type:'list', opts:lists.blend, keys:['b'] },
-  alpha:   { lbl:'przezrok', step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['-','='] },
+  resetH:  { lbl:'rekąt',    type:'bool', keys:['w'] },
+  pulsar:  { lbl:'pulsar',   type:'bool', keys:['e'] },
+  x:       { lbl:'poz X',    step:0.01, format:v=>v.toFixed(3), keys:[] },
+  y:       { lbl:'poz Y',    step:0.01, format:v=>v.toFixed(3), keys:[] },
+  head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[] },
+  drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['r'] },
+  colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['t'] },
+  blend:   { lbl:'blend',    type:'list', opts:lists.blend, keys:['y'] },
+  alpha:   { lbl:'przezrok', step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%', keys:['u','i'] },
   lod:     { lbl:'detal',    step:1, min:1, keys:['[',']'] },
-  palSeed: { lbl:'paleta',   type:'action', keys:['p'] },
+  palSeed: { lbl:'paleta',   type:'action', keys:['k'] },
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['c'] },
   ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
   //   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
   limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
-  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','w'] },
+  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','d'] },
   iShape:  { lbl:'forma',   type:'list', opts:lists.shape, keys:['j'] },
   iLtype:  { lbl:'granica', type:'list', opts:lists.ltype, keys:['n'] },
-  iLimitA: { lbl:'promień', step:0.1, min:0, max:8, format:v=>v.toFixed(3), keys:['o','l'] },
+  iLimitA: { lbl:'promień', step:0.1, min:0, max:8, format:v=>v.toFixed(3), keys:['k','l'] },
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers group switch during param registration)
 const NODE_PROPS = {
-  tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed', '_sep_grav', 'gravStr', '_sep_lim', 'iShape','iLtype','iLimitA'],
+  tpx: [
+    '_sep_raf', 'bits','seed','words','steps','angle','twist','resetH','pulsar','gravStr',
+    '_sep_mat', 'drawMode','colMode','palSeed','blend','alpha','lod',
+    '_sep_pos', 'x','y','head','iShape','iLtype','iLimitA',
+  ],
 };
 
 const NODE_GROUP_META = {
-  gen:  { label:'Generator', order:100 },
-  emit: { label:'Ruch',      order:200 },
-  mat:  { label:'Materiał',  order:300 },
-  grav: { label:'Relacje',   order:400 },
-  lim:  { label:'Granice',   order:500 },
+  raf: { label:'RAFAŁ inspiruje', order:100 },
+  mat: { label:'',                order:200 },
+  pos: { label:'',                order:300 },
 };
 
 function tlxInferBaseWidget(valueType) {
@@ -1068,14 +1078,14 @@ tlxRegisterCoreParams();
 function tlxRegisterUiArchitecture() {
   const exportParams = [
     {
-      id:'export.nagranie.fpsIdx', key:'fpsIdx', label:'fps', valueType:'list',
-      group:'export.nagranie', order:100, options: lists.expFps,
+      id:'export.nagranie.fpsIdx', key:'fpsIdx', label:'klatki na s', valueType:'list',
+      group:'export.nagranie', order:100, options: lists.expFps, hotkeys:{ key2:['1','2'] },
       read: () => state.exportCfg.nagranie.fpsIdx,
       write: (ctx, v) => { state.exportCfg.nagranie.fpsIdx = v; },
     },
     {
-      id:'export.nagranie.from', key:'from', label:'od', valueType:'number',
-      group:'export.nagranie', order:110, step:1, min:0,
+      id:'export.nagranie.from', key:'from', label:'początkowy snap', valueType:'number',
+      group:'export.nagranie', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => Math.max(0, state.exportCfg.nagranie.from ?? 0),
       write: (ctx, v) => {
         const cfg = state.exportCfg.nagranie;
@@ -1085,8 +1095,8 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.nagranie.to', key:'to', label:'do', valueType:'number',
-      group:'export.nagranie', order:120, step:1, min:0,
+      id:'export.nagranie.to', key:'to', label:'końcowy snap', valueType:'number',
+      group:'export.nagranie', order:120, step:1, min:0, hotkeys:{ key2:['5','6'] },
       read: () => state.exportCfg.nagranie.to < 0 ? historyIdx : Math.min(state.exportCfg.nagranie.to, Math.max(0, historyIdx)),
       write: (ctx, v) => {
         const cfg = state.exportCfg.nagranie;
@@ -1096,34 +1106,34 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.klisza.framesIdx', key:'framesIdx', label:'klatki', valueType:'list',
-      group:'export.klisza', order:100, options: lists.expFrames,
+      id:'export.klisza.framesIdx', key:'framesIdx', label:'klatek łącznie', valueType:'list',
+      group:'export.klisza', order:100, options: lists.expFrames, hotkeys:{ key2:['1','2'] },
       read: () => state.exportCfg.klisza.framesIdx,
       write: (ctx, v) => { state.exportCfg.klisza.framesIdx = v; },
     },
     {
-      id:'export.klisza.to', key:'to', label:'do', valueType:'number',
-      group:'export.klisza', order:110, step:1, min:0,
+      id:'export.klisza.to', key:'to', label:'końcowy snap', valueType:'number',
+      group:'export.klisza', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.klisza.to < 0 ? historyIdx : Math.min(state.exportCfg.klisza.to, Math.max(0, historyIdx)),
       write: (ctx, v) => { state.exportCfg.klisza.to = Math.round(v); },
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.naswietlisza.framesIdx', key:'framesIdx', label:'klatki', valueType:'list',
-      group:'export.naswietlisza', order:100, options: lists.expFrames,
+      id:'export.naswietlisza.framesIdx', key:'framesIdx', label:'klatek łącznie', valueType:'list',
+      group:'export.naswietlisza', order:100, options: lists.expFrames, hotkeys:{ key2:['1','2'] },
       read: () => state.exportCfg.naswietlisza.framesIdx,
       write: (ctx, v) => { state.exportCfg.naswietlisza.framesIdx = v; },
     },
     {
-      id:'export.naswietlisza.to', key:'to', label:'do', valueType:'number',
-      group:'export.naswietlisza', order:110, step:1, min:0,
+      id:'export.naswietlisza.to', key:'to', label:'końcowy snap', valueType:'number',
+      group:'export.naswietlisza', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.naswietlisza.to < 0 ? historyIdx : Math.min(state.exportCfg.naswietlisza.to, Math.max(0, historyIdx)),
       write: (ctx, v) => { state.exportCfg.naswietlisza.to = Math.round(v); },
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.eksport.from', key:'from', label:'od', valueType:'number',
-      group:'export.eksport', order:100, step:1, min:0,
+      id:'export.eksport.from', key:'from', label:'początkowy snap', valueType:'number',
+      group:'export.eksport', order:100, step:1, min:0, hotkeys:{ key2:['1','2'] },
       read: () => Math.max(0, state.exportCfg.eksport.from ?? 0),
       write: (ctx, v) => {
         const cfg = state.exportCfg.eksport;
@@ -1133,8 +1143,8 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.eksport.to', key:'to', label:'do', valueType:'number',
-      group:'export.eksport', order:110, step:1, min:0,
+      id:'export.eksport.to', key:'to', label:'końcowy snap', valueType:'number',
+      group:'export.eksport', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.eksport.to < 0 ? historyIdx : Math.min(state.exportCfg.eksport.to, Math.max(0, historyIdx)),
       write: (ctx, v) => {
         const cfg = state.exportCfg.eksport;
@@ -1144,8 +1154,8 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.import.from', key:'from', label:'od', valueType:'number',
-      group:'export.import', order:100, step:1, min:0,
+      id:'export.import.from', key:'from', label:'początkowy snap', valueType:'number',
+      group:'export.import', order:100, step:1, min:0, hotkeys:{ key2:['1','2'] },
       read: () => Math.max(0, state.exportCfg.import.from ?? 0),
       write: (ctx, v) => {
         const cfg = state.exportCfg.import;
@@ -1155,8 +1165,8 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.import.to', key:'to', label:'do', valueType:'number',
-      group:'export.import', order:110, step:1, min:0,
+      id:'export.import.to', key:'to', label:'końcowy snap', valueType:'number',
+      group:'export.import', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.import.to < 0 ? historyIdx : Math.min(state.exportCfg.import.to, Math.max(0, historyIdx)),
       write: (ctx, v) => {
         const cfg = state.exportCfg.import;
@@ -1166,7 +1176,7 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.start', key:'start', label:'start', valueType:'action',
+      id:'export.start', key:'start', label:'EKSPORTUJ', valueType:'action',
       group:'export.action', order:100,
       read: () => state.exportPct ?? '.START',
       write: () => {},
@@ -1193,6 +1203,7 @@ function tlxRegisterUiArchitecture() {
         label: p.label,
         group: p.group,
         order: p.order,
+        hotkeys: p.hotkeys || {},
         baseWidget: p.valueType === 'action' ? 'row-action' : tlxInferBaseWidget(p.valueType),
         proController: null,
         options: p.options,
@@ -1218,11 +1229,14 @@ function tlxRegisterUiArchitecture() {
     label:'Root top',
     order:10,
     buildRows: (ctx) => [
-      { type:'action', key:'h', label:'howaj', value:'TX 888 PL', noLR:true, act:'hud' },
-      { type:'toggle', key:'i', label:'inwestygacja', get:()=>state.showGrid, set:v=>{ state.showGrid=!!v; syncECS(false); }, _registryLike:true },
-      { type:'toggle', key:'y', label:'save history', get:()=>state.saveHistory, set:v=>{ state.saveHistory=!!v; }, _registryLike:true },
+      { type:'action', label:'Tempolux', value:'', _isTitle:true, noLR:true, act:'noop' },
+      { type:'action', key:'h', label:'HOWAJ interfejs', value:'', noLR:true, act:'hud', _isButton:true },
+      { type:'toggle', key:'i', label:'inwestygacja', get:()=>state.showGrid, set:v=>{ state.showGrid=!!v; syncECS(false); } },
+      { type:'toggle', key:'y', label:'zapisuj historię', get:()=>state.saveHistory, set:v=>{ state.saveHistory=!!v; } },
       { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
-      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
+      { type:'action', key:',', label:'SNAP do historii', value:'', noLR:true, act:'snap', _isButton:true },
+      { type:'nav', key:'e', label:'EKSPORTY i importy', value:'', ctx:{type:'eksporty'}, _isButton:true },
+      { type:'nav', key:'g', label:'GRY i zabawy', value:'', ctx:{type:'gry'}, _isButton:true },
     ]
   });
   tlxRegGroup({
@@ -1264,20 +1278,20 @@ function tlxRegisterUiArchitecture() {
       { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
     ]
   });
+  // ui.root.export replaced by dedicated eksporty view (nav from E key)
   tlxRegGroup({
-    id:'ui.root.export',
+    id:'ui.eksporty',
     scope: TLX_SCOPES.UI,
-    label:'Export summary',
+    label:'Eksporty',
     order:900,
     buildRows: () => [
-      { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
-      { type:'nav', key:'s', info:{char:'e',color:'var(--col-export)'}, label:'eksport',
-        value: (() => { const c=state.exportCfg.eksport; const maxH=Math.max(0,historyIdx); const t=(c.to<0)?maxH:Math.min(c.to,maxH); return `${c.from+1}→${t+1} .TPX ›`; })(),
-        ctx:{type:'export', act:'eksport'} },
-      { type:'action', key:'e', info:{char:'e',color:'var(--col-export)'}, label:'obraz', value:state.exportPct??'.PNG', hl:state.exportPct!==null, noLR:true, act:'exportpng' },
-      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'klisza', value: state.exportPct ?? `${lists.expFrames[state.exportCfg.klisza.framesIdx]}kl ›`, ctx:{type:'export', act:'klisza'} },
-      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'naświetlisza', value: state.exportPct ?? `${lists.expFrames[state.exportCfg.naswietlisza.framesIdx]}kl ›`, ctx:{type:'export', act:'naswietlisza'} },
-      { type:'nav', front:{type:'char',text:'e',color:'var(--col-export)'}, label:'wideo', value: state.exportPct ?? (() => { const c=state.exportCfg.nagranie; const f=c.to<0?historyIdx:c.to; const from=c.from??0; return `${from+1}→${f+1} ${lists.expFps[c.fpsIdx]}fps ›`; })(), ctx:{type:'export', act:'nagranie'} },
+      { type:'action', label:'Eksporty i importy', value:'', _isTitle:true, noLR:true, act:'noop' },
+      { type:'action', key:'1', label:'Z PLIKU .tpx',        value:'', noLR:true, act:'import',    _isButton:true },
+      { type:'nav',    key:'2', label:'DO PLIKU .tpx',        value:'', ctx:{type:'export', act:'eksport'},      _isButton:true },
+      { type:'action', key:'3', label:'DO OBRAZU .png',       value:state.exportPct??'', hl:state.exportPct!==null, noLR:true, act:'exportpng', _isButton:true },
+      { type:'nav',    key:'4', label:'DO KLISZY .png',       value:'', ctx:{type:'export', act:'klisza'},       _isButton:true },
+      { type:'nav',    key:'5', label:'DO NAŚWIETLISZY .png', value:'', ctx:{type:'export', act:'naswietlisza'}, _isButton:true },
+      { type:'nav',    key:'6', label:'DO FILMU .webm',       value:'', ctx:{type:'export', act:'nagranie'},     _isButton:true },
     ]
   });
 
@@ -1286,26 +1300,74 @@ function tlxRegisterUiArchitecture() {
     scope: TLX_SCOPES.UI,
     label:'Node shell',
     order:10,
-    buildRows: () => [
-      { type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' },
-      { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
-      { type:'action', key:',', label:'snap', value:'·', noLR:true, act:'snap' },
-    ]
-  });
-  tlxRegGroup({
-    id:'ui.node.meta',
-    scope: TLX_SCOPES.UI,
-    label:'Node meta',
-    order:20,
     buildRows: (ctx) => {
       const n = ctx.node;
       if (!n) return [];
+      const rafał = n.props?.rafałEnabled !== false;
+      const tpxColor = 'var(--col-tpx)';
       return [
-        { type:'action', key:'\\', label:'imię', value:n.name, hl:true, act:'rename', noLR:true },
-        { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'randomNode' },
+        { type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' },
+        // ── Node identity row ────────────────────────────────────────────
+        { type:'action',
+          front:{ type:'thumb', html:tpxBadge(n) },
+          label: n.name, value:'', hl:true, act:'rename', noLR:true },
+        // ── P = pokaż (visibility) ───────────────────────────────────────
+        { type:'toggle', key:'p',
+          front:{ type:'char', text:'✻', color: n.active ? tpxColor : 'var(--txt-mute)' },
+          label:'pokaż',
+          get: () => n.active,
+          set: v => { snapshot(); n.active = !!v; syncECS(true); },
+          snapH: false },
+        // ── L = rafał inspiruje (per-node global randomize gate) ─────────
+        { type:'toggle', key:'l',
+          front:{ type:'char', text:'L', color: rafał ? 'var(--col-random)' : 'var(--txt-mute)' },
+          label:'rafał inspiruje',
+          get: () => n.props.rafałEnabled !== false,
+          set: v => { snapshot(); n.props.rafałEnabled = !!v; renderUI(); },
+          snapH: true },
+        // ── / = PRZEŹWIJ (direct randomize, always works) ────────────────
+        { type:'action', key:'/',
+          front:{ type:'char', text:'/', color:'var(--txt-base)' },
+          label:`PRZEŹWIJ ${n.name}`, value:'', noLR:true, act:'rename', _isButton:true },
       ];
     }
   });
+  // ui.node.meta absorbed into ui.node.shell
+  // Override node.tpx.raf to add RAFAŁ button header row
+  tlxRegGroup({
+    id:'node.tpx.raf',
+    scope: TLX_SCOPES.NODE,
+    label:'RAFAŁ inspiruje',
+    order:100,
+    buildRows: (ctx) => {
+      const n = ctx.node;
+      if (!n || n.type !== 'tpx') return [];
+      const paramIds = ['node.tpx.bits','node.tpx.seed','node.tpx.words','node.tpx.steps',
+                        'node.tpx.angle','node.tpx.twist','node.tpx.resetH','node.tpx.pulsar','node.tpx.gravStr'];
+      return [
+        { type:'action', key:'r',
+          front:{ type:'char', text:'R', color:'var(--col-random)' },
+          label:'RAFAŁ inspiruje', value:'', noLR:true, act:'randomNode', _isButton:true },
+        ...tlxRowsFromParamIds(paramIds, { scope:TLX_SCOPES.NODE, node:n }),
+      ];
+    }
+  });
+
+  // Override node.tpx.pos to merge pos+limit with no header
+  tlxRegGroup({
+    id:'node.tpx.pos',
+    scope: TLX_SCOPES.NODE,
+    label:'',
+    order:300,
+    buildRows: (ctx) => {
+      const n = ctx.node;
+      if (!n || n.type !== 'tpx') return [];
+      const paramIds = ['node.tpx.x','node.tpx.y','node.tpx.head',
+                        'node.tpx.iShape','node.tpx.iLtype','node.tpx.iLimitA'];
+      return tlxRowsFromParamIds(paramIds, { scope:TLX_SCOPES.NODE, node:n });
+    }
+  });
+
   tlxRegGroup({
     id:'node.tpx.relations',
     scope: TLX_SCOPES.NODE,
@@ -1333,7 +1395,14 @@ function tlxRegisterUiArchitecture() {
     scope: TLX_SCOPES.UI,
     label:'Export shell',
     order:10,
-    buildRows: () => [{ type:'nav', pop:true, key:'Escape', label:'Wróć', value:'' }]
+    buildRows: (ctx) => {
+      const act = ctx.exportAct;
+      const titles = { nagranie:'Do filmu .webm', klisza:'Do kliszy .png',
+                       naswietlisza:'Do naświetliszy .png', eksport:'Do pliku .tpx', import:'Z pliku .tpx' };
+      const rows = [{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }];
+      if (act && titles[act]) rows.push({ type:'action', label:titles[act], value:'', _isTitle:true, noLR:true, act:'noop' });
+      return rows;
+    }
   });
   tlxRegGroup({
     id:'ui.export.current',
@@ -1360,9 +1429,10 @@ function tlxRegisterUiArchitecture() {
   });
 
   // override views with final architecture
-  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','system.gpu','system.logic','ui.root.export'] });
-  tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','ui.node.meta','node.tpx.gen','node.tpx.emit','node.tpx.mat','node.tpx.grav','node.tpx.lim','node.tpx.relations'] });
+  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','system.gpu','system.logic'] });
+  tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','node.tpx.raf','node.tpx.mat','node.tpx.pos','node.tpx.relations'] });
   tlxRegView({ id:'base.exportConfig', type:'base', layout:'rows', groups:['ui.export.shell','ui.export.current'] });
+  tlxRegView({ id:'base.eksportyList', type:'base', layout:'rows', groups:['ui.export.shell','ui.eksporty'] });
 }
 
 tlxRegisterUiArchitecture();
@@ -1398,21 +1468,21 @@ const ecs = {
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.05,
               lod:1, palSeed:1618033988, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5 } },
+              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true } },
     { id:'n101', type:'tpx', active:true, name:'ożł',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.102,
               angle:181, twist:false, resetH:false, pulsar:true,
               x:0.004285159977869449, y:0.40184125451817176, head:180,
               drawMode:3, colMode:0, blend:0, alpha:0.2,
               lod:1, palSeed:3052094410, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5 } },
+              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true } },
     { id:'n102', type:'tpx', active:true, name:'coś',
       props:{ bits:3, seed:3051907830, words:420, steps:888, stepLen:0.02,
               angle:15, twist:true, resetH:false, pulsar:true,
               x:-1.778, y:0, head:180,
               drawMode:2, colMode:0, blend:1, alpha:0.08,
               lod:1, palSeed:2718281828, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5 } },
+              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true } },
 ],
 };
 syncIdCounterFromNodes(ecs.nodes);
@@ -1933,7 +2003,7 @@ function importTpx(cfg) {
                 const { xptExcludes, ...rest } = n.props;
                 return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               }
-              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
+              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafałEnabled: n.props.rafałEnabled !== false } };
               return n;
             });
           return { ...snap, nodes: JSON.stringify(nodes) };
@@ -2008,7 +2078,7 @@ function addNode(type) {
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
               gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5 };
+              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true };
   }
   const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -2069,7 +2139,7 @@ function randomizeNode(n) {
 function randomizeAll() {
   snapshot();
   historyLock = true;
-  ecs.nodes.forEach(n => randomizeNode(n));
+  ecs.nodes.filter(n => n.props?.rafałEnabled !== false).forEach(n => randomizeNode(n));
   historyLock = false;
 }
 
@@ -2323,6 +2393,15 @@ function buildList(stack) {
     tlxBuildRowsFromView('base.rootScene', { scope:TLX_SCOPES.SCENE }).forEach(rows => push(rows));
   }
 
+  if (ctx.type === 'eksporty') {
+    tlxBuildRowsFromView('base.eksportyList', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
+  }
+
+  if (ctx.type === 'gry') {
+    push([{ type:'action', label:'GRY i zabawy', value:'', _isTitle:true, noLR:true, act:'noop' }]);
+    push([{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }]);
+  }
+
   if (ctx.type === 'export') {
     tlxBuildRowsFromView('base.exportConfig', { scope:TLX_SCOPES.EXPORT, exportAct:ctx.act }).forEach(rows => push(rows));
   }
@@ -2370,6 +2449,7 @@ const ACTIONS = {
   randomNode:  ()  => randomizeNode(ecs.nodes[ecs.listCursor]),
   clear:       ()  => { state.accClear=true; syncECS(false); renderUI(); },
   rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
+  noop:        ()  => {},
   addNode:     (r) => addNode(r.nodeType),
   actionParam: (r) => {
     const n = ecs.nodes[r._ni ?? ecs.listCursor];
@@ -2513,6 +2593,7 @@ function performRenderUI() {
     if (active) cls += ' row--active';
     if (muted)  cls += ' row--muted';
     if (r.type === 'header') cls += ' row--stat';
+    if (r._isButton) cls += ' row--btn';
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
     const skAttr = singleKey ? ' data-single-key="1"' : '';
