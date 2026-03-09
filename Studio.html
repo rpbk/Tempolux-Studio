@@ -658,7 +658,11 @@ function tlxRegView(def) {
   return def;
 }
 function tlxParamCtx(overrides = {}) {
-  return {
+  // Pass through any extra keys (e.g. exportAct) from overrides
+  const known = { scope:1, node:1, scene:1, system:1, ui:1, ecs:1, lists:1, registry:1 };
+  const extra = {};
+  for (const k of Object.keys(overrides)) { if (!known[k]) extra[k] = overrides[k]; }
+  return Object.assign({
     scope: overrides.scope || TLX_SCOPES.SCENE,
     node: overrides.node || null,
     scene: state,
@@ -667,7 +671,7 @@ function tlxParamCtx(overrides = {}) {
     ecs,
     lists,
     registry: TLX_REGISTRY,
-  };
+  }, extra);
 }
 function tlxReadParam(paramId, ctx) {
   const def = TLX_REGISTRY.params[paramId];
@@ -855,14 +859,14 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.amandaG', key:'amandaG', label:'g amandy', valueType:'number',
+      id:'scene.amandaG', key:'amandaG', label:'ciężar amandy', valueType:'number',
       hotkeys:{ key2:['u','p'] }, group:'scene.physics', order:110, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.amandaG,
       write: (ctx, v) => { ctx.scene.sim.amandaG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.mouseGrav', key:'mouseGrav', label:'g myszy', valueType:'number',
+      id:'scene.mouseGrav', key:'mouseGrav', label:'ciężar myszy', valueType:'number',
       hotkeys:{ key2:['j','k'] }, group:'scene.physics', order:120, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.mouseGrav,
       write: (ctx, v) => { ctx.scene.sim.mouseGrav = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
@@ -876,14 +880,14 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.entropyG', key:'entropyG', label:'g entropy', valueType:'number',
+      id:'scene.entropyG', key:'entropyG', label:'ciężar entropii', valueType:'number',
       hotkeys:{ key2:['z','x'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.entropyG,
       write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.accumulate', key:'accumulate', label:'akumuluj', valueType:'bool',
+      id:'scene.accumulate', key:'accumulate', label:'akumulacja', valueType:'bool',
       hotkeys:{ key:';' }, group:'scene.render', order:100,
       read: ctx => ctx.scene.accumulate,
       write: (ctx, v) => { ctx.scene.accumulate = !!v; if (!v) ctx.scene.accClear = true; syncECS(false); },
@@ -918,7 +922,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
-      id:'scene.fieldStr', key:'fieldStr', label:'pole', valueType:'number',
+      id:'scene.fieldStr', key:'fieldStr', label:'temperatura', valueType:'number',
       hotkeys:{ key2:['[',']'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
       read: ctx => ctx.scene.fieldStr,
       write: (ctx, v) => { ctx.scene.fieldStr = +v.toFixed(3); syncECS(true); },
@@ -939,15 +943,15 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'hard' }
     },
     {
-      id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'cadence @1u', valueType:'number',
-      group:'system.logic', order:110, step:1, min:1, max:240, format:v=>`${Math.round(v)}f`,
+      id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'stała zmiany $', valueType:'number',
+      hotkeys:{ key2:['1','2'] }, group:'system.logic', order:110, step:1, min:1, max:240, format:v=>`${Math.round(v)} STANY`,
       read: () => TLX_PHYS.pairDistUnitFrames,
       write: (ctx, v) => { TLX_PHYS.pairDistUnitFrames = Math.round(v); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:false, recompute:'none' }
     },
     {
-      id:'system.entropyPerSecond', key:'entropyPerSecond', label:'entropy / s', valueType:'number',
-      group:'system.logic', order:120, step:0.01, min:0, max:1, format:v=>v.toFixed(2),
+      id:'system.entropyPerSecond', key:'entropyPerSecond', label:'zmiana na $', valueType:'number',
+      hotkeys:{ key2:['3','4'] }, group:'system.logic', order:120, step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%',
       read: () => TLX_PHYS.entropyPerSecond,
       write: (ctx, v) => { TLX_PHYS.entropyPerSecond = +v.toFixed(3); },
       behavior:{ snapHistory:false, recompute:'none' }
@@ -1044,7 +1048,7 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.sceneRot','scene.fieldStr'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -1229,6 +1233,7 @@ function tlxRegisterUiArchitecture() {
     label:'Root top',
     order:10,
     buildRows: (ctx) => [
+      { type:'nav', key:'Escape', label:'USTAWIENIA systemu', value:'', ctx:{type:'ustawienia'} },
       { type:'action', label:'Tempolux', value:'', _isTitle:true, noLR:true, act:'noop' },
       { type:'action', key:'h', label:'HOWAJ interfejs', value:'', noLR:true, act:'hud', _isButton:true },
       { type:'toggle', key:'i', label:'inwestygacja', get:()=>state.showGrid, set:v=>{ state.showGrid=!!v; syncECS(false); } },
@@ -1274,10 +1279,20 @@ function tlxRegisterUiArchitecture() {
     label:'Root actions',
     order:30,
     buildRows: () => [
-      { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
-      { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
+      { type:'action', key:'r', label:'RAFAŁ inspiruje', value:'', noLR:true, act:'random', _isButton:true },
     ]
   });
+  tlxRegGroup({
+    id:'ui.ustawienia.shell',
+    scope: TLX_SCOPES.UI,
+    label:'Ustawienia systemu',
+    order:5,
+    buildRows: () => [
+      { type:'action', label:'Ustawienia systemu', value:'', _isTitle:true, noLR:true, act:'noop' },
+      { type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' },
+    ]
+  });
+
   // ui.root.export replaced by dedicated eksporty view (nav from E key)
   tlxRegGroup({
     id:'ui.eksporty',
@@ -1429,10 +1444,11 @@ function tlxRegisterUiArchitecture() {
   });
 
   // override views with final architecture
-  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','system.gpu','system.logic'] });
+  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render'] });
   tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','node.tpx.raf','node.tpx.mat','node.tpx.pos','node.tpx.relations'] });
   tlxRegView({ id:'base.exportConfig', type:'base', layout:'rows', groups:['ui.export.shell','ui.export.current'] });
   tlxRegView({ id:'base.eksportyList', type:'base', layout:'rows', groups:['ui.export.shell','ui.eksporty'] });
+  tlxRegView({ id:'base.ustawieniaSystem', type:'base', layout:'rows', groups:['ui.ustawienia.shell','system.gpu','system.logic'] });
 }
 
 tlxRegisterUiArchitecture();
@@ -2397,6 +2413,10 @@ function buildList(stack) {
     tlxBuildRowsFromView('base.eksportyList', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
   }
 
+  if (ctx.type === 'ustawienia') {
+    tlxBuildRowsFromView('base.ustawieniaSystem', { scope:TLX_SCOPES.SYSTEM }).forEach(rows => push(rows));
+  }
+
   if (ctx.type === 'gry') {
     push([{ type:'action', label:'GRY i zabawy', value:'', _isTitle:true, noLR:true, act:'noop' }]);
     push([{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }]);
@@ -2624,21 +2644,27 @@ function performRenderUI() {
     html += `<div class="group">${ghtml}</div>`;
   }
 
-  // Stat footer — only in inwestygacja mode
+  // Stat footer — always shown, content depends on current view
   let statHtml = '';
-  if (state.showGrid) {
+  {
     function statRow(label, value) {
       return `<div class="row row--stat"><div class="row-keys"></div><span class="row-lbl">${label}</span><span class="row-val">${value}</span><span class="row-icon"></span></div>`;
     }
-    const warn = state.stats.pts > maxBits() * 0.8;
-    statHtml = `<div class="stat-footer">
-      ${statRow('GPU', Math.round(MAX_PTS*MAX_CH*16/1024/1024)+'MB')}
-      ${statRow('obecnie', formatPts(state.stats.pts))}
-      ${statRow('max', formatPts(maxBits()))}
-      ${statRow('zoom', state.zoom.toFixed(3))}
-      ${statRow('x', (-state.panX).toFixed(4))}
-      ${statRow('y', (-state.panY).toFixed(4))}
-    </div>`;
+    const isUstawienia = ecs.ui.stack.some(c => c.type === 'ustawienia');
+    if (isUstawienia) {
+      statHtml = `<div class="stat-footer">
+        ${statRow('limit', formatPts(MAX_PTS))}
+        ${statRow('gpu', Math.round(MAX_PTS*MAX_CH*16/1024/1024)+'MB')}
+        ${statRow('luxy', formatPts(state.stats.pts))}
+        ${statRow('max', formatPts(maxBits()))}
+      </div>`;
+    } else {
+      statHtml = `<div class="stat-footer">
+        ${statRow('zoom', state.zoom.toFixed(3))}
+        ${statRow('x kamery', (-state.panX).toFixed(4))}
+        ${statRow('y kamery', (-state.panY).toFixed(4))}
+      </div>`;
+    }
   }
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div>${statHtml}</div>`;
@@ -3244,9 +3270,10 @@ hud.addEventListener('pointerdown', e => {
     return;
   }
 
-  // Zone: label → just focus, no action
+  // Zone: label → focus; button rows and nav-label rows also activate
   if (zone === 'label') {
     ecs.ui.cursor = ri;
+    if (r._isButton || r.type === 'nav') { handleRow(r, 0, true); return; }
     renderUI(); return;
   }
 
