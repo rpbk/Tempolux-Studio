@@ -62,6 +62,15 @@ HISTORY / SNAPSHOTS
 - saveHistory=OFF → brak auto-snapshotów; zostają tylko manualne „snap”.
 
 CHANGELOG (skrót)
+mini refactor spec — registry / global UI / pro UI groundwork
+- TLX_REGISTRY: centralny rejestr parametrów, grup, viewów i rodzin widgetów
+- TLX_RUNTIME_UI: dirty / throttle dla UI, żeby HUD nie budował się bez sensu 60 fps
+- root i node inspector budowane częściowo z registry zamiast ręcznie
+- scena / system / node dostały wspólny kontrakt parametrów (read/write + prezentacja + zachowanie)
+- dodane viewy bazowe i pierwszy szkic pro decków jako source-of-truth pod przyszły modularny PRO UI
+- NODE_PROPS są automatycznie mapowane do registry, więc łatwiej dopisywać nowe parametry, docs i controllery
+- zachowany row-based sacred inspector, ale pod spodem dostał architekturę pod local UI / pro UI / MIDI
+
 v1.1 
 - usunięcie STX, 
 - wciągnięcie limitów do TPX i XPT, 
@@ -579,6 +588,95 @@ const TLX_PHYS = {
   maxStep: 0.08,
 };
 
+const TLX_SCOPES = {
+  SYSTEM: 'system',
+  SCENE: 'scene',
+  NODE: 'node',
+  EXPORT: 'export',
+  UI: 'ui',
+};
+
+const TLX_RUNTIME_UI = {
+  activeViewId: 'base.rootScene',
+  mode: 'inspector',
+  dirtyLayout: true,
+  dirtyValues: new Set(),
+  dirtyGroups: new Set(),
+  dirtyViews: new Set(),
+  pending: false,
+  throttleMs: 33,
+  lastUiRenderMs: 0,
+};
+
+const TLX_REGISTRY = {
+  constants: { physics: TLX_PHYS },
+  params: {},
+  groups: {},
+  views: {},
+  widgetFamilies: {
+    'row-number': { id:'row-number', family:'base' },
+    'row-toggle': { id:'row-toggle', family:'base' },
+    'row-select': { id:'row-select', family:'base' },
+    'knob':       { id:'knob', family:'pro' },
+    'slider-v':   { id:'slider-v', family:'pro' },
+    'toggle':     { id:'toggle', family:'pro' },
+    'xy-pad':     { id:'xy-pad', family:'pro' },
+  },
+  proControllers: {
+    'gravity-knob':        { id:'gravity-knob', family:'knob',    config:{ bipolar:true, centerDetent:true, size:'m' } },
+    'angle-wheel':         { id:'angle-wheel',  family:'knob',    config:{ circular:true, wrap:true, unit:'deg' } },
+    'entropy-fader':       { id:'entropy-fader',family:'slider-v',config:{ glow:true } },
+    'mouse-gravity-fader': { id:'mouse-gravity-fader', family:'slider-v', config:{ bipolar:true } },
+    'save-history-toggle': { id:'save-history-toggle', family:'toggle', config:{} },
+  }
+};
+
+function tlxRegParam(def) {
+  TLX_REGISTRY.params[def.core.id] = def;
+  return def;
+}
+function tlxRegGroup(def) {
+  TLX_REGISTRY.groups[def.id] = def;
+  return def;
+}
+function tlxRegView(def) {
+  TLX_REGISTRY.views[def.id] = def;
+  return def;
+}
+function tlxParamCtx(overrides = {}) {
+  return {
+    scope: overrides.scope || TLX_SCOPES.SCENE,
+    node: overrides.node || null,
+    scene: state,
+    system: TLX_PHYS,
+    ui: TLX_RUNTIME_UI,
+    ecs,
+    lists,
+    registry: TLX_REGISTRY,
+  };
+}
+function tlxReadParam(paramId, ctx) {
+  const def = TLX_REGISTRY.params[paramId];
+  return def?.core?.read ? def.core.read(ctx) : undefined;
+}
+function tlxWriteParam(paramId, ctx, value) {
+  const def = TLX_REGISTRY.params[paramId];
+  if (!def?.core?.write) return;
+  def.core.write(ctx, value);
+}
+function tlxMarkUiDirty(kind = 'layout', id = null) {
+  if (kind === 'layout') TLX_RUNTIME_UI.dirtyLayout = true;
+  if (kind === 'value' && id) TLX_RUNTIME_UI.dirtyValues.add(id);
+  if (kind === 'group' && id) TLX_RUNTIME_UI.dirtyGroups.add(id);
+  if (kind === 'view'  && id) TLX_RUNTIME_UI.dirtyViews.add(id);
+}
+function tlxConsumeUiDirty() {
+  TLX_RUNTIME_UI.dirtyLayout = false;
+  TLX_RUNTIME_UI.dirtyValues.clear();
+  TLX_RUNTIME_UI.dirtyGroups.clear();
+  TLX_RUNTIME_UI.dirtyViews.clear();
+}
+
 // Memory / limit presets
 const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
@@ -680,6 +778,277 @@ const PROP_DEF = {
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed', '_sep_grav', 'gravStr', '_sep_lim', 'iShape','iLtype','iLimitA'],
 };
+
+const NODE_GROUP_META = {
+  gen:  { label:'Generator', order:100 },
+  emit: { label:'Ruch',      order:200 },
+  mat:  { label:'Materiał',  order:300 },
+  grav: { label:'Relacje',   order:400 },
+  lim:  { label:'Granice',   order:500 },
+};
+
+function tlxInferBaseWidget(valueType) {
+  if (valueType === 'bool') return 'row-toggle';
+  if (valueType === 'list') return 'row-select';
+  return 'row-number';
+}
+function tlxInferProController(propKey, valueType) {
+  if (propKey === 'gravStr') return 'gravity-knob';
+  if (propKey === 'angle' || propKey === 'head') return 'angle-wheel';
+  if (propKey === 'mouseGrav') return 'mouse-gravity-fader';
+  if (propKey === 'entropyG') return 'entropy-fader';
+  if (propKey === 'saveHistory') return 'save-history-toggle';
+  if (valueType === 'bool') return 'toggle';
+  if (valueType === 'list') return 'toggle';
+  return 'knob';
+}
+function tlxRegisterCoreParams() {
+  const sceneParams = [
+    {
+      id:'scene.saveHistory', key:'saveHistory', label:'save history', valueType:'bool',
+      hotkeys:{ key:'y' }, group:'scene.memory', order:100,
+      read: ctx => ctx.scene.saveHistory,
+      write: (ctx, v) => { ctx.scene.saveHistory = !!v; },
+      behavior:{ snapHistory:false, recompute:'none' }
+    },
+    {
+      id:'scene.showGrid', key:'showGrid', label:'inwestygacja', valueType:'bool',
+      hotkeys:{ key:'i' }, group:'scene.memory', order:120,
+      read: ctx => ctx.scene.showGrid,
+      write: (ctx, v) => { ctx.scene.showGrid = !!v; syncECS(false); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
+      id:'scene.amandaEnabled', key:'amandaEnabled', label:'amanda', valueType:'bool',
+      hotkeys:{ key:'a' }, group:'scene.physics', order:100,
+      read: ctx => ctx.scene.sim.amandaEnabled,
+      write: (ctx, v) => { ctx.scene.sim.amandaEnabled = !!v; ctx.scene.sim.accMs = 0; ctx.scene.sim.tick = 0; ctx.scene.sim.lastSnapMs = performance.now(); },
+      behavior:{ snapHistory:true, recompute:'none' }
+    },
+    {
+      id:'scene.amandaG', key:'amandaG', label:'g amandy', valueType:'number',
+      hotkeys:{ key2:['u','p'] }, group:'scene.physics', order:110, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
+      read: ctx => ctx.scene.sim.amandaG,
+      write: (ctx, v) => { ctx.scene.sim.amandaG = +v.toFixed(3); },
+      behavior:{ snapHistory:true, recompute:'none' }
+    },
+    {
+      id:'scene.mouseGrav', key:'mouseGrav', label:'g myszy', valueType:'number',
+      hotkeys:{ key2:['j','k'] }, group:'scene.physics', order:120, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
+      read: ctx => ctx.scene.sim.mouseGrav,
+      write: (ctx, v) => { ctx.scene.sim.mouseGrav = +v.toFixed(3); },
+      behavior:{ snapHistory:true, recompute:'none' }
+    },
+    {
+      id:'scene.entropyEnabled', key:'entropyEnabled', label:'state entropy', valueType:'bool',
+      hotkeys:{ key:'q' }, group:'scene.physics', order:130,
+      read: ctx => ctx.scene.sim.entropyEnabled,
+      write: (ctx, v) => { ctx.scene.sim.entropyEnabled = !!v; ctx.scene.sim.tick = 0; },
+      behavior:{ snapHistory:true, recompute:'none' }
+    },
+    {
+      id:'scene.entropyG', key:'entropyG', label:'g entropy', valueType:'number',
+      hotkeys:{ key2:['z','x'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
+      read: ctx => ctx.scene.sim.entropyG,
+      write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); },
+      behavior:{ snapHistory:true, recompute:'none' }
+    },
+    {
+      id:'scene.accumulate', key:'accumulate', label:'akumuluj', valueType:'bool',
+      hotkeys:{ key:';' }, group:'scene.render', order:100,
+      read: ctx => ctx.scene.accumulate,
+      write: (ctx, v) => { ctx.scene.accumulate = !!v; if (!v) ctx.scene.accClear = true; syncECS(false); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
+      id:'scene.mirror', key:'mirror', label:'lustra', valueType:'list',
+      hotkeys:{ key:'l' }, group:'scene.render', order:110, options: lists.mirror,
+      read: ctx => ctx.scene.mirror,
+      write: (ctx, v) => { ctx.scene.mirror = v; syncECS(false); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
+      id:'scene.bgMode', key:'bgMode', label:'tło', valueType:'list',
+      hotkeys:{ key:'t' }, group:'scene.render', order:120, options: lists.bg,
+      read: ctx => ctx.scene.bgMode,
+      write: (ctx, v) => { ctx.scene.bgMode = v; if (v === 3) ctx.scene.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
+      id:'scene.ramaMode', key:'ramaMode', label:'rama', valueType:'list',
+      hotkeys:{ key:'n' }, group:'scene.render', order:130, options: lists.rama,
+      read: ctx => ctx.scene.ramaMode,
+      write: (ctx, v) => { ctx.scene.ramaMode = v; syncECS(false); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
+      id:'scene.sceneRot', key:'sceneRot', label:'obrót', valueType:'number',
+      hotkeys:{ key:'o' }, group:'scene.render', order:140, step:45, format:v=>`${Math.round(v)}°`,
+      read: ctx => ctx.scene.sceneRot,
+      write: (ctx, v) => { ctx.scene.sceneRot = ((v % 360) + 360) % 360; syncECS(false); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
+      id:'scene.fieldStr', key:'fieldStr', label:'pole', valueType:'number',
+      hotkeys:{ key2:['[',']'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
+      read: ctx => ctx.scene.fieldStr,
+      write: (ctx, v) => { ctx.scene.fieldStr = +v.toFixed(3); syncECS(true); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
+      id:'scene.gravMode', key:'gravMode', label:'grawitacja', valueType:'list',
+      hotkeys:{ key:'w' }, group:'scene.physics', order:150, options: lists.grav,
+      read: ctx => ctx.scene.gravMode,
+      write: (ctx, v) => { ctx.scene.gravMode = v; ctx.scene.sim.tick = 0; syncECS(true); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
+      id:'system.maxPtsPreset', key:'maxPtsPreset', label:'limit', valueType:'number',
+      hotkeys:{ key:'m' }, group:'system.gpu', order:100, step:1, format:() => formatPts(MAX_PTS),
+      read: () => PTS_PRESETS.indexOf(MAX_PTS),
+      write: (ctx, v) => { reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
+      behavior:{ snapHistory:false, recompute:'hard' }
+    },
+    {
+      id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'cadence @1u', valueType:'number',
+      group:'system.logic', order:110, step:1, min:1, max:240, format:v=>`${Math.round(v)}f`,
+      read: () => TLX_PHYS.pairDistUnitFrames,
+      write: (ctx, v) => { TLX_PHYS.pairDistUnitFrames = Math.round(v); state.sim.tick = 0; },
+      behavior:{ snapHistory:false, recompute:'none' }
+    },
+    {
+      id:'system.entropyPerSecond', key:'entropyPerSecond', label:'entropy / s', valueType:'number',
+      group:'system.logic', order:120, step:0.01, min:0, max:1, format:v=>v.toFixed(2),
+      read: () => TLX_PHYS.entropyPerSecond,
+      write: (ctx, v) => { TLX_PHYS.entropyPerSecond = +v.toFixed(3); },
+      behavior:{ snapHistory:false, recompute:'none' }
+    },
+  ];
+
+  for (const p of sceneParams) {
+    tlxRegParam({
+      core: {
+        id: p.id,
+        scope: p.id.startsWith('system.') ? TLX_SCOPES.SYSTEM : TLX_SCOPES.SCENE,
+        targetType: p.id.startsWith('system.') ? 'system' : 'scene',
+        key: p.key,
+        valueType: p.valueType,
+        default: p.default,
+        min: p.min,
+        max: p.max,
+        step: p.step,
+        read: p.read,
+        write: p.write,
+      },
+      presentation: {
+        label: p.label,
+        group: p.group,
+        order: p.order,
+        hotkeys: p.hotkeys || {},
+        baseWidget: tlxInferBaseWidget(p.valueType),
+        proController: tlxInferProController(p.key, p.valueType),
+        options: p.options,
+        format: p.format,
+      },
+      behavior: Object.assign({
+        morphable: false,
+        entropizable: false,
+        midiMappable: true,
+        automatable: true,
+      }, p.behavior || {})
+    });
+  }
+
+  for (const [nodeType, props] of Object.entries(NODE_PROPS)) {
+    let currentGroup = 'gen';
+    for (const key of props) {
+      if (key.startsWith('_sep_')) { currentGroup = key.replace('_sep_', ''); continue; }
+      const pd = PROP_DEF[key];
+      if (!pd) continue;
+      const valueType = pd.type === 'bool' ? 'bool' : pd.type === 'list' ? 'list' : pd.type === 'action' ? 'action' : 'number';
+      tlxRegParam({
+        core: {
+          id: `node.${nodeType}.${key}`,
+          scope: TLX_SCOPES.NODE,
+          targetType: nodeType,
+          key,
+          valueType,
+          default: undefined,
+          min: pd.min,
+          max: pd.max,
+          step: pd.step,
+          read: ctx => ctx.node?.props?.[key],
+          write: (ctx, v) => {
+            if (!ctx.node) return;
+            if (valueType === 'action') return;
+            ctx.node.props[key] = v;
+            clampWords(ctx.node);
+            syncECS(RECOMPUTE_PROPS.has(key));
+          },
+        },
+        presentation: {
+          label: pd.lbl,
+          group: `node.${nodeType}.${currentGroup}`,
+          order: (NODE_GROUP_META[currentGroup]?.order || 0) + Object.keys(TLX_REGISTRY.params).length,
+          hotkeys: { key: (pd.keys || []).length === 1 ? pd.keys[0] : null, key2: (pd.keys || []).length >= 2 ? pd.keys : null },
+          baseWidget: valueType === 'action' ? 'row-number' : tlxInferBaseWidget(valueType),
+          proController: tlxInferProController(key, valueType),
+          options: pd.opts,
+          format: key === 'words'
+            ? (v, ctx) => `${v}/${Math.floor(MAX_PTS/Math.max(1, ctx.node?.props?.steps || 1))}`
+            : pd.format,
+        },
+        behavior: {
+          snapHistory: true,
+          recompute: RECOMPUTE_PROPS.has(key) ? 'hard' : 'soft',
+          morphable: ['number','list','bool'].includes(valueType),
+          entropizable: ['number','list','bool'].includes(valueType),
+          midiMappable: valueType !== 'action',
+          automatable: valueType !== 'action',
+          lockable: RAFAL_LOCKABLE_PROPS.has(key),
+        }
+      });
+    }
+  }
+
+  tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
+  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.sceneRot','scene.fieldStr'] });
+  tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
+  tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
+
+  for (const [k, meta] of Object.entries(NODE_GROUP_META)) {
+    tlxRegGroup({
+      id: `node.tpx.${k}`,
+      scope: TLX_SCOPES.NODE,
+      label: meta.label,
+      order: meta.order,
+      params: Object.values(TLX_REGISTRY.params)
+        .filter(p => p.core.scope === TLX_SCOPES.NODE && p.core.targetType === 'tpx' && p.presentation.group === `node.tpx.${k}`)
+        .sort((a,b)=>a.presentation.order-b.presentation.order)
+        .map(p => p.core.id),
+    });
+  }
+
+  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['scene.memory','scene.physics','scene.render','system.gpu','system.logic'] });
+  tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['node.tpx.gen','node.tpx.emit','node.tpx.mat','node.tpx.grav','node.tpx.lim'] });
+  tlxRegView({ id:'pro.physicsDeck', type:'pro', layout:'grid', slots:[
+    { controller:'gravity-knob', param:'node.tpx.gravStr', x:0, y:0, w:2, h:2 },
+    { controller:'mouse-gravity-fader', param:'scene.mouseGrav', x:2, y:0, w:1, h:3 },
+    { controller:'entropy-fader', param:'scene.entropyG', x:3, y:0, w:1, h:3 },
+  ]});
+  tlxRegView({ id:'pro.motionDeck', type:'pro', layout:'grid', slots:[
+    { controller:'angle-wheel', param:'node.tpx.angle', x:0, y:0, w:2, h:2 },
+    { controller:'angle-wheel', param:'node.tpx.head',  x:2, y:0, w:2, h:2 },
+  ]});
+}
+tlxRegisterCoreParams();
+
+function tlxRowsFromParamIds(paramIds, ctxOverrides = {}) {
+  return paramIds
+    .map(paramId => tlxRowFromParam(paramId, ctxOverrides))
+    .filter(Boolean);
+}
 
 // ── Default scene ──────────────────────────────────────────────────────
 let idCounter = 100;
@@ -1508,6 +1877,78 @@ function tpxBadge(n) {
 
 
 
+
+function tlxRowFromParam(paramId, ctxOverrides = {}) {
+  const def = TLX_REGISTRY.params[paramId];
+  if (!def) return null;
+  const ctx = tlxParamCtx(ctxOverrides);
+  const hotkeys = def.presentation.hotkeys || {};
+  const valueType = def.core.valueType;
+  if (valueType === 'action') return null;
+
+  const base = {
+    label: def.presentation.label,
+    _paramId: paramId,
+    _scope: def.core.scope,
+  };
+  if (ctx.node) {
+    base._ni = ecs.nodes.indexOf(ctx.node);
+    base._prop = def.core.key;
+    base._lockable = !!def.behavior.lockable;
+  }
+
+  const read = () => tlxReadParam(paramId, ctx);
+  const write = v => { tlxWriteParam(paramId, ctx, v); tlxMarkUiDirty('value', paramId); };
+
+  if (valueType === 'bool') {
+    return {
+      ...base,
+      type:'toggle',
+      key: hotkeys.key || null,
+      get: read,
+      set: write,
+      snapH: !!def.behavior.snapHistory,
+    };
+  }
+
+  if (valueType === 'list') {
+    return {
+      ...base,
+      type:'list',
+      key: hotkeys.key || null,
+      opts: typeof def.presentation.options === 'function' ? def.presentation.options(ctx) : def.presentation.options,
+      get: read,
+      set: write,
+      snapH: !!def.behavior.snapHistory,
+    };
+  }
+
+  return {
+    ...base,
+    type:'number',
+    key: hotkeys.key || null,
+    key2: hotkeys.key2 || null,
+    step: def.core.step ?? 1,
+    min: def.core.min,
+    max: def.core.max,
+    get: read,
+    set: write,
+    snapH: !!def.behavior.snapHistory,
+    fmt: def.presentation.format ? (v => def.presentation.format(v, ctx)) : undefined,
+  };
+}
+
+function tlxBuildRowsFromView(viewId, ctxOverrides = {}) {
+  const view = TLX_REGISTRY.views[viewId];
+  if (!view) return [];
+  TLX_RUNTIME_UI.activeViewId = viewId;
+  return (view.groups || []).map(groupId => {
+    const group = TLX_REGISTRY.groups[groupId];
+    if (!group) return [];
+    return tlxRowsFromParamIds(group.params || [], ctxOverrides);
+  }).filter(rows => rows.length);
+}
+
 function buildList(stack) {
   const ctx = stack.length > 0 ? stack[stack.length - 1] : { type:'root' };
   const groups = [], flat = [];
@@ -1552,49 +1993,9 @@ function buildList(stack) {
     }
     push([
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
-      { type:'toggle', key:'a', label:'amanda', snapH:true,
-        get:()=>state.sim.amandaEnabled,
-        set:v=>{ state.sim.amandaEnabled=v; state.sim.accMs=0; state.sim.tick=0; state.sim.lastSnapMs=performance.now(); } },
-      { type:'number', key2:['u','p'], label:'g amandy', step:0.01, min:-8, max:8, snapH:true,
-        get:()=>state.sim.amandaG,
-        set:v=>{ state.sim.amandaG=+v.toFixed(3); },
-        fmt:v=>v.toFixed(2) },
-      { type:'number', key2:['j','k'], label:'g myszy', step:0.01, min:-8, max:8, snapH:true,
-        get:()=>state.sim.mouseGrav,
-        set:v=>{ state.sim.mouseGrav=+v.toFixed(3); },
-        fmt:v=>v.toFixed(2) },
-      { type:'toggle', key:'q', label:'state entropy', snapH:true,
-        get:()=>state.sim.entropyEnabled,
-        set:v=>{ state.sim.entropyEnabled=v; state.sim.tick=0; } },
-      { type:'number', key2:['z','x'], label:'g entropy', step:0.01, min:0, max:8, snapH:true,
-        get:()=>state.sim.entropyG,
-        set:v=>{ state.sim.entropyG=+v.toFixed(3); },
-        fmt:v=>v.toFixed(2) },
-      { type:'toggle', key:';', label:'akumuluj',
-        get:()=>state.accumulate,
-        set:v=>{ state.accumulate=v; if(!v) state.accClear=true; syncECS(false); } },
       { type:'action', key:'0', label:'wyczyść', noLR:true, act:'clear' },
-      { type:'list', key:'l', label:'lustra', opts:lists.mirror,
-        get:()=>state.mirror, set:v=>{ state.mirror=v; syncECS(false); } },
-      { type:'list', key:'t', label:'tło', opts:lists.bg,
-        get:()=>state.bgMode,
-        set:v=>{ state.bgMode=v; if(v===3)state.bgCol=[Math.random(),Math.random(),Math.random()]; syncECS(false); } },
-      { type:'list', key:'n', label:'rama', opts:lists.rama,
-        get:()=>state.ramaMode, set:v=>{ state.ramaMode=v; syncECS(false); } },
-      { type:'number', key:'o', label:'obrót', step:45,
-        get:()=>state.sceneRot, set:v=>{ state.sceneRot=((v%360)+360)%360; syncECS(false); },
-        fmt:v=>`${Math.round(v)}°` },
-      { type:'number', key2:['[',']'], label:'pole', step:0.01, min:0, max:1, snapH:true,
-        get:()=>state.fieldStr,
-        set:v=>{ state.fieldStr=+v.toFixed(3); syncECS(true); },
-        fmt:v=>v>0?v.toFixed(2)+' ●':'nie' },
-      { type:'list', key:'w', label:'grawitacja', opts:lists.grav, snapH:true,
-        get:()=>state.gravMode, set:v=>{ state.gravMode=v; state.sim.tick=0; syncECS(true); } },
-      { type:'number', key:'m', label:'limit', step:1, snapH:false,
-        get:()=>PTS_PRESETS.indexOf(MAX_PTS),
-        set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
-        fmt:()=>formatPts(MAX_PTS) },
     ]);
+    tlxBuildRowsFromView('base.rootScene', { scope:TLX_SCOPES.SCENE }).forEach(rows => push(rows));
     const expPct = state.exportPct;
     push([
       { type:'action', front:{type:'char',text:'i',color:'var(--col-info)'}, label:'import', value:'.TPX', noLR:true, act:'import' },
@@ -1682,39 +2083,16 @@ function buildList(stack) {
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'randomNode' },
     ]);
 
-    // Props from NODE_PROPS via PROP_DEF → typed rows
-    let grp = [];
-    NODE_PROPS[n.type].forEach(pKey => {
-      if (pKey.startsWith('_sep_')) { if (grp.length) { push([...grp]); grp=[]; } return; }
-      const pd = PROP_DEF[pKey];
-      const base = { label:pd.lbl, _prop:pKey, _ni:ni, _lockable: RAFAL_LOCKABLE_PROPS.has(pKey) };
-      const keys = pd.keys || [];
-      if (pd.type === 'action') {
-        const extraVal = (pKey==='seed') ? { value:()=>String(n.props.seed>>>0).slice(-6) }
-                       : (pKey==='palSeed') ? { value:()=>String(n.props.palSeed>>>0).slice(-6) }
-                       : {};
-        grp.push({ ...base, type:'action', key:keys[0], act:'propAction', noLR:true, ...extraVal });
-      } else if (pd.type === 'bool') {
-        grp.push({ ...base, type:'toggle', key:keys[0], snapH:true,
-          get:()=>n.props[pKey],
-          set:v=>{ n.props[pKey]=v; clampWords(n); syncECS(RECOMPUTE_PROPS.has(pKey)); } });
-      } else if (pd.type === 'list') {
-        grp.push({ ...base, type:'list', key:keys[0], opts:pd.opts, snapH:true,
-          get:()=>n.props[pKey],
-          set:v=>{ n.props[pKey]=v; clampWords(n); syncECS(RECOMPUTE_PROPS.has(pKey)); } });
-      } else {
-        grp.push({ ...base, type:'number',
-          key2: keys.length>=2 ? keys : null,
-          key:  keys.length===1 ? keys[0] : null,
-          step:pd.step, min:pd.min, max:pd.max, snapH:true,
-          get:()=>n.props[pKey],
-          set:v=>{ n.props[pKey]=v; clampWords(n); syncECS(RECOMPUTE_PROPS.has(pKey)); },
-          fmt: pd.format,
-          ...(pKey==='words' ? { fmt:v=>`${v}/${Math.floor(MAX_PTS/Math.max(1,n.props.steps))}` } : {})
-        });
-      }
-    });
-    if (grp.length) push([...grp]);
+    // Props from registry → grouped sacred inspector rows
+    tlxBuildRowsFromView('base.nodeInspector', { scope:TLX_SCOPES.NODE, node:n }).forEach(rows => push(rows));
+
+    // Param actions (seed / palSeed) still live as explicit rows for now
+    push([
+      { label:'ziarno', _prop:'seed', _ni:ni, _lockable: RAFAL_LOCKABLE_PROPS.has('seed'),
+        type:'action', key:'.', act:'propAction', noLR:true, value:()=>String(n.props.seed>>>0).slice(-6) },
+      { label:'paleta', _prop:'palSeed', _ni:ni, _lockable: RAFAL_LOCKABLE_PROPS.has('palSeed'),
+        type:'action', key:'p', act:'propAction', noLR:true, value:()=>String(n.props.palSeed>>>0).slice(-6) },
+    ]);
 
     // Connections: TPX-to-TPX relations (uproszczone UI, pełna siła zostaje w tle)
     if (n.type === 'tpx') {
@@ -1852,7 +2230,7 @@ function buildRenderProps() {}
 // ══════════════════════════════════════════════════════════════════════
 // RENDER UI
 // ══════════════════════════════════════════════════════════════════════
-function renderUI() {
+function performRenderUI() {
   if (state.hudMode === 0) {
     hud.classList.remove('hidden');
     hud.innerHTML = `<div class="col col--single"><div class="col-scroll"><div class="group">
@@ -1954,6 +2332,32 @@ function renderUI() {
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div>${statHtml}</div>`;
   drawInspect();
+}
+
+
+function renderUI(force = false) {
+  if (force) {
+    TLX_RUNTIME_UI.pending = false;
+    TLX_RUNTIME_UI.lastUiRenderMs = performance.now();
+    tlxConsumeUiDirty();
+    performRenderUI();
+    return;
+  }
+  tlxMarkUiDirty('layout');
+  if (TLX_RUNTIME_UI.pending) return;
+  TLX_RUNTIME_UI.pending = true;
+  requestAnimationFrame(() => {
+    const now = performance.now();
+    const wait = Math.max(0, TLX_RUNTIME_UI.throttleMs - (now - TLX_RUNTIME_UI.lastUiRenderMs));
+    const flush = () => {
+      TLX_RUNTIME_UI.pending = false;
+      TLX_RUNTIME_UI.lastUiRenderMs = performance.now();
+      tlxConsumeUiDirty();
+      performRenderUI();
+    };
+    if (wait <= 0) flush();
+    else setTimeout(flush, wait);
+  });
 }
 
 function escHtml(s) {
@@ -3054,7 +3458,7 @@ function reinitGPU(newMaxPts) {
   updatePres();
   GPU_INITIALIZED = true;
   syncECS(true);
-  renderUI();
+  renderUI(true);
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -3108,6 +3512,7 @@ function updateUniforms(baseWord) {
 // ══════════════════════════════════════════════════════════════════════
 reinitGPU(MAX_PTS); // first init
 snapshot(); // seed historia klatka 1
+renderUI(true);
 
 function loop() {
   state.stats.frames++;
