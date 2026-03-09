@@ -562,6 +562,21 @@ const lists = {
   rama:   ['Wolny', 'Odbicie', 'Dziura'],
   expFps:    ['12', '24', '30', '60'],
   expFrames: ['16', '32', '64', '128'],
+  relType:['Naturalna', 'Przeciwna', 'Brak'],
+};
+
+const TLX_PHYS = {
+  simFps: 24,
+  pairDistUnit: 1,
+  pairDistUnitFrames: 24,
+  entropyPerSecond: 0.10,
+  localDistEps: 0.0025,
+  mouseDistEps: 0.01,
+  cadenceMinFrames: 1,
+  cadenceMaxFrames: 240,
+  moveDamping: 0.92,
+  maxVel: 2.5,
+  maxStep: 0.08,
 };
 
 // Memory / limit presets
@@ -599,8 +614,37 @@ function ensureNodeLocks(n){ if(n && !n.lock) n.lock = {}; }
 function isLocked(n, prop){ return !!(n?.lock && n.lock[prop]); }
 function toggleLock(n, prop){ ensureNodeLocks(n); n.lock[prop] = !n.lock[prop]; }
 
-
-
+function ensureNodeRelations(n){
+  if (!n || n.type !== 'tpx') return;
+  if (!n.props) n.props = {};
+  if (!n.props.tpxRelations) n.props.tpxRelations = {};
+  if (!n.props.tpxRelStrengths) n.props.tpxRelStrengths = {};
+}
+function getRawRelationValue(n, otherId){
+  ensureNodeRelations(n);
+  const raw = n.props.tpxRelations[otherId];
+  return Number.isFinite(raw) ? raw : 1;
+}
+function getRelationMode(n, otherId){
+  const raw = getRawRelationValue(n, otherId);
+  if (raw === 0) return 2;
+  return raw < 0 ? 1 : 0;
+}
+function getRelationStrengthMagnitude(n, otherId){
+  ensureNodeRelations(n);
+  const s = n.props.tpxRelStrengths?.[otherId];
+  if (Number.isFinite(s) && s > 0) return s;
+  const raw = n.props.tpxRelations?.[otherId];
+  if (Number.isFinite(raw) && raw !== 0) return Math.abs(raw);
+  return 1;
+}
+function setRelationMode(n, otherId, mode){
+  ensureNodeRelations(n);
+  const mag = getRelationStrengthMagnitude(n, otherId);
+  n.props.tpxRelStrengths[otherId] = mag;
+  if (mode === 2) n.props.tpxRelations[otherId] = 0;
+  else n.props.tpxRelations[otherId] = mode === 1 ? -mag : mag;
+}
 
 const PROP_DEF = {
   bits:    { lbl:'algorytm', type:'list', opts:lists.bits,  keys:['4','5'] },
@@ -652,21 +696,21 @@ const ecs = {
               angle:146, twist:true, resetH:false, pulsar:true,
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.05,
-              lod:1, palSeed:1618033988, gravStr:0, tpxRelations:{},
+              lod:1, palSeed:1618033988, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5 } },
     { id:'n101', type:'tpx', active:true, name:'ożł',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.102,
               angle:181, twist:false, resetH:false, pulsar:true,
               x:0.004285159977869449, y:0.40184125451817176, head:180,
               drawMode:3, colMode:0, blend:0, alpha:0.2,
-              lod:1, palSeed:3052094410, gravStr:0, tpxRelations:{},
+              lod:1, palSeed:3052094410, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5 } },
     { id:'n102', type:'tpx', active:true, name:'coś',
       props:{ bits:3, seed:3051907830, words:420, steps:888, stepLen:0.02,
               angle:15, twist:true, resetH:false, pulsar:true,
               x:-1.778, y:0, head:180,
               drawMode:2, colMode:0, blend:1, alpha:0.08,
-              lod:1, palSeed:2718281828, gravStr:0, tpxRelations:{},
+              lod:1, palSeed:2718281828, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5 } },
 ],
 };
@@ -677,7 +721,7 @@ function ensureNodeDyn(n) {
   if (!n) return;
   if (!n.dyn) n.dyn = { vx: 0, vy: 0 };
 }
-ecs.nodes.forEach(ensureNodeDyn);
+ecs.nodes.forEach(n => { ensureNodeDyn(n); ensureNodeRelations(n); });
 
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
@@ -702,10 +746,11 @@ const state = {
   saveHistory:true,
   renderProps: [],
   sim: {
-    fps: 24,
-    stepMs: 1000 / 24,
+    fps: TLX_PHYS.simFps,
+    stepMs: 1000 / TLX_PHYS.simFps,
     accMs: 0,
     lastTs: performance.now(),
+    tick: 0,
     amandaEnabled: false,
     amandaG: 1,
     mouseWX: 0,
@@ -713,11 +758,9 @@ const state = {
     mouseGrav: 0,
     entropyEnabled: false,
     entropyG: 1,
-    entropyFlip: false,
-    entropyAccMs: 0,
-    damping: 0.92,
-    maxVel: 2.5,
-    maxStep: 0.08,
+    damping: TLX_PHYS.moveDamping,
+    maxVel: TLX_PHYS.maxVel,
+    maxStep: TLX_PHYS.maxStep,
     lastSnapMs: 0,
   }
 };
@@ -1059,7 +1102,7 @@ function applySnap(snap, newIdx) {
   historyLock = true;
   if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
-  ecs.nodes.forEach(n=>{ ensureNodeLocks(n); ensureNodeDyn(n); });
+  ecs.nodes.forEach(n=>{ ensureNodeLocks(n); ensureNodeDyn(n); ensureNodeRelations(n); });
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
   });
@@ -1076,6 +1119,7 @@ function applySnap(snap, newIdx) {
   state.sim.mouseGrav = +(snap.simMouseGrav ?? 0);
   state.sim.entropyEnabled = !!snap.simEntropyEnabled;
   state.sim.entropyG = +(snap.simEntropyG ?? 1);
+  state.sim.tick = 0;
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
   syncECS(true); renderUI();
   historyLock = false;
@@ -1187,8 +1231,9 @@ function importTpx(cfg) {
             .map(n => {
               if (n.type === 'tpx' && n.props.xptExcludes) {
                 const { xptExcludes, ...rest } = n.props;
-                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{} } };
+                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               }
+              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               return n;
             })
         }));
@@ -1261,7 +1306,7 @@ function addNode(type) {
     props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
-              gravStr:0, tpxRelations:{},
+              gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5 };
   }
   const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
@@ -1281,6 +1326,7 @@ function deleteNode(index) {
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
     if (n.props.tpxRelations) delete n.props.tpxRelations[deadId];
+    if (n.props.tpxRelStrengths) delete n.props.tpxRelStrengths[deadId];
   });
   ecs.nodes.splice(index, 1);
   ecs.listCursor = Math.max(0, Math.min(index, ecs.nodes.length-1));
@@ -1508,7 +1554,7 @@ function buildList(stack) {
       { type:'action', key:'r', info:{char:'¿',color:'var(--col-random)'}, label:'rafał', value:'¿', noLR:true, act:'random' },
       { type:'toggle', key:'a', label:'amanda', snapH:true,
         get:()=>state.sim.amandaEnabled,
-        set:v=>{ state.sim.amandaEnabled=v; state.sim.accMs=0; state.sim.lastSnapMs=performance.now(); } },
+        set:v=>{ state.sim.amandaEnabled=v; state.sim.accMs=0; state.sim.tick=0; state.sim.lastSnapMs=performance.now(); } },
       { type:'number', key2:['u','p'], label:'g amandy', step:0.01, min:-8, max:8, snapH:true,
         get:()=>state.sim.amandaG,
         set:v=>{ state.sim.amandaG=+v.toFixed(3); },
@@ -1519,7 +1565,7 @@ function buildList(stack) {
         fmt:v=>v.toFixed(2) },
       { type:'toggle', key:'q', label:'state entropy', snapH:true,
         get:()=>state.sim.entropyEnabled,
-        set:v=>{ state.sim.entropyEnabled=v; state.sim.entropyAccMs=0; } },
+        set:v=>{ state.sim.entropyEnabled=v; state.sim.tick=0; } },
       { type:'number', key2:['z','x'], label:'g entropy', step:0.01, min:0, max:8, snapH:true,
         get:()=>state.sim.entropyG,
         set:v=>{ state.sim.entropyG=+v.toFixed(3); },
@@ -1543,7 +1589,7 @@ function buildList(stack) {
         set:v=>{ state.fieldStr=+v.toFixed(3); syncECS(true); },
         fmt:v=>v>0?v.toFixed(2)+' ●':'nie' },
       { type:'list', key:'w', label:'grawitacja', opts:lists.grav, snapH:true,
-        get:()=>state.gravMode, set:v=>{ state.gravMode=v; syncECS(true); } },
+        get:()=>state.gravMode, set:v=>{ state.gravMode=v; state.sim.tick=0; syncECS(true); } },
       { type:'number', key:'m', label:'limit', step:1, snapH:false,
         get:()=>PTS_PRESETS.indexOf(MAX_PTS),
         set:v=>{ reinitGPU(PTS_PRESETS[((Math.round(v)%PTS_PRESETS.length)+PTS_PRESETS.length)%PTS_PRESETS.length]); },
@@ -1670,22 +1716,21 @@ function buildList(stack) {
     });
     if (grp.length) push([...grp]);
 
-    // Connections: TPX-to-TPX relations (float multiplier per other TPX)
+    // Connections: TPX-to-TPX relations (uproszczone UI, pełna siła zostaje w tle)
     if (n.type === 'tpx') {
       const others = ecs.nodes.filter(o => o.type === 'tpx' && o.id !== n.id);
       if (others.length) {
         push(others.map(other => ({
-          type:'number',
+          type:'list',
           label: other.name,
           front:{ type:'thumb', html:`<span class="thumb" style="${thumbStyle(other.colors)}"></span>` },
-          step: 0.01,
-          fmt: v => v.toFixed(3),
+          opts: lists.relType,
           snapH: true,
-          get: () => (n.props.tpxRelations||{})[other.id] || 0,
+          get: () => getRelationMode(n, other.id),
           set: v => {
             snapshot();
-            if (!n.props.tpxRelations) n.props.tpxRelations = {};
-            n.props.tpxRelations[other.id] = v;
+            ensureNodeRelations(n);
+            setRelationMode(n, other.id, v);
             syncECS(true);
           }
         })));
@@ -2191,11 +2236,31 @@ function pairAllowedByGravMode(a, b, selected) {
   return !!selected && (a === selected || b === selected);
 }
 
-function getPairForceSigned(a, b, selected) {
-  if (!pairAllowedByGravMode(a, b, selected)) return 0;
-  const rel = (a.props.tpxRelations && a.props.tpxRelations[b.id]) || 0;
-  if (rel === 0) return 0;
-  return rel * (b.props.gravStr || 0) * (a.props.gravStr || 0);
+function getPairInteraction(a, b, selected) {
+  if (!a || !b || a === b) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+  if (!pairAllowedByGravMode(a, b, selected)) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+
+  const gravA = Math.abs(a.props.gravStr || 0);
+  const gravB = Math.abs(b.props.gravStr || 0);
+  if (gravA === 0 || gravB === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+
+  const relRaw = getRawRelationValue(a, b.id);
+  if (relRaw === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+
+  const dx = b.props.x - a.props.x;
+  const dy = b.props.y - a.props.y;
+  const distSq = dx*dx + dy*dy;
+  const dist = Math.sqrt(distSq + 1e-9);
+  const relSign = relRaw < 0 ? -1 : 1;
+  const relMag = getRelationStrengthMagnitude(a, b.id);
+  const baseStrength = gravA * gravB * relMag;
+  const localFactor = isLocalGravMode() ? (1 / (distSq + TLX_PHYS.localDistEps)) : 1;
+  const signedForce = relSign * baseStrength * localFactor;
+  const strength01 = clamp(Math.abs(signedForce), 0, 1);
+  const cadenceDist = isLocalGravMode() ? Math.max(0.001, dist / TLX_PHYS.pairDistUnit) : 1;
+  const cadenceFrames = clamp(Math.round((TLX_PHYS.pairDistUnitFrames * cadenceDist) / Math.max(1, baseStrength)), TLX_PHYS.cadenceMinFrames, TLX_PHYS.cadenceMaxFrames);
+
+  return { allowed:true, relSign, relMag, gravA, gravB, dx, dy, distSq, dist, signedForce, strength01, cadenceFrames };
 }
 
 const ENTROPY_NUMERIC_PROPS = ['words','steps','stepLen','angle','head','alpha','iLimitA'];
@@ -2215,7 +2280,7 @@ function applyAmandaStep(dt) {
   let changed = false;
 
   for (const n of nodes) {
-    const selfGrav = n.props.gravStr || 0;
+    const selfGrav = Math.abs(n.props.gravStr || 0);
     if (selfGrav === 0) continue;
 
     let ax = 0;
@@ -2224,29 +2289,28 @@ function applyAmandaStep(dt) {
     if (amandaEnabled && amandaG !== 0) {
       for (const other of nodes) {
         if (other === n) continue;
-        const pairForce = getPairForceSigned(n, other, selected);
-        if (pairForce === 0) continue;
+        const pair = getPairInteraction(n, other, selected);
+        if (!pair.allowed || pair.signedForce === 0) continue;
 
-        const dx = other.props.x - n.props.x;
-        const dy = other.props.y - n.props.y;
-        const r2 = dx*dx + dy*dy + 0.0025;
-        const invR = 1 / Math.sqrt(r2);
-        const f = (pairForce * amandaG) / r2;
+        const invR = 1 / Math.max(pair.dist, 1e-6);
+        const distMul = isLocalGravMode() ? invR : 1;
+        const f = pair.signedForce * amandaG * distMul;
 
-        ax += dx * invR * f;
-        ay += dy * invR * f;
+        ax += pair.dx * invR * f;
+        ay += pair.dy * invR * f;
       }
     }
 
     if (mouseGrav !== 0) {
       const allowedByMode = !isLocalGravMode() || selected === n;
-
       if (allowedByMode) {
         const dx = state.sim.mouseWX - n.props.x;
         const dy = state.sim.mouseWY - n.props.y;
-        const r2 = dx*dx + dy*dy + 0.01;
-        const invR = 1 / Math.sqrt(r2);
-        const f = mouseGrav * selfGrav / r2;
+        const distSq = dx*dx + dy*dy;
+        const dist = Math.sqrt(distSq + 1e-9);
+        const invR = 1 / Math.max(dist, 1e-6);
+        const localFactor = isLocalGravMode() ? (1 / (distSq + TLX_PHYS.mouseDistEps)) : 1;
+        const f = mouseGrav * selfGrav * localFactor;
 
         ax += dx * invR * f;
         ay += dy * invR * f;
@@ -2288,48 +2352,46 @@ function applyStateEntropyStep(dt, stepMs) {
     bucket[key] = (bucket[key] || 0) + delta;
   };
 
-  const discreteFlipNow = state.sim.entropyAccMs + stepMs >= 1000;
-
   for (let i = 0; i < nodes.length; i++) {
     const a = nodes[i];
     for (let j = i + 1; j < nodes.length; j++) {
-      const b = nodes[j];
-      const pairForceA = Math.abs(getPairForceSigned(a, b, selected));
-      const pairForceB = Math.abs(getPairForceSigned(b, a, selected));
-      const pairForce = Math.max(pairForceA, pairForceB);
-      if (pairForce === 0) continue;
+      const pair = getPairInteraction(a, nodes[j], selected);
+      if (!pair.allowed || pair.strength01 <= 0) continue;
 
-      const strength = clamp(pairForce * state.sim.entropyG, 0, 1);
+      const cadenceFrames = pair.cadenceFrames;
+      if ((state.sim.tick % cadenceFrames) !== 0) continue;
+
+      const b = nodes[j];
+      const intervalSec = cadenceFrames / state.sim.fps;
+      const strength = clamp(pair.strength01 * Math.abs(state.sim.entropyG), 0, 1);
       if (strength <= 0) continue;
 
-      const rate = 0.10 * strength;
+      const rateChunk = TLX_PHYS.entropyPerSecond * intervalSec * strength;
       for (const key of ENTROPY_NUMERIC_PROPS) {
         const av = +a.props[key];
         const bv = +b.props[key];
         if (!Number.isFinite(av) || !Number.isFinite(bv) || av === bv) continue;
-        const delta = (bv - av) * rate * dt;
+        const delta = (bv - av) * rateChunk;
         addNumDelta(a, key, +delta);
         addNumDelta(b, key, -delta);
       }
 
-      if (discreteFlipNow) {
-        const pickA = state.sim.entropyFlip;
-        for (const key of ENTROPY_LIST_PROPS) {
-          const av = a.props[key];
-          const bv = b.props[key];
-          if (av === undefined || bv === undefined || av === bv) continue;
-          a.props[key] = pickA ? bv : av;
-          b.props[key] = pickA ? av : bv;
-          changed = true;
-        }
-        for (const key of ENTROPY_BOOL_PROPS) {
-          const av = !!a.props[key];
-          const bv = !!b.props[key];
-          if (av === bv) continue;
-          a.props[key] = pickA ? bv : av;
-          b.props[key] = pickA ? av : bv;
-          changed = true;
-        }
+      const swapPhase = (Math.floor(state.sim.tick / cadenceFrames) % 2) === 1;
+      for (const key of ENTROPY_LIST_PROPS) {
+        const av = a.props[key];
+        const bv = b.props[key];
+        if (av === undefined || bv === undefined || av === bv) continue;
+        a.props[key] = swapPhase ? bv : av;
+        b.props[key] = swapPhase ? av : bv;
+        changed = true;
+      }
+      for (const key of ENTROPY_BOOL_PROPS) {
+        const av = !!a.props[key];
+        const bv = !!b.props[key];
+        if (av === bv) continue;
+        a.props[key] = swapPhase ? bv : av;
+        b.props[key] = swapPhase ? av : bv;
+        changed = true;
       }
     }
   }
@@ -2339,25 +2401,13 @@ function applyStateEntropyStep(dt, stepMs) {
     if (!delta) continue;
     for (const key of Object.keys(delta)) {
       let next = (+n.props[key]) + delta[key];
-      if (key === 'words' || key === 'steps' || key === 'lod') {
-        next = Math.max(1, Math.round(next));
-      }
-      if (key === 'alpha') {
-        next = clamp(next, 0, 1);
-      }
-      if (key === 'iLimitA') {
-        next = clamp(next, 0, 8);
-      }
+      if (key === 'words' || key === 'steps' || key === 'lod') next = Math.max(1, Math.round(next));
+      if (key === 'alpha') next = clamp(next, 0, 1);
+      if (key === 'iLimitA') next = clamp(next, 0, 8);
       n.props[key] = next;
       changed = true;
     }
     clampWords(n);
-  }
-
-  state.sim.entropyAccMs += stepMs;
-  if (state.sim.entropyAccMs >= 1000) {
-    state.sim.entropyAccMs -= 1000;
-    state.sim.entropyFlip = !state.sim.entropyFlip;
   }
 
   return changed;
@@ -3088,6 +3138,7 @@ function loop() {
   let simChanged = false;
   while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
     state.sim.accMs -= state.sim.stepMs;
+    state.sim.tick++;
 
     let moved = false;
     if (state.sim.amandaEnabled || state.sim.mouseGrav !== 0) {
