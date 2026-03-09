@@ -793,7 +793,7 @@ const PROP_DEF = {
   iLimitA: { lbl:'promień', step:0.1, min:0, max:8, format:v=>v.toFixed(3), keys:['o','l'] },
 };
 
-// NODE_PROPS: '_sep_X' = group separator (triggers groupbreak in buildRenderProps)
+// NODE_PROPS: '_sep_X' = group separator (triggers group switch during param registration)
 const NODE_PROPS = {
   tpx:  ['_sep_gen', 'bits','seed', '_sep_emit', 'words','steps','stepLen','angle','twist','resetH','pulsar','x','y','head', '_sep_mat', 'drawMode','colMode','blend','alpha','lod','palSeed', '_sep_grav', 'gravStr', '_sep_lim', 'iShape','iLtype','iLimitA'],
 };
@@ -1446,7 +1446,6 @@ const state = {
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
   saveHistory:true,
-  renderProps: [],
   sim: {
     fps: TLX_PHYS.simFps,
     stepMs: 1000 / TLX_PHYS.simFps,
@@ -1926,9 +1925,8 @@ function importTpx(cfg) {
         const payload = JSON.parse(jsonStr);
         if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
         // Migrate old format: xptExcludes → tpxRelations (drop xpt nodes)
-        payload.history = payload.history.map(snap => ({
-          ...snap,
-          nodes: (snap.nodes || [])
+        payload.history = payload.history.map(snap => {
+          const nodes = JSON.parse(snap.nodes || '[]')
             .filter(n => n.type !== 'xpt')
             .map(n => {
               if (n.type === 'tpx' && n.props.xptExcludes) {
@@ -1937,8 +1935,9 @@ function importTpx(cfg) {
               }
               if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               return n;
-            })
-        }));
+            });
+          return { ...snap, nodes: JSON.stringify(nodes) };
+        });
         const ic   = cfg || state.exportCfg.import;
         const iMax = payload.history.length - 1;
         const iFrom = Math.max(0, ic.from ?? 0);
@@ -2372,14 +2371,6 @@ const ACTIONS = {
   clear:       ()  => { state.accClear=true; syncECS(false); renderUI(); },
   rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
   addNode:     (r) => addNode(r.nodeType),
-  propAction:  (r) => {
-    snapshot();
-    const n = ecs.nodes[r._ni ?? ecs.listCursor];
-    if (!n) return;
-    if (r._prop==='seed')    n.props.seed    = Date.now()>>>0;
-    if (r._prop==='palSeed') { n.props.palSeed=Date.now()>>>0; n.colors=genPalColors(n.props.palSeed); }
-    syncECS(true); renderUI();
-  },
   actionParam: (r) => {
     const n = ecs.nodes[r._ni ?? ecs.listCursor];
     if (r._paramId === 'node.tpx.seed') {
@@ -2463,8 +2454,7 @@ function handleRow(row, dir, force) {
   }
 }
 
-// Legacy shim — kept for canvas drag handler
-function buildRenderProps() {}
+
 
 
 // ══════════════════════════════════════════════════════════════════════
@@ -2846,14 +2836,7 @@ function drawInspect() {
 // ══════════════════════════════════════════════════════════════════════
 
 // Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
-// dispatchAction — legacy shim for any remaining callers (export progress etc.)
-// dispatchAction — thin shim for legacy callers (drag handler, hotkeys)
-function dispatchAction(act, dir) {
-  const fn = ACTIONS[act];
-  if (fn) { fn({act, dir:dir||1}); return; }
-  // lista / toggle przez fake row
-  handleRow({type:'action', act, noLR:false}, dir||1, true);
-}
+
 
 
 function clamp(v, lo, hi) {
