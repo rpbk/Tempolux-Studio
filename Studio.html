@@ -55,7 +55,7 @@ GRANICE (LIMITS)
 
 LOCK RAFAŁA
 - Parametry oznaczone lockiem (L) są pomijane przez rafalową randomizację.
-- Lock jest per-node i per-prop (np. TPX.angle, XPT.iLimitA, itd.).
+- Lock jest per-node i per-prop (np. TPX.angle, TPX.iLimitA, itd.).
 
 TEMPOLUX STUDIO — DOKUMENTACJA KODU
 ═══════════════════════════════════════════════════════════════════════
@@ -75,6 +75,7 @@ Cały UI przechodzi przez jeden pipeline:
 
 CONTEXT STACK (ecs.ui.stack):
   root              → widok STUDIO   (scene params + lista warstw)
+  schowane          → widok SCHOWANE  (tylko H: HOWAJ; push/pop przez ACTIONS.hud)
   ustawienia        → widok USTAWIENIA SYSTEMU   (GPU / logikofizyka)
   eksporty          → widok EKSPORTY i importy   (lista 1–6)
   export {act}      → widok sub-eksportu         (nagranie / klisza / …)
@@ -87,10 +88,11 @@ TYPY WIERSZY (Row):
   toggle    { key, label, get, set }             → bool (TAK/NIE)
   list      { key, label, get, set, opts[] }     → lista wartości (← →)
   number    { key/key2, label, get, set, step, min?, max?, fmt? } → liczba
-  header    → statyczny wiersz statystyk (row--stat)
+  header    → statyczny wiersz statystyk (row--stat); value może być funkcją
   (special) _isButton=true  → row--btn  (240px centered, klik na label = aktywuj)
   (special) _isLayerRow=true → row--layer (miniatura + nazwa + ✻ + L)
   (special) _isTitle=true   → tytuł widoku (żółty tekst, no-op klik)
+  (special) _domCls='cls'   → dołącza klasę CSS do diva wiersza (np. stat-currently)
 
 ROW ANATOMY (320px = 16×20px):
   Standard: [key-zone 40][ekran 240][icon 20][lock 20]
@@ -124,9 +126,12 @@ REJESTR PARAMETRÓW (TLX_REGISTRY):
     (node params   → auto-mapowane z NODE_PROPS przez NODE_GROUP_META)
 
   Grupy UI zdefiniowane w tlxRegisterUiArchitecture():
+    ui.schowane        → widok SCHOWANY — jeden przycisk H: HOWAJ (view: base.schowane)
     ui.root.top        → Tempolux title + HOWAJ + toggles + SNAP + E/G nav
     ui.root.nodes      → tpx count + lista warstw (layer rows)
     ui.root.actions    → RAFAŁ inspiruje (global randomize)
+    ui.stat.camera     → header rows: zoom, x kamery, y kamery (dolna grupa root)
+    ui.stat.system     → header rows: limit, gpu, luxy, max (dolna grupa ustawienia)
     ui.node.shell      → ESC nav + miniatura+name + P+L toggles + / przycisk PRZEŹWIJ
     node.tpx.raf       → R button + params generatora (bits, seed, words, …)
     node.tpx.mat       → drawMode, colMode, palSeed, blend, alpha, lod
@@ -157,7 +162,7 @@ EKSPORTY:
   Plik .tpx        → JSON; import czyta RAW sekcję
 
 NIEZMIENNIKI:
-  max 8 TPX na scenę (guard w addNode)
+  max MAX_CH TPX na scenę (guard w addNode)
   clampWords() chroni GPU przed overflow MAX_PTS
   rafałEnabled=false → randomizeAll() pomija node (R global); / PRZEŹWIJ zawsze działa
 ═══════════════════════════════════════════════════════════════════════
@@ -178,7 +183,7 @@ NIEZMIENNIKI:
  *  8.  KEY BADGES      .kb, .kb--, .kb--wide, .kb--char, .thumb, .zaslepka
  *  9.  PANEL HEADER    .ph, .ph--active
  * 10.  SEPARATOR       .row-sep, .row--btn, .row--layer
- * 11.  STAT ROWS       .row--stat, .stat-footer
+ * 11.  STAT ROWS       .row--stat
  * 12.  EXPORT ENTRY    .row--export-entry
  * 13.  SCROLLBAR       ::-webkit-scrollbar
  * ═══════════════════════════════════════════════════════════════════════ */
@@ -230,8 +235,6 @@ NIEZMIENNIKI:
 
   /* type identity */
   --col-tpx: #ef4444;
-  --col-xpt: #38b6ff;
-  --col-stx: #f0c040;
 }
 
   .lk{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:0;border:1px solid rgba(255,255,255,.20);border-radius:2px;font:11px/1 ui-monospace,monospace;color:rgba(255,255,255,.45);user-select:none;flex-shrink:0;}
@@ -274,9 +277,7 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .row--active .row-val  { color: rgba(255,255,255,0.80); }
 .row--active .row-icon { color: var(--txt-mid); }
 .row--active .kb { border-color: rgba(255,255,255,0.55); color: rgba(255,255,255,0.92); }
-.row--active .kb--tpx,
-.row--active .kb--xpt,
-.row--active .kb--stx { border-color: rgba(255,255,255,0.5); color: var(--txt-on); }
+.row--active .kb--tpx { border-color: rgba(255,255,255,0.5); color: var(--txt-on); }
 
 /* ── 7. ROW SLOTS ────────────────────────────────────────────────────── */
 .row-keys { width: var(--key-zone-w); display: flex; gap: 0px; align-items: center; flex-shrink: 0;}
@@ -299,9 +300,7 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
   text-transform: uppercase; letter-spacing: 0.02em;
   box-sizing: border-box; flex-shrink: 0;
 }
-.kb--tpx, .kb--xpt, .kb--stx { border-color: var(--border-dim); color: var(--txt-base); font-size: 9px}
-.kb--xpt {color: var(--col-xpt)}
-.kb--stx {color: var(--col-stx)}
+.kb--tpx { border-color: var(--border-dim); color: var(--txt-base); font-size: 9px}
 
 /* Wide key: fills entire key zone */
 .kb--wide {
@@ -362,7 +361,7 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .row--stat { cursor: default; }
 .row--stat .row-lbl { color: var(--txt-base); padding-left: 4px; }
 .row--stat .row-val { font-size: 1em; }
-.stat-footer { border-top: 1px solid var(--border-dim); padding-top: 2px; flex-shrink: 0; }
+.row--stat.warn .row-val { color: var(--col-warn, #f59e0b); }
 
 /* ── 12. EXPORT ENTRY ────────────────────────────────────────────────── */
 .row--export-entry .row-lbl { color: var(--txt-base); padding-left: 4px; }
@@ -700,7 +699,7 @@ const RECOMPUTE_PROPS = new Set([
 const RAFAL_LOCKABLE_PROPS = new Set([
   // TPX
   'bits','seed','words','steps','stepLen','angle','twist','resetH','head','palSeed','drawMode','colMode',
-  // XPT
+  // TPX (gravity + granica innate)
   'gravStr','iShape','iLtype','iLimitA'
 ]);
 function ensureNodeLocks(n){ if(n && !n.lock) n.lock = {}; }
@@ -1406,11 +1405,48 @@ function tlxRegisterUiArchitecture() {
   });
 
   // override views with final architecture
-  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render'] });
+  // ── Schowane: widok kiedy HUD jest schowany (tylko przycisk HOWAJ) ─────
+  tlxRegGroup({
+    id:'ui.schowane',
+    scope: TLX_SCOPES.UI,
+    label:'Schowane',
+    order:1,
+    buildRows: () => [
+      { type:'action', key:'h', label:'HOWAJ interfejs', value:'', noLR:true, act:'hud', _isButton:true }
+    ]
+  });
+
+  // ── Statystyki: camera (root) i system (ustawienia) ───────────────────
+  tlxRegGroup({
+    id:'ui.stat.camera',
+    scope: TLX_SCOPES.UI,
+    label:'Statystyki kamery',
+    order:9000,
+    buildRows: () => [
+      { type:'header', label:'zoom',     value: () => state.zoom.toFixed(3) },
+      { type:'header', label:'x kamery', value: () => (-state.panX).toFixed(4) },
+      { type:'header', label:'y kamery', value: () => (-state.panY).toFixed(4) },
+    ]
+  });
+  tlxRegGroup({
+    id:'ui.stat.system',
+    scope: TLX_SCOPES.UI,
+    label:'Statystyki systemu',
+    order:9000,
+    buildRows: () => [
+      { type:'header', label:'limit', value: () => formatPts(MAX_PTS) },
+      { type:'header', label:'gpu',   value: () => Math.round(MAX_PTS*MAX_CH*16/1024/1024)+'MB' },
+      { type:'header', label:'luxy',  value: () => formatPts(state.stats.pts), _domCls:'stat-currently' },
+      { type:'header', label:'max',   value: () => formatPts(maxBits()) },
+    ]
+  });
+
+  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','ui.stat.camera'] });
   tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','node.tpx.raf','node.tpx.mat','node.tpx.pos','node.tpx.relations'] });
   tlxRegView({ id:'base.exportConfig', type:'base', layout:'rows', groups:['ui.export.shell','ui.export.current'] });
   tlxRegView({ id:'base.eksportyList', type:'base', layout:'rows', groups:['ui.export.shell','ui.eksporty'] });
-  tlxRegView({ id:'base.ustawieniaSystem', type:'base', layout:'rows', groups:['ui.ustawienia.shell','system.gpu','system.logic'] });
+  tlxRegView({ id:'base.ustawieniaSystem', type:'base', layout:'rows', groups:['ui.ustawienia.shell','system.gpu','system.logic','ui.stat.system'] });
+  tlxRegView({ id:'base.schowane', type:'base', layout:'rows', groups:['ui.schowane'] });
 }
 
 tlxRegisterUiArchitecture();
@@ -1490,7 +1526,7 @@ const state = {
     eksport:      { from:0, to:-1 },
     import:       { from:0, to:-1 },
   },
-  hudMode:1, showGrid:true, presentDirty:true, flashMsg:null,
+  showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
   saveHistory:true,
@@ -1881,11 +1917,7 @@ function historyRestore(idx) {
 
 function historyStep(dir) { historyRestore(historyIdx + dir); }
 
-function cycleRama(dir) {
-  snapshot();
-  state.ramaMode = (state.ramaMode + dir + lists.rama.length) % lists.rama.length;
-  syncECS(true); renderUI();
-}
+
 
 function exportTpx(cfg) {
   const c      = cfg || state.exportCfg.eksport;
@@ -1929,9 +1961,8 @@ function exportTpx(cfg) {
         out.push(`blend: ${lists.blend[p.blend] ?? p.blend}  przezrok: ${p.alpha}  detal: ${p.lod}`);
         out.push(`paleta: ${p.palSeed}`);
       } else if (n.type === 'stx') {
-        out.push(`forma: ${lists.shape[n.props.shape] ?? n.props.shape}  granica: ${lists.ltype[n.props.ltype] ?? n.props.ltype}`);
-        out.push(`wielkośćX: ${n.props.limitA}  wielkośćY: ${n.props.limitB}`);
-        out.push(`pozX: ${n.props.x}  pozY: ${n.props.y}`);
+        // STX removed — gałąź migracyjna, nie odpali się dla nowych scen
+        out.push(`[stx — legacy]`);
       }
       out.push('');
     });
@@ -2008,10 +2039,6 @@ function clampWords(n) {
   if (n.type !== 'tpx') return;
   const maxWords = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
   n.props.words = Math.max(1, Math.min(n.props.words, maxWords));
-}
-function totalBits() {
-  return ecs.nodes.filter(n => n.type==='tpx' && n.active)
-    .reduce((s, n) => s + n.props.words * n.props.steps, 0);
 }
 function maxBits() {
   return ecs.nodes.filter(n => n.type==='tpx' && n.active).length * MAX_PTS;
@@ -2370,6 +2397,10 @@ function buildList(stack) {
     tlxBuildRowsFromView('base.rootScene', { scope:TLX_SCOPES.SCENE }).forEach(rows => push(rows));
   }
 
+  if (ctx.type === 'schowane') {
+    tlxBuildRowsFromView('base.schowane', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
+  }
+
   if (ctx.type === 'eksporty') {
     tlxBuildRowsFromView('base.eksportyList', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
   }
@@ -2421,7 +2452,12 @@ function rowHl(r) {
 // ── Unified input handler ──────────────────────────────────────────────
 // ── Unified action map — every named action lives here ────────────────
 const ACTIONS = {
-  hud:         ()  => { state.hudMode=(state.hudMode+1)%2; renderUI(); },
+  hud:         ()  => {
+    const top = ecs.ui.stack[ecs.ui.stack.length - 1];
+    if (top?.type === 'schowane') { ecs.ui.stack.pop(); }
+    else { ecs.ui.stack.push({ type:'schowane' }); }
+    renderUI();
+  },
   snap:        ()  => { snapshot(true); renderUI(); },
   import:      ()  => importTpx(),
   export:      ()  => exportTpx(),
@@ -2520,19 +2556,6 @@ function handleRow(row, dir, force) {
 // RENDER UI
 // ══════════════════════════════════════════════════════════════════════
 function performRenderUI() {
-  if (state.hudMode === 0) {
-    hud.classList.remove('hidden');
-    hud.innerHTML = `<div class="col col--single"><div class="col-scroll"><div class="group">
-      <div class="row row--btn" data-ri="0" style="cursor:pointer">
-        <div class="row-keys"><span class="kb">H</span><span style="width:20px;flex-shrink:0;display:inline-flex"></span></div>
-        <span class="row-lbl" data-zone="label">HOWAJ interfejs</span>
-        <span class="row-val"></span>
-        <span class="row-icon"></span>
-      </div>
-    </div></div></div>`;
-    state.uiFlat = [{ type:'action', act:'hud', noLR:true, _isButton:true }];
-    drawInspect(); return;
-  }
   hud.classList.remove('hidden');
 
   // ── Build list from current stack ───────────────────────────────────
@@ -2577,6 +2600,7 @@ function performRenderUI() {
     if (muted)  cls += ' row--muted';
     if (r.type === 'header') cls += ' row--stat';
     if (r._isButton) cls += ' row--btn';
+    if (r._domCls)  cls += ' ' + r._domCls;
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
     const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
     const skAttr = singleKey ? ' data-single-key="1"' : '';
@@ -2617,30 +2641,7 @@ function performRenderUI() {
     html += `<div class="group">${ghtml}</div>`;
   }
 
-  // Stat footer — always shown, content depends on current view
-  let statHtml = '';
-  {
-    function statRow(label, value) {
-      return `<div class="row row--stat"><div class="row-keys"></div><span class="row-lbl">${label}</span><span class="row-val">${value}</span><span class="row-icon"></span></div>`;
-    }
-    const isUstawienia = ecs.ui.stack.some(c => c.type === 'ustawienia');
-    if (isUstawienia) {
-      statHtml = `<div class="stat-footer">
-        ${statRow('limit', formatPts(MAX_PTS))}
-        ${statRow('gpu', Math.round(MAX_PTS*MAX_CH*16/1024/1024)+'MB')}
-        ${statRow('luxy', formatPts(state.stats.pts))}
-        ${statRow('max', formatPts(maxBits()))}
-      </div>`;
-    } else {
-      statHtml = `<div class="stat-footer">
-        ${statRow('zoom', state.zoom.toFixed(3))}
-        ${statRow('x kamery', (-state.panX).toFixed(4))}
-        ${statRow('y kamery', (-state.panY).toFixed(4))}
-      </div>`;
-    }
-  }
-
-  hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div>${statHtml}</div>`;
+  hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div></div>`;
   drawInspect();
 }
 
@@ -2876,7 +2877,7 @@ function drawInspect() {
       ovCtx.restore();
     }
 
-    // innate limit N-gon overlay for tpx and xpt
+    // innate limit N-gon overlay (TPX)
     if (n.type === 'tpx' && (n.props.iShape||0) > 0) {
       const [cx, cy] = w2s(n.props.x, n.props.y);
       const r = w2sr(n.props.iLimitA || 0.5);
@@ -3132,7 +3133,7 @@ window.addEventListener("keydown", e => {
   const cur  = flat[ecs.ui.cursor];
 
   // H = hud toggle (always)
-  if (k === 'h') { state.hudMode = (state.hudMode+1)%2; renderUI(); return; }
+  if (k === 'h') { ACTIONS.hud(); return; }
 
   // Escape = pop stack (back), or close HUD
   if (k === 'Escape') {
@@ -3521,7 +3522,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       }
     }
     let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
-    // lm[0..7]=XPT innate, lm[8..15]=TPX innate (lm[15]=Rama)
+    // lm[0..MAX_CH-1]=TPX innate, lm[MAX_CH*2-1]=Rama
     for(var k=0u;k<${MAX_CH * 2}u;k++){
       let L0=P.lm[k].d0;let L1=P.lm[k].d1;
       let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
@@ -3835,7 +3836,8 @@ function loop() {
     for (let i=0;i<MAX_CH;i++) if (engine.emitters[i].active) pts += Math.min(state.computeProgress, engine.emitters[i].words) * engine.emitters[i].steps;
     state.stats.pts = pts;
     // Patch currently/warn stats without full re-render
-    if (state.hudMode !== 0) {
+    const _stackTop = ecs.ui.stack[ecs.ui.stack.length - 1];
+    if (_stackTop?.type !== 'schowane') {
       const warn    = pts > maxBits() * 0.8;
       const statRow = hud.querySelector('.stat-currently');
       if (statRow) {
