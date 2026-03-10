@@ -186,14 +186,14 @@ NIEZMIENNIKI:
   --ui-slot-12: calc(var(--ui-unit) * 12);  /* 240 */
   --ui-row-grid: var(--ui-slot-2) var(--ui-slot-6) var(--ui-slot-6) var(--ui-slot-2);
   --ui-row-h: var(--ui-unit);
-  --ui-radius: 2px;
-  --ui-radius-lg: 4px;
+  --ui-radius: 0px;
+  --ui-radius-lg: 0px;
 
   /* font */
   --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  --font-size: 14px;
+  --font-size: 13px;
   --font-size-sm: 12px;
-  --font-size-xs: 11px;
+  --font-size-xs: 10px;
 
   /* base colors */
   --bg: #050505;
@@ -236,7 +236,7 @@ NIEZMIENNIKI:
   --row-label-col: var(--txt-row-label);
   --row-value-col: var(--txt-row-value);
   --row-icon-col: var(--txt-mid);
-  --row-kb-col: rgba(255,255,255,0.70);
+  --row-kb-col: rgb(255, 211, 0);
   --row-kb-border: var(--border-kb);
 }
 
@@ -260,12 +260,12 @@ canvas {
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
-  left: 4px;
-  top: 4px;
+  left: 10px;
+  top: 10px;
   display: grid;
+  padding: 10px;
   grid-template-columns: var(--ui-panel-w);
-  width: calc(var(--ui-panel-w) + 8px);
-  padding: 4px;
+  width: calc(var(--ui-panel-w) + 0px);
   max-height: calc(100vh - 24px);
   overflow: hidden;
   border-radius: var(--ui-radius-lg);
@@ -273,6 +273,7 @@ canvas {
   line-height: 1.4;
   user-select: none;
   pointer-events: auto;
+  backdrop-filter: grayscale(1) blur(4px) brightness(0.4);
 }
 
 .hud.hidden {
@@ -306,7 +307,7 @@ canvas {
 .group {
   display: grid;
   grid-auto-rows: var(--ui-row-h);
-  padding-bottom: 4px;
+  padding-bottom: 0px;
 }
 
 /* ── generic row component ───────────────────────────────────────────── */
@@ -374,7 +375,7 @@ canvas {
 .row-lbl {
   grid-column: 2;
   min-width: 0;
-  padding-left: 2px;
+  padding-left: 10px;
   color: var(--row-label-col);
   white-space: nowrap;
   overflow: hidden;
@@ -386,7 +387,7 @@ canvas {
   grid-column: 3;
   min-width: 0;
   width: auto;
-  padding-right: 2px;
+  padding-right: 10px;
   color: var(--row-value-col);
   text-align: right;
   white-space: nowrap;
@@ -405,7 +406,7 @@ canvas {
   height: var(--ui-row-h);
   display: grid;
   align-items: center;
-  justify-items: center;
+  justify-items: start;
   padding: 0;
   color: var(--row-icon-col);
   text-align: center;
@@ -466,15 +467,13 @@ canvas {
   height: var(--ui-slot-1);
   padding: 0;
   box-sizing: border-box;
-
-  border: 1px solid var(--row-kb-border);
-  border-radius: var(--ui-radius-lg);
-  background: #000;
-  color: var(--row-kb-col);
+  background: transparent;
+  color: rgba(255, 211, 0, 0.5);
   line-height: 1;
   font-size: var(--font-size-sm);
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.00em;
+  border-radius: 2px;
 }
 
 .kb--tpx {
@@ -494,7 +493,7 @@ canvas {
 
   border: 1px solid var(--border-dim);
   border-radius: var(--ui-radius);
-  color: var(--txt-base);
+  color: rgb(255, 211, 0);
   line-height: 1;
   font-size: var(--font-size-sm);
   text-transform: uppercase;
@@ -520,8 +519,8 @@ canvas {
 
 .kb--thumb,
 .thumb {
-  width: var(--ui-slot-1);
-  height: var(--ui-slot-1);
+  width: 16px;
+  height: 16px;
   padding: 0;
   box-sizing: border-box;
   border: 0 solid var(--border-kb);
@@ -547,17 +546,13 @@ canvas {
   margin-left: 0;
   user-select: none;
   box-sizing: border-box;
-
-  border: 1px solid rgba(255,255,255,.20);
+  color: rgba(0,0,0,0);
   border-radius: var(--ui-radius);
-  color: rgba(255,255,255,.45);
   font: var(--font-size-xs)/1 var(--font);
 }
 
 .lk--on {
-  background: rgba(255,255,255,.10);
-  border-color: rgba(255,255,255,.30);
-  color: rgba(255,255,255,.95);
+  color: var(--col-tpx);
 }
 
 /* ── row variants ────────────────────────────────────────────────────── */
@@ -575,7 +570,7 @@ canvas {
   grid-column: 2;
   text-align: center;
   color: var(--txt-base);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.00em;
   padding-left: 0;
 }
 
@@ -2582,7 +2577,7 @@ function syncECS(doCompute = false) {
 
 // Global visual helpers used by buildList and renderUI
 function kb(text, cls) {
-  const ESC_ALIASES = { Escape:'ESC', ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', Enter:'ENT', Backspace:'⌫' };
+  const ESC_ALIASES = { Escape:'ES', ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', Enter:'EN', Backspace:'⌫' };
   const display = ESC_ALIASES[text] ?? ((text && text.length === 1) ? text.toUpperCase() : text);
   return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
 }
@@ -2750,7 +2745,7 @@ function buildList(stack) {
         key:  'd',
         label: `💾 ${_loadedMod.MANIFEST?.name ?? 'Dyskietka'}`,
         value: () => _loadedMod.MANIFEST?.version ?? '',
-        ctx: { type: _loadedMod._mainCtxType ?? 'diskette_main', _fromDiskette: true },
+        ctx: { type: _loadedMainCtxType ?? 'diskette_main', _fromDiskette: true },
       }]);
       push([{
         type: 'action', key: 'q',
@@ -4221,7 +4216,8 @@ const _loopHooks       = new Set(); // fn(dtMs) — wywoływane każdą klatką
 const _keyHandlers     = new Set(); // fn(e) → bool — true = pochłania event
 const _contextHandlers = new Map(); // type → fn(ctx, push) — custom buildList
 
-let _loadedMod = null; // aktualnie załadowana dyskietka
+let _loadedMod        = null; // aktualnie załadowana dyskietka
+let _loadedMainCtxType = null; // główny typ kontekstu dyskietki
 
 async function loadDiskette() {
   return new Promise(resolve => {
@@ -4269,6 +4265,7 @@ function ejectDiskette() {
   if (_loadedMod.onLoop)  _loopHooks.delete(_loadedMod.onLoop);
   if (_loadedMod.destroy) _loadedMod.destroy();
   _loadedMod = null;
+  _loadedMainCtxType = null;
   // Wróć do roota jeśli byliśmy w widoku dyskietki
   while (ecs.ui.stack.length && ecs.ui.stack[ecs.ui.stack.length-1]._fromDiskette) {
     ecs.ui.stack.pop();
@@ -4510,8 +4507,7 @@ window.TLX_API = {
   // fn(ctx, push) gdzie push(rows[]) dodaje grupę do buildList
   registerContextHandler(type, fn, mainCtxType) {
     _contextHandlers.set(type, fn);
-    // Informujemy GRY view jaki type to "główne menu" dyskietki
-    if (_loadedMod && mainCtxType) _loadedMod._mainCtxType = mainCtxType;
+    if (mainCtxType) _loadedMainCtxType = mainCtxType;
   },
   unregisterContextHandler: type => _contextHandlers.delete(type),
 };
