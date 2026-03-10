@@ -3120,6 +3120,7 @@ function applyStateEntropyStep(dt, stepMs) {
 }
 
 function simLoopActive() {
+  if (state.exportPct !== null) return false; // zatrzymaj sim podczas eksportu
   return !!state.sim.amandaEnabled || !!state.sim.entropyEnabled || state.sim.mouseGrav !== 0;
 }
 
@@ -3873,7 +3874,7 @@ function loop() {
 
     if (moved) {
       simChanged = true;
-      if (state.saveHistory) {
+      if (state.saveHistory && state.exportPct === null) {
         const nowMs = performance.now();
         if (nowMs - state.sim.lastSnapMs >= state.sim.stepMs - 1) {
           snapshot();
