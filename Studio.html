@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="pl">
 <head>
 <meta charset="utf-8" />
@@ -6,141 +6,141 @@
 <title>Tempolux Studio 1.1</title>
 <!--
 
-Tempolux to projekt trwający od początku świata, od 35 lat, i od roku.
-Ta aplikacja powstawała od 16tego lutego 2026 00:59 do 23ego lutego 2026 23:50, jak piszę te słowa.
-Ta aplikacja służy do rysowania światłem.
-Algorytmy starożytne powiązane przeze mnie i wszystkich dookoła.
+Tempolux to projekt trwajÄ…cy od poczÄ…tku Ĺ›wiata, od 35 lat, i od roku.
+Ta aplikacja powstawaĹ‚a od 16tego lutego 2026 00:59 do 23ego lutego 2026 23:50, jak piszÄ™ te sĹ‚owa.
+Ta aplikacja sĹ‚uĹĽy do rysowania Ĺ›wiatĹ‚em.
+Algorytmy staroĹĽytne powiÄ…zane przeze mnie i wszystkich dookoĹ‚a.
 Kod pisany przez AI.
 AI kierowane przeze mnie.
-Ja kierowane przez AI i świat.
-Rafał Borkowski - Wójcik,
+Ja kierowane przez AI i Ĺ›wiat.
+RafaĹ‚ Borkowski - WĂłjcik,
 Amanda
 Pumeks
 Rudy
-pozdrawiamy Rodziców
+pozdrawiamy RodzicĂłw
 
-Jestem zmęczony.
+Jestem zmÄ™czony.
 
-Ten kod jest OPEN-SOURCE NA MOCY NADANEJ MI PRZEZ BOGÓW.
-Tu są operacje logiczne na ciągach binarnych, ja się tego uczułem jak byłem w podstawówce.
-Shaderów na GPU i tak nie rozumiem, ale jak się okazuje pasują do Tempoluxa jako systemu. Ha.
-Światło i czas.
+Ten kod jest OPEN-SOURCE NA MOCY NADANEJ MI PRZEZ BOGĂ“W.
+Tu sÄ… operacje logiczne na ciÄ…gach binarnych, ja siÄ™ tego uczuĹ‚em jak byĹ‚em w podstawĂłwce.
+ShaderĂłw na GPU i tak nie rozumiem, ale jak siÄ™ okazuje pasujÄ… do Tempoluxa jako systemu. Ha.
+ĹšwiatĹ‚o i czas.
 
-════════
+â•â•â•â•â•â•â•â•
 
-TEMPOLUX STUDIO — single-file build (open-source)
+TEMPOLUX STUDIO â€” single-file build (open-source)
 Version: 1.3
-Authoring: Rafał Borkowski‑Wójcik + Amanda + (AI-assisted)
-Purpose: rysowanie światłem / generatywna „katedra” na GPU (WebGPU).
+Authoring: RafaĹ‚ Borkowskiâ€‘WĂłjcik + Amanda + (AI-assisted)
+Purpose: rysowanie Ĺ›wiatĹ‚em / generatywna â€žkatedraâ€ť na GPU (WebGPU).
 
 QUICK START (keyboard-first)
-- ↑ ↓ : wybór rowa
-- ← → : zmiana wartości (tam gdzie lista/liczba)
-- Enter/Click : akcja / wejście
-- Esc : cofka (wyjście z layer / menu)
+- â†‘ â†“ : wybĂłr rowa
+- â† â†’ : zmiana wartoĹ›ci (tam gdzie lista/liczba)
+- Enter/Click : akcja / wejĹ›cie
+- Esc : cofka (wyjĹ›cie z layer / menu)
 - H : help overlay
-- Y : SAVE HISTORY (ON/OFF) — OFF = tylko manualne snapshoty usera
-- R : Rafał randomize (respektuje LOCK w rowach)
-- LMB click/drag : przesuń aktywną warstwę (focus = ecs.listCursor)
+- Y : SAVE HISTORY (ON/OFF) â€” OFF = tylko manualne snapshoty usera
+- R : RafaĹ‚ randomize (respektuje LOCK w rowach)
+- LMB click/drag : przesuĹ„ aktywnÄ… warstwÄ™ (focus = ecs.listCursor)
 - Shift podczas LMB drag : SNAP do siatki (SNAP_STEP w kodzie)
 
-WARSTWY (ECS, max MAX_CH slotów)
-- TPX (Tempolux)  : emitter / draw layer / światło / grawiton
+WARSTWY (ECS, max MAX_CH slotĂłw)
+- TPX (Tempolux)  : emitter / draw layer / Ĺ›wiatĹ‚o / grawiton
 
 GRANICE (LIMITS)
-- Każdy TPX ma wbudowaną granicę: iShape + iLtype + iLimitA.
+- KaĹĽdy TPX ma wbudowanÄ… granicÄ™: iShape + iLtype + iLimitA.
 - iShape: 0=off, 1=circle, N>=3=regular N-gon.
 - iLtype: 0=off, 1=wall(reflect), 2=hole(teleport-to-center).
-- Inwestygacja rysuje N-gon z offsetem π/N, aby 1:1 pasował do compute.
+- Inwestygacja rysuje N-gon z offsetem Ď€/N, aby 1:1 pasowaĹ‚ do compute.
 
-LOCK RAFAŁA
-- Parametry oznaczone lockiem (L) są pomijane przez rafalową randomizację.
+LOCK RAFAĹA
+- Parametry oznaczone lockiem (L) sÄ… pomijane przez rafalowÄ… randomizacjÄ™.
 - Lock jest per-node i per-prop (np. TPX.angle, TPX.iLimitA, itd.).
 
-TEMPOLUX STUDIO — DOKUMENTACJA KODU
-═══════════════════════════════════════════════════════════════════════
+TEMPOLUX STUDIO â€” DOKUMENTACJA KODU
+â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-ARCHITEKTURA UI — "LISTA + KONTEKST"
-──────────────────────────────────────
-Każdy widok budowany jest z płaskich wierszy (Row[]).
-Cały UI przechodzi przez jeden pipeline:
+ARCHITEKTURA UI â€” "LISTA + KONTEKST"
+â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+KaĹĽdy widok budowany jest z pĹ‚askich wierszy (Row[]).
+CaĹ‚y UI przechodzi przez jeden pipeline:
 
-  TLX_REGISTRY                   // rejestr parametrów / grup / widoków
+  TLX_REGISTRY                   // rejestr parametrĂłw / grup / widokĂłw
     params[id]                   // definicja parametru (core + presentation + behavior)
-    groups[id]                   // buildRows(ctx) → Row[]
-    views[id]                    // lista groupId w kolejności
-  buildList(ecs.ui.stack)        // context stack → flat[], groups[]
-  performRenderUI()              // flat[] → HTML + state.uiFlat
-  handleRow(row, dir, force)     // jeden punkt wejścia dla akcji/nawigacji
+    groups[id]                   // buildRows(ctx) â†’ Row[]
+    views[id]                    // lista groupId w kolejnoĹ›ci
+  buildList(ecs.ui.stack)        // context stack â†’ flat[], groups[]
+  performRenderUI()              // flat[] â†’ HTML + state.uiFlat
+  handleRow(row, dir, force)     // jeden punkt wejĹ›cia dla akcji/nawigacji
 
 CONTEXT STACK (ecs.ui.stack):
-  root              → widok STUDIO   (scene params + lista warstw)
-  schowane          → widok SCHOWANE  (tylko H: HOWAJ; push/pop przez ACTIONS.hud)
-  ustawienia        → widok USTAWIENIA SYSTEMU   (GPU / logikofizyka)
-  eksporty          → widok EKSPORTY i importy   (lista 1–6)
-  export {act}      → widok sub-eksportu         (nagranie / klisza / …)
-  node {nodeIdx}    → widok TEMPOLUX noda         (inspektor parametrów)
-  gry               → widok GRY i zabawy          (placeholder)
+  root              â†’ widok STUDIO   (scene params + lista warstw)
+  schowane          â†’ widok SCHOWANE  (tylko H: HOWAJ; push/pop przez ACTIONS.hud)
+  ustawienia        â†’ widok USTAWIENIA SYSTEMU   (GPU / logikofizyka)
+  eksporty          â†’ widok EKSPORTY i importy   (lista 1â€“6)
+  export {act}      â†’ widok sub-eksportu         (nagranie / klisza / â€¦)
+  node {nodeIdx}    â†’ widok TEMPOLUX noda         (inspektor parametrĂłw)
+  gry               â†’ widok GRY i zabawy          (placeholder)
 
 TYPY WIERSZY (Row):
-  nav       { key, label, ctx?, pop? }           → nawigacja (push/pop stack)
-  action    { key, label, act, value?, noLR? }   → jednorazowa akcja
-  toggle    { key, label, get, set }             → bool (TAK/NIE)
-  list      { key, label, get, set, opts[] }     → lista wartości (← →)
-  number    { key/key2, label, get, set, step, min?, max?, fmt? } → liczba
-  header    → statyczny wiersz statystyk (row--stat); value może być funkcją
-  (special) _isButton=true  → row--btn  (240px centered, klik na label = aktywuj)
-  (special) _isLayerRow=true → row--layer (miniatura + nazwa + ✻ + L)
-  (special) _isTitle=true   → tytuł widoku (żółty tekst, no-op klik)
-  (special) _domCls='cls'   → dołącza klasę CSS do diva wiersza (np. stat-currently)
+  nav       { key, label, ctx?, pop? }           â†’ nawigacja (push/pop stack)
+  action    { key, label, act, value?, noLR? }   â†’ jednorazowa akcja
+  toggle    { key, label, get, set }             â†’ bool (TAK/NIE)
+  list      { key, label, get, set, opts[] }     â†’ lista wartoĹ›ci (â† â†’)
+  number    { key/key2, label, get, set, step, min?, max?, fmt? } â†’ liczba
+  header    â†’ statyczny wiersz statystyk (row--stat); value moĹĽe byÄ‡ funkcjÄ…
+  (special) _isButton=true  â†’ row--btn  (240px centered, klik na label = aktywuj)
+  (special) _isLayerRow=true â†’ row--layer (miniatura + nazwa + âś» + L)
+  (special) _isTitle=true   â†’ tytuĹ‚ widoku (ĹĽĂłĹ‚ty tekst, no-op klik)
+  (special) _domCls='cls'   â†’ doĹ‚Ä…cza klasÄ™ CSS do diva wiersza (np. stat-currently)
 
-ROW ANATOMY (320px = 16×20px):
+ROW ANATOMY (320px = 16Ă—20px):
   Standard: [key-zone 40][ekran 240][icon 20][lock 20]
-  Layer:    [zaślepka 20][miniatura 20][ekran 240][vis ✻ 20][rafał L 20]
-  Button:   [key 20][spacer 20][przycisk 240]  ← label wyśrodkowany
+  Layer:    [zaĹ›lepka 20][miniatura 20][ekran 240][vis âś» 20][rafaĹ‚ L 20]
+  Button:   [key 20][spacer 20][przycisk 240]  â† label wyĹ›rodkowany
 
 KLUCZE W BADGE:
-  kb(text)  → mała obwódka, single char uppercase lub ESC/ENT/← alias
-  key2      → dwa kb obok siebie, klik -1 (lewy) / +1 (prawy)
-  key:      → single, force=true → aktywuje row (toggle/nav/action)
+  kb(text)  â†’ maĹ‚a obwĂłdka, single char uppercase lub ESC/ENT/â† alias
+  key2      â†’ dwa kb obok siebie, klik -1 (lewy) / +1 (prawy)
+  key:      â†’ single, force=true â†’ aktywuje row (toggle/nav/action)
 
-REJESTR PARAMETRÓW (TLX_REGISTRY):
-  Każdy param zdefiniowany przez tlxRegParam({ core, presentation, behavior }):
+REJESTR PARAMETRĂ“W (TLX_REGISTRY):
+  KaĹĽdy param zdefiniowany przez tlxRegParam({ core, presentation, behavior }):
     core:         { id, scope, key, valueType, min?, max?, step?, read, write }
     presentation: { label, group, order, hotkeys, baseWidget, options?, format? }
     behavior:     { snapHistory, recompute, lockable, act? }
 
-  Scope → skąd idzie kontekst odczytu:
-    SCENE  → stan sceny (state.*)
-    SYSTEM → TLX_PHYS.*
-    NODE   → ecs.nodes[ni].props.*
-    EXPORT → state.exportCfg.*
-    UI     → state.*  (toggles HUD itp.)
+  Scope â†’ skÄ…d idzie kontekst odczytu:
+    SCENE  â†’ stan sceny (state.*)
+    SYSTEM â†’ TLX_PHYS.*
+    NODE   â†’ ecs.nodes[ni].props.*
+    EXPORT â†’ state.exportCfg.*
+    UI     â†’ state.*  (toggles HUD itp.)
 
   Grupy params zdefiniowane w tlxRegisterCoreParams():
-    scene.memory   → saveHistory, showGrid
-    scene.physics  → amandaEnabled, amandaG, mouseGrav, entropyEnabled, entropyG, gravMode
-    scene.render   → accumulate, mirror, bgMode, ramaMode, fieldStr
-    system.gpu     → maxPtsPreset
-    system.logic   → pairDistUnitFrames, entropyPerSecond
-    (node params   → auto-mapowane z NODE_PROPS przez NODE_GROUP_META)
+    scene.memory   â†’ saveHistory, showGrid
+    scene.physics  â†’ amandaEnabled, amandaG, mouseGrav, entropyEnabled, entropyG, gravMode
+    scene.render   â†’ accumulate, mirror, bgMode, ramaMode, fieldStr
+    system.gpu     â†’ maxPtsPreset
+    system.logic   â†’ pairDistUnitFrames, entropyPerSecond
+    (node params   â†’ auto-mapowane z NODE_PROPS przez NODE_GROUP_META)
 
   Grupy UI zdefiniowane w tlxRegisterUiArchitecture():
-    ui.schowane        → widok SCHOWANY — jeden przycisk H: HOWAJ (view: base.schowane)
-    ui.root.top        → Tempolux title + HOWAJ + toggles + SNAP + E/G nav
-    ui.root.nodes      → tpx count + lista warstw (layer rows)
-    ui.root.actions    → RAFAŁ inspiruje (global randomize)
-    ui.stat.camera     → number rows: zoom (−/=), x kamery (c/v), y kamery (f/b) — dolna grupa root
-    ui.stat.system     → header rows: limit, gpu, luxy, max (dolna grupa ustawienia)
-    ui.node.shell      → ESC nav + miniatura+name + P+L toggles + / przycisk PRZEŹWIJ
-    node.tpx.raf       → R button + params generatora (bits, seed, words, …)
-    node.tpx.mat       → drawMode, colMode, palSeed, blend, alpha, lod
-    node.tpx.pos       → x, y, head, iShape, iLtype, iLimitA
-    node.tpx.relations → lista relacji TPX (lista)
-    ui.ustawienia.shell → Ustawienia systemu shell
-    ui.eksporty        → lista 1–6 przycisków eksportu
-    ui.export.shell    → WRÓĆ + tytuł sub-eksportu
-    ui.export.current  → params sub-eksportu + EKSPORTUJ
+    ui.schowane        â†’ widok SCHOWANY â€” jeden przycisk H: HOWAJ (view: base.schowane)
+    ui.root.top        â†’ Tempolux title + HOWAJ + toggles + SNAP + E/G nav
+    ui.root.nodes      â†’ tpx count + lista warstw (layer rows)
+    ui.root.actions    â†’ RAFAĹ inspiruje (global randomize)
+    ui.stat.camera     â†’ number rows: zoom (â’/=), x kamery (c/v), y kamery (f/b) â€” dolna grupa root
+    ui.stat.system     â†’ header rows: limit, gpu, luxy, max (dolna grupa ustawienia)
+    ui.node.shell      â†’ ESC nav + miniatura+name + P+L toggles + / przycisk PRZEĹąWIJ
+    node.tpx.raf       â†’ R button + params generatora (bits, seed, words, â€¦)
+    node.tpx.mat       â†’ drawMode, colMode, palSeed, blend, alpha, lod
+    node.tpx.pos       â†’ x, y, head, iShape, iLtype, iLimitA
+    node.tpx.relations â†’ lista relacji TPX (lista)
+    ui.ustawienia.shell â†’ Ustawienia systemu shell
+    ui.eksporty        â†’ lista 1â€“6 przyciskĂłw eksportu
+    ui.export.shell    â†’ WRĂ“Ä† + tytuĹ‚ sub-eksportu
+    ui.export.current  â†’ params sub-eksportu + EKSPORTUJ
 
 TPX PROPS (grupy):
   [RAF]  bits, seed, words, steps, angle, twist, resetH, pulsar, gravStr   (klucze: 1/2 3 4/5 6/7 8/9 Q W E S/D)
@@ -149,38 +149,41 @@ TPX PROPS (grupy):
   [CONN] tpxRelations{}, tpxRelStrengths{}
 
 HISTORIA / SNAPSY:
-  history[]     = taśma snapów (max HISTORY_MAX=1991)
-  historyIdx    = bieżący wskaźnik
-  snapshot()    = pcha snap jeśli saveHistory ON lub wywołane manualnie
-  historyStep(d)= porusza wskaźnikiem i odtwarza snap
+  history[]     = taĹ›ma snapĂłw (max HISTORY_MAX=1991)
+  historyIdx    = bieĹĽÄ…cy wskaĹşnik
+  snapshot()    = pcha snap jeĹ›li saveHistory ON lub wywoĹ‚ane manualnie
+  historyStep(d)= porusza wskaĹşnikiem i odtwarza snap
 
 EKSPORTY:
-  PNG              → bieżąca klatka canvasu
-  Klisza .png      → N klatek historii w siatce
-  Naświetlisza .png → N klatek lightweight blend
-  Film .webm       → historia zakres from..to, fps preset
-  Plik .tpx        → JSON; import czyta RAW sekcję
+  PNG              â†’ bieĹĽÄ…ca klatka canvasu
+  Klisza .png      â†’ N klatek historii w siatce
+  NaĹ›wietlisza .png â†’ N klatek lightweight blend
+  Film .webm       â†’ historia zakres from..to, fps preset
+  Plik .tpx        â†’ JSON; import czyta RAW sekcjÄ™
 
 NIEZMIENNIKI:
-  max MAX_CH TPX na scenę (guard w addNode)
+  max MAX_CH TPX na scenÄ™ (guard w addNode)
   clampWords() chroni GPU przed overflow MAX_PTS
-  rafałEnabled=false → randomizeAll() pomija node (R global); / PRZEŹWIJ zawsze działa
-═══════════════════════════════════════════════════════════════════════
+  rafaĹ‚Enabled=false â†’ randomizeAll() pomija node (R global); / PRZEĹąWIJ zawsze dziaĹ‚a
+â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 -->
 <style>
-/* ═══════════════════════════════════════════════════════════════════════
- * TEMPOLUX STUDIO — CSS 2.0
+/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+ * TEMPOLUX STUDIO â€” CSS 2.0
  * system 20 / 40 / 240 / 320
  * bez zmian logiki JS
- * ═══════════════════════════════════════════════════════════════════════ */
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
 
 :root {
   /* grid */
   --ui-unit: 20px;
+  --ui-cols: 16;
   --ui-panel-w: calc(var(--ui-unit) * 16);  /* 320 */
   --ui-slot-1: var(--ui-unit);              /* 20  */
   --ui-slot-2: calc(var(--ui-unit) * 2);    /* 40  */
+  --ui-slot-14: calc(var(--ui-unit) * 14);  /* 280 */
   --ui-slot-12: calc(var(--ui-unit) * 12);  /* 240 */
+  --ui-row-grid: var(--ui-slot-2) var(--ui-slot-1) var(--ui-slot-12) var(--ui-slot-1);
   --ui-row-h: var(--ui-unit);
   --ui-radius: 2px;
   --ui-radius-lg: 4px;
@@ -236,7 +239,7 @@ NIEZMIENNIKI:
   --row-kb-border: var(--border-kb);
 }
 
-/* ── reset ───────────────────────────────────────────────────────────── */
+/* â”€â”€ reset â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 html,
 body {
   margin: 0;
@@ -253,12 +256,14 @@ canvas {
   cursor: crosshair;
 }
 
-/* ── hud shell ───────────────────────────────────────────────────────── */
+/* â”€â”€ hud shell â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .hud {
   position: fixed;
   left: 4px;
   top: 4px;
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--ui-panel-w);
+  width: calc(var(--ui-panel-w) + 8px);
   padding: 4px;
   max-height: calc(100vh - 24px);
   overflow: hidden;
@@ -274,34 +279,36 @@ canvas {
   pointer-events: none;
 }
 
-/* ── layout ──────────────────────────────────────────────────────────── */
+/* â”€â”€ layout â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .col {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
+  display: grid;
+  grid-template-columns: var(--ui-panel-w);
+  width: var(--ui-panel-w);
   gap: 0;
   padding: 0;
   background: transparent;
 }
 
 .col--single {
-  width: 100%;
+  width: var(--ui-panel-w);
 }
 
 .col-scroll {
-  flex: 1;
+  display: grid;
+  align-content: start;
+  width: var(--ui-panel-w);
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
 }
 
 .group {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-auto-rows: var(--ui-row-h);
   padding-bottom: 4px;
 }
 
-/* ── generic row component ───────────────────────────────────────────── */
+/* â”€â”€ generic row component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .row,
 .ph {
   --row-bg: var(--bg-row);
@@ -312,11 +319,13 @@ canvas {
   --row-kb-col: rgba(255,255,255,0.70);
   --row-kb-border: var(--border-kb);
 
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--ui-row-grid);
   align-items: center;
+  width: var(--ui-panel-w);
+  min-width: var(--ui-panel-w);
   height: var(--ui-row-h);
   min-height: var(--ui-row-h);
-  flex-shrink: 0;
   padding: 0;
   cursor: default;
   background: var(--row-bg);
@@ -349,19 +358,20 @@ canvas {
   opacity: 0.28;
 }
 
-/* ── row anatomy ─────────────────────────────────────────────────────── */
+/* â”€â”€ row anatomy â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .row-keys {
-  width: var(--ui-slot-2);
-  min-width: var(--ui-slot-2);
+  grid-column: 1;
   height: var(--ui-row-h);
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, var(--ui-slot-1));
   align-items: center;
+  justify-items: center;
   gap: 0;
-  flex-shrink: 0;
+  overflow: hidden;
 }
 
 .row-lbl {
-  flex: 1;
+  grid-column: 2;
   min-width: 0;
   padding-left: 2px;
   color: var(--row-label-col);
@@ -372,12 +382,13 @@ canvas {
 }
 
 .row-val {
-  min-width: var(--ui-slot-12);
-  width: var(--ui-slot-12);
+  grid-column: 3;
+  min-width: 0;
+  width: auto;
+  padding-right: 2px;
   color: var(--row-value-col);
   text-align: right;
   white-space: nowrap;
-  flex-shrink: 0;
   font-size: 1em;
   box-sizing: border-box;
 }
@@ -387,14 +398,14 @@ canvas {
 }
 
 .row-icon {
-  width: var(--ui-slot-1);
-  min-width: var(--ui-slot-1);
+  grid-column: 4;
+  width: auto;
+  min-width: 0;
   height: var(--ui-row-h);
-  display: flex;
+  display: grid;
   align-items: center;
-  justify-content: center;
+  justify-items: center;
   padding: 0;
-  flex-shrink: 0;
   color: var(--row-icon-col);
   text-align: center;
   font-size: var(--font-size-sm);
@@ -407,7 +418,7 @@ canvas {
   text-decoration-thickness: 2px;
 }
 
-/* ── title / panel-head rows ─────────────────────────────────────────── */
+/* â”€â”€ title / panel-head rows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .row--title,
 .ph {
   background: var(--bg-title);
@@ -444,16 +455,16 @@ canvas {
   --row-kb-border: var(--border-kb);
 }
 
-/* ── key badges ──────────────────────────────────────────────────────── */
+/* â”€â”€ key badges â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .kb {
-  display: inline-flex;
+  display: grid;
   align-items: center;
   justify-content: center;
+  width: var(--ui-slot-1);
   min-width: var(--ui-slot-1);
   height: var(--ui-slot-1);
-  padding: 0 4px;
+  padding: 0;
   box-sizing: border-box;
-  flex-shrink: 0;
 
   border: 1px solid var(--row-kb-border);
   border-radius: var(--ui-radius-lg);
@@ -475,11 +486,10 @@ canvas {
   width: var(--ui-slot-2);
   min-width: var(--ui-slot-2);
   height: var(--ui-slot-1);
-  display: inline-flex;
+  display: grid;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  flex-shrink: 0;
 
   border: 1px solid var(--border-dim);
   border-radius: var(--ui-radius);
@@ -491,14 +501,14 @@ canvas {
 
 .kb--char,
 .kb-char {
-  display: inline-flex;
+  display: grid;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 16px;
+  justify-content: center;
+  width: var(--ui-slot-1);
+  min-width: var(--ui-slot-1);
   height: var(--ui-slot-1);
-  padding: 0 8px 0 0;
+  padding: 0;
   box-sizing: border-box;
-  flex-grow: 1;
 
   border: none;
   background: transparent;
@@ -518,25 +528,22 @@ canvas {
   background-clip: padding-box;
 }
 
-/* ── filler / placeholder slots ──────────────────────────────────────── */
+/* â”€â”€ filler / placeholder slots â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .zaslepka {
-  display: inline-flex;
-  width: var(--ui-slot-1);
-  min-width: var(--ui-slot-1);
+  display: block;
+  width: 100%;
   height: var(--ui-slot-1);
-  flex-shrink: 0;
   background: transparent;
 }
 
-/* ── lock badge ──────────────────────────────────────────────────────── */
+/* â”€â”€ lock badge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .lk {
-  display: inline-flex;
+  display: grid;
   align-items: center;
   justify-content: center;
   width: var(--ui-slot-1);
   height: var(--ui-slot-1);
   margin-left: 0;
-  flex-shrink: 0;
   user-select: none;
   box-sizing: border-box;
 
@@ -552,15 +559,19 @@ canvas {
   color: rgba(255,255,255,.95);
 }
 
-/* ── row variants ────────────────────────────────────────────────────── */
+/* â”€â”€ row variants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
-/* button row = 40 + 240 + hidden value/icon feel */
+/* button row = 40 + 280 */
+.row--btn {
+  grid-template-columns: var(--ui-slot-2) var(--ui-slot-14);
+}
+
 .row--btn .row-keys {
-  width: var(--ui-slot-2);
-  min-width: var(--ui-slot-2);
+  grid-column: 1;
 }
 
 .row--btn .row-lbl {
+  grid-column: 2;
   text-align: center;
   color: var(--txt-base);
   letter-spacing: 0.05em;
@@ -609,14 +620,20 @@ canvas {
 }
 
 /* layer rows */
+.row--layer {
+  grid-template-columns: var(--ui-slot-2) var(--ui-slot-12) var(--ui-slot-2);
+}
+
 .row--layer .row-val {
   display: none;
 }
 
 .row--layer .row-icon {
-  width: var(--ui-slot-2);
-  min-width: var(--ui-slot-2);
-  display: flex;
+  grid-column: 3;
+  display: grid;
+  grid-template-columns: repeat(2, var(--ui-slot-1));
+  align-items: center;
+  justify-items: center;
   gap: 0;
   padding: 0;
 }
@@ -624,10 +641,9 @@ canvas {
 .vis-icon {
   width: var(--ui-slot-1);
   height: var(--ui-slot-1);
-  display: flex;
+  display: grid;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
@@ -644,14 +660,19 @@ canvas {
   opacity: 1;
 }
 
+.row-keys .kb--wide {
+  grid-column: 1 / span 2;
+}
+
 /* separator */
 .row-sep {
+  display: block;
+  width: var(--ui-panel-w);
   height: var(--ui-row-h);
-  flex-shrink: 0;
   opacity: 0;
 }
 
-/* ── scrollbar ───────────────────────────────────────────────────────── */
+/* â”€â”€ scrollbar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 ::-webkit-scrollbar {
   width: 6px;
 }
@@ -692,7 +713,7 @@ function resize() {
 resize();
 window.addEventListener("resize", resize);
 
-// ── WebGPU init ────────────────────────────────────────────────────────
+// â”€â”€ WebGPU init â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const adapter = await navigator.gpu.requestAdapter();
 const device  = await adapter.requestDevice({ requiredLimits: {
   maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
@@ -702,7 +723,7 @@ const context = canvas.getContext("webgpu");
 const format  = navigator.gpu.getPreferredCanvasFormat();
 context.configure({ device, format, alphaMode: "premultiplied", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 
-// ── Utils ──────────────────────────────────────────────────────────────
+// â”€â”€ Utils â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function mulberry32(a) {
   return function() {
     let t = a += 0x6D2B79F5;
@@ -735,7 +756,7 @@ function genPalColors(seed) {
   };
 }
 
-// Stream base colors (LUT) — used for colMode "Hue" so each stream has a stable identity.
+// Stream base colors (LUT) â€” used for colMode "Hue" so each stream has a stable identity.
 // Values are in 0..1 RGB.
 const STREAM_HUE_LUT = [
   [0.94, 0.20, 0.20], // red
@@ -755,7 +776,7 @@ function hueGradientFromBase(rgb) {
   return { h0: dark, h1: mid, h2: hi };
 }
 
-// ── TPX Machine (bit generator) ────────────────────────────────────────
+// â”€â”€ TPX Machine (bit generator) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class TPXMachine {
   constructor(seed) {
     let r = mulberry32(seed);
@@ -787,22 +808,22 @@ class TPXMachine {
   }
 }
 
-// PI generator — BBP formula gives hex digits of π; we emit each bit of each hex digit
+// PI generator â€” BBP formula gives hex digits of Ď€; we emit each bit of each hex digit
 class PIGenerator {
   constructor() { this._cache = PIGenerator._precompute(4096); this._pos = 0; }
   static _precompute(nBits) {
-    // Use stored approximation: compute π via Machin series to enough precision
+    // Use stored approximation: compute Ď€ via Machin series to enough precision
     // We work in integer arithmetic scaled by 2^53
-    // Simpler: use known π bits via BPP mod-1 extraction for consecutive bits
+    // Simpler: use known Ď€ bits via BPP mod-1 extraction for consecutive bits
     // Even simpler for our purposes: use JS to compute enough digits and pack bits
     const bits = [];
-    // π in binary via the standard: compute with sufficient BigInt precision
-    // Use 4*arctan(1) via Leibniz is too slow; use Machin: π/4 = 4*arctan(1/5) - arctan(1/239)
+    // Ď€ in binary via the standard: compute with sufficient BigInt precision
+    // Use 4*arctan(1) via Leibniz is too slow; use Machin: Ď€/4 = 4*arctan(1/5) - arctan(1/239)
     function arctan_series(x_inv, terms) {
       // returns array of bits for arctan(1/x_inv) * 4 scaled to bigint
       // We'll just use a Float64 array of bits pre-extracted
     }
-    // Practical: use known π hex digits (first 2048) and unpack to bits
+    // Practical: use known Ď€ hex digits (first 2048) and unpack to bits
     const PI_HEX = '243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89452821E638D01377BE5466CF34E90C6CC0AC29B7C97C50DD3F84D5B5B54709179216D5D98979FB1BD1310BA698DFB5AC2FFD72DBD01ADFB7B8E1AFED6A267E96BA7C9045F12C7F9924A19947B3916CF70801F2E2858EFC16636920D871574E69A458FEA3F4933D7E0D95748F728EB658718BCD5882154AEE7B54A41DC25A59B59C30D5392AF26013C5D1B023286085F0CA417918B8DB38EF8E79DCB0603A180E6C9E0E8BB01E8A3ED71577C1BD314B2778AF2FDA55605C60E65525F3AA55AB945748986263E8144055CA396A2AAB10B6B4CC5C341141E8CEA15486AF7C72E993B3EE1411636FBC2A2BA9C55D741831F6CE5C3E169B87931EAFD6BA336C274427651D239D66332EA92EB5AA4A4B23082630C90C29EDE1F7F57D4E19272D5159D6D21C00010EAD4F7F1B2F01054FC9F5660EEB7B9C16A000000';
     for (let i = 0; i < PI_HEX.length && bits.length < nBits; i++) {
       const nibble = parseInt(PI_HEX[i], 16);
@@ -813,34 +834,34 @@ class PIGenerator {
   step() { return this._cache[this._pos++ % this._cache.length]; }
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // ECS DATA
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-// ── User-configurable memory budget ───────────────────────────────────
+// â”€â”€ User-configurable memory budget â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Presets: 256k / 512k / 1M / 2M pts per channel
 // Changing this reinitializes the full GPU pipeline (shaders are recompiled).
 const PTS_PRESETS = [262144, 524288, 1048576, 2097152, 8388608];
 const PTS_LABELS  = ['256k', '512k', '1M', '2M', '8M'];
-let MAX_PTS = 1048576; // default 1M — safe for most machines
-const MAX_CH = 32;         // max channels (TPX nodes) — controls GPU slot arrays
+let MAX_PTS = 1048576; // default 1M â€” safe for most machines
+const MAX_CH = 32;         // max channels (TPX nodes) â€” controls GPU slot arrays
 let GPU_INITIALIZED = false;
 
-// ── Eksport: stałe ────────────────────────────────────────────────────
+// â”€â”€ Eksport: staĹ‚e â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const KLISZA_N   = 64;      // ostatnich 64 klatek historii
-const KLISZA_OUT = 2048;    // 2048×2048 px, siatka 8×8
+const KLISZA_OUT = 2048;    // 2048Ă—2048 px, siatka 8Ă—8
 const NASWIETLISZA_N = 64;  // ostatnich 64 klatek historii
-const NAGRANIE_FPS   = 24;  // klatkaż wideo
+const NAGRANIE_FPS   = 24;  // klatkaĹĽ wideo
 const lists = {
   hyper: ['Grid', 'Smear'],
   grav:   ['Globalna', 'Lokalna'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
   draw:   ['Linie', 'Punkty', 'Plusy', '0/1'],
-  col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'XYZ'],
+  col:    ['NapiÄ™cie', 'Paleta', 'SzaroĹ›Ä‡', 'MĹ‚otek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'XYZ'],
   blend:  ['Alfa', 'Add', 'Multiply', 'Screen', 'Min', 'Max'],
-  shape:  ['Brak', 'Koło', 'Linia', 'Trójkąt', 'Kwadrat', 'Pięciokąt', 'Sześciokąt', 'Siedmiokąt', 'Ośmiokąt', 'Dziewięciokąt', 'Dziesięciokąt', 'Jedenastokąt', 'Dwunastokąt'],
-  ltype:  ['Wolny', 'Ściana', 'Dziura'],
-  bg:     ['Czarne', 'Białe', 'Trans', 'Losowe'],
+  shape:  ['Brak', 'KoĹ‚o', 'Linia', 'TrĂłjkÄ…t', 'Kwadrat', 'PiÄ™ciokÄ…t', 'SzeĹ›ciokÄ…t', 'SiedmiokÄ…t', 'OĹ›miokÄ…t', 'DziewiÄ™ciokÄ…t', 'DziesiÄ™ciokÄ…t', 'JedenastokÄ…t', 'DwunastokÄ…t'],
+  ltype:  ['Wolny', 'Ĺšciana', 'Dziura'],
+  bg:     ['Czarne', 'BiaĹ‚e', 'Trans', 'Losowe'],
   mirror: ['nie', 'X', 'XY', 'Kald'],
   rama:   ['Wolny', 'Odbicie', 'Dziura'],
   expFps:    ['12', '24', '30', '60'],
@@ -1042,13 +1063,13 @@ const PROP_DEF = {
   words:   { lbl:'tempa',      step:1, min:1, keys:['4','5'] },
   steps:   { lbl:'luxy',    step:10, min:1, keys:['6','7'] },
   stepLen: { lbl:'krok',     step:0.001, format:v=>v.toFixed(4), keys:['s','w'] },
-  angle:   { lbl:'kąt',      step:1, format:v=>v.toFixed(1)+'°', keys:['8','9'] },
-  twist:   { lbl:'skręt',    type:'bool', keys:['q'] },
-  resetH:  { lbl:'rekąt',    type:'bool', keys:['w'] },
+  angle:   { lbl:'kÄ…t',      step:1, format:v=>v.toFixed(1)+'Â°', keys:['8','9'] },
+  twist:   { lbl:'skrÄ™t',    type:'bool', keys:['q'] },
+  resetH:  { lbl:'rekÄ…t',    type:'bool', keys:['w'] },
   pulsar:  { lbl:'pulsar',   type:'bool', keys:['e'] },
   x:       { lbl:'poz X',    step:0.01, format:v=>v.toFixed(3), keys:[] },
   y:       { lbl:'poz Y',    step:0.01, format:v=>v.toFixed(3), keys:[] },
-  head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[] },
+  head:    { lbl:'obrĂłt',    step:45, format:v=>v.toFixed(1)+'Â°', keys:[] },
   drawMode:{ lbl:'rysuj',    type:'list', opts:lists.draw, keys:['r'] },
   colMode: { lbl:'kolor',    type:'list', opts:lists.col,  keys:['t'] },
   blend:   { lbl:'blend',    type:'list', opts:lists.blend, keys:['y'] },
@@ -1058,12 +1079,12 @@ const PROP_DEF = {
   shape:   { lbl:'forma',    type:'list', opts:lists.shape, keys:['c'] },
   ltype:   { lbl:'granica',  type:'list', opts:lists.ltype, keys:['v'] },
   //   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
-  limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
-  limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
-  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','d'] },
+  limitA:  { lbl:'wielkoĹ›Ä‡ X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
+  limitB:  { lbl:'wielkoĹ›Ä‡ Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
+  gravStr: { lbl:'siĹ‚a',     step:0.01, format:v=>v.toFixed(3), keys:['s','d'] },
   iShape:  { lbl:'forma',   type:'list', opts:lists.shape, keys:['j'] },
   iLtype:  { lbl:'granica', type:'list', opts:lists.ltype, keys:['n'] },
-  iLimitA: { lbl:'promień', step:0.1, min:0, max:8, format:v=>v.toFixed(3), keys:['k','l'] },
+  iLimitA: { lbl:'promieĹ„', step:0.1, min:0, max:8, format:v=>v.toFixed(3), keys:['k','l'] },
 };
 
 // NODE_PROPS: '_sep_X' = group separator (triggers group switch during param registration)
@@ -1076,7 +1097,7 @@ const NODE_PROPS = {
 };
 
 const NODE_GROUP_META = {
-  raf: { label:'RAFAŁ inspiruje', order:100 },
+  raf: { label:'RAFAĹ inspiruje', order:100 },
   mat: { label:'',                order:200 },
   pos: { label:'',                order:300 },
 };
@@ -1120,14 +1141,14 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.amandaG', key:'amandaG', label:'ciężar amandy', valueType:'number',
+      id:'scene.amandaG', key:'amandaG', label:'ciÄ™ĹĽar amandy', valueType:'number',
       hotkeys:{ key2:['u','p'] }, group:'scene.physics', order:110, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.amandaG,
       write: (ctx, v) => { ctx.scene.sim.amandaG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.mouseGrav', key:'mouseGrav', label:'ciężar myszy', valueType:'number',
+      id:'scene.mouseGrav', key:'mouseGrav', label:'ciÄ™ĹĽar myszy', valueType:'number',
       hotkeys:{ key2:['j','k'] }, group:'scene.physics', order:120, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.mouseGrav,
       write: (ctx, v) => { ctx.scene.sim.mouseGrav = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
@@ -1141,7 +1162,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.entropyG', key:'entropyG', label:'ciężar entropii', valueType:'number',
+      id:'scene.entropyG', key:'entropyG', label:'ciÄ™ĹĽar entropii', valueType:'number',
       hotkeys:{ key2:['n','m'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.entropyG,
       write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
@@ -1162,7 +1183,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
-      id:'scene.bgMode', key:'bgMode', label:'tło', valueType:'list',
+      id:'scene.bgMode', key:'bgMode', label:'tĹ‚o', valueType:'list',
       hotkeys:{ key:'t' }, group:'scene.render', order:120, options: lists.bg,
       read: ctx => ctx.scene.bgMode,
       write: (ctx, v) => { ctx.scene.bgMode = v; if (v === 3) ctx.scene.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); },
@@ -1176,15 +1197,15 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
-      id:'scene.sceneRot', key:'sceneRot', label:'obrót', valueType:'number',
-      hotkeys:{ key:'o' }, group:'scene.render', order:140, step:45, format:v=>`${Math.round(v)}°`,
+      id:'scene.sceneRot', key:'sceneRot', label:'obrĂłt', valueType:'number',
+      hotkeys:{ key:'o' }, group:'scene.render', order:140, step:45, format:v=>`${Math.round(v)}Â°`,
       read: ctx => ctx.scene.sceneRot,
       write: (ctx, v) => { ctx.scene.sceneRot = ((v % 360) + 360) % 360; syncECS(false); },
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
       id:'scene.fieldStr', key:'fieldStr', label:'temperatura', valueType:'number',
-      hotkeys:{ key2:['[',']'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
+      hotkeys:{ key2:['[',']'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' â—Ź':'nie',
       read: ctx => ctx.scene.fieldStr,
       write: (ctx, v) => { ctx.scene.fieldStr = +v.toFixed(3); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
@@ -1204,7 +1225,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'hard' }
     },
     {
-      id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'stała zmiany $', valueType:'number',
+      id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'staĹ‚a zmiany $', valueType:'number',
       hotkeys:{ key2:['1','2'] }, group:'system.logic', order:110, step:1, min:1, max:240, format:v=>`${Math.round(v)} STANY`,
       read: () => TLX_PHYS.pairDistUnitFrames,
       write: (ctx, v) => { TLX_PHYS.pairDistUnitFrames = Math.round(v); tlxMarkPairPhysicsDirty(false); },
@@ -1307,7 +1328,7 @@ function tlxRegisterCoreParams() {
     }
   }
 
-  tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
+  tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'PamiÄ™Ä‡',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
   tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
@@ -1349,7 +1370,7 @@ function tlxRegisterUiArchitecture() {
       write: (ctx, v) => { state.exportCfg.nagranie.fpsIdx = v; },
     },
     {
-      id:'export.nagranie.from', key:'from', label:'początkowy snap', valueType:'number',
+      id:'export.nagranie.from', key:'from', label:'poczÄ…tkowy snap', valueType:'number',
       group:'export.nagranie', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => Math.max(0, state.exportCfg.nagranie.from ?? 0),
       write: (ctx, v) => {
@@ -1360,7 +1381,7 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.nagranie.to', key:'to', label:'końcowy snap', valueType:'number',
+      id:'export.nagranie.to', key:'to', label:'koĹ„cowy snap', valueType:'number',
       group:'export.nagranie', order:120, step:1, min:0, hotkeys:{ key2:['5','6'] },
       read: () => state.exportCfg.nagranie.to < 0 ? historyIdx : Math.min(state.exportCfg.nagranie.to, Math.max(0, historyIdx)),
       write: (ctx, v) => {
@@ -1371,33 +1392,33 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.klisza.framesIdx', key:'framesIdx', label:'klatek łącznie', valueType:'list',
+      id:'export.klisza.framesIdx', key:'framesIdx', label:'klatek Ĺ‚Ä…cznie', valueType:'list',
       group:'export.klisza', order:100, options: lists.expFrames, hotkeys:{ key2:['1','2'] },
       read: () => state.exportCfg.klisza.framesIdx,
       write: (ctx, v) => { state.exportCfg.klisza.framesIdx = v; },
     },
     {
-      id:'export.klisza.to', key:'to', label:'końcowy snap', valueType:'number',
+      id:'export.klisza.to', key:'to', label:'koĹ„cowy snap', valueType:'number',
       group:'export.klisza', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.klisza.to < 0 ? historyIdx : Math.min(state.exportCfg.klisza.to, Math.max(0, historyIdx)),
       write: (ctx, v) => { state.exportCfg.klisza.to = Math.round(v); },
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.naswietlisza.framesIdx', key:'framesIdx', label:'klatek łącznie', valueType:'list',
+      id:'export.naswietlisza.framesIdx', key:'framesIdx', label:'klatek Ĺ‚Ä…cznie', valueType:'list',
       group:'export.naswietlisza', order:100, options: lists.expFrames, hotkeys:{ key2:['1','2'] },
       read: () => state.exportCfg.naswietlisza.framesIdx,
       write: (ctx, v) => { state.exportCfg.naswietlisza.framesIdx = v; },
     },
     {
-      id:'export.naswietlisza.to', key:'to', label:'końcowy snap', valueType:'number',
+      id:'export.naswietlisza.to', key:'to', label:'koĹ„cowy snap', valueType:'number',
       group:'export.naswietlisza', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.naswietlisza.to < 0 ? historyIdx : Math.min(state.exportCfg.naswietlisza.to, Math.max(0, historyIdx)),
       write: (ctx, v) => { state.exportCfg.naswietlisza.to = Math.round(v); },
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.eksport.from', key:'from', label:'początkowy snap', valueType:'number',
+      id:'export.eksport.from', key:'from', label:'poczÄ…tkowy snap', valueType:'number',
       group:'export.eksport', order:100, step:1, min:0, hotkeys:{ key2:['1','2'] },
       read: () => Math.max(0, state.exportCfg.eksport.from ?? 0),
       write: (ctx, v) => {
@@ -1408,7 +1429,7 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.eksport.to', key:'to', label:'końcowy snap', valueType:'number',
+      id:'export.eksport.to', key:'to', label:'koĹ„cowy snap', valueType:'number',
       group:'export.eksport', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.eksport.to < 0 ? historyIdx : Math.min(state.exportCfg.eksport.to, Math.max(0, historyIdx)),
       write: (ctx, v) => {
@@ -1419,7 +1440,7 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.import.from', key:'from', label:'początkowy snap', valueType:'number',
+      id:'export.import.from', key:'from', label:'poczÄ…tkowy snap', valueType:'number',
       group:'export.import', order:100, step:1, min:0, hotkeys:{ key2:['1','2'] },
       read: () => Math.max(0, state.exportCfg.import.from ?? 0),
       write: (ctx, v) => {
@@ -1430,7 +1451,7 @@ function tlxRegisterUiArchitecture() {
       format: v => String(Math.round(v) + 1),
     },
     {
-      id:'export.import.to', key:'to', label:'końcowy snap', valueType:'number',
+      id:'export.import.to', key:'to', label:'koĹ„cowy snap', valueType:'number',
       group:'export.import', order:110, step:1, min:0, hotkeys:{ key2:['3','4'] },
       read: () => state.exportCfg.import.to < 0 ? historyIdx : Math.min(state.exportCfg.import.to, Math.max(0, historyIdx)),
       write: (ctx, v) => {
@@ -1498,7 +1519,7 @@ function tlxRegisterUiArchitecture() {
       { type:'action', label:'Tempolux', value:'', _isTitle:true, noLR:true, act:'noop' },
       { type:'action', key:'h', label:'HOWAJ interfejs', value:'', noLR:true, act:'hud', _isButton:true },
       { type:'toggle', key:'i', label:'inwestygacja', get:()=>state.showGrid, set:v=>{ state.showGrid=!!v; syncECS(false); } },
-      { type:'toggle', key:'y', label:'zapisuj historię', get:()=>state.saveHistory, set:v=>{ state.saveHistory=!!v; } },
+      { type:'toggle', key:'y', label:'zapisuj historiÄ™', get:()=>state.saveHistory, set:v=>{ state.saveHistory=!!v; } },
       { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
       { type:'action', key:',', label:'SNAP do historii', value:'', noLR:true, act:'snap', _isButton:true },
       { type:'nav', key:'e', label:'EKSPORTY i importy', value:'', ctx:{type:'eksporty'}, _isButton:true },
@@ -1511,14 +1532,14 @@ function tlxRegisterUiArchitecture() {
     label:'Nodes',
     order:20,
     buildRows: (ctx) => {
-      const rows = [{ type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' }];
+      const rows = [{ type:'action', key:'1', info:{char:'âś»',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' }];
       for (const t of ['tpx']) {
         const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
         if (!idxs.length) continue;
         rows.push(...idxs.map(ni => {
           const n = ecs.nodes[ni];
           const dId = getDisplayId(n);
-          const typeGlyph = '✻';
+          const typeGlyph = 'âś»';
           const typeColor = 'var(--col-tpx)';
           const front = (n.colors) ? { type:'thumb', html:tpxBadge(n) }
             : { type:'key', text:dId, ktype:t, info:{char:typeGlyph, color:typeColor} };
@@ -1537,7 +1558,7 @@ function tlxRegisterUiArchitecture() {
     label:'Root actions',
     order:30,
     buildRows: () => [
-      { type:'action', key:'r', label:'RAFAŁ inspiruje', value:'', noLR:true, act:'random', _isButton:true },
+      { type:'action', key:'r', label:'RAFAĹ inspiruje', value:'', noLR:true, act:'random', _isButton:true },
     ]
   });
   tlxRegGroup({
@@ -1547,7 +1568,7 @@ function tlxRegisterUiArchitecture() {
     order:5,
     buildRows: () => [
       { type:'action', label:'Ustawienia systemu', value:'', _isTitle:true, noLR:true, act:'noop' },
-      { type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' },
+      { type:'nav', pop:true, key:'Escape', label:'WRĂ“Ä†', value:'' },
     ]
   });
 
@@ -1563,7 +1584,7 @@ function tlxRegisterUiArchitecture() {
       { type:'nav',    key:'2', label:'DO PLIKU .tpx',        value:'', ctx:{type:'export', act:'eksport'},      _isButton:true },
       { type:'action', key:'3', label:'DO OBRAZU .png',       value:state.exportPct??'', hl:state.exportPct!==null, noLR:true, act:'exportpng', _isButton:true },
       { type:'nav',    key:'4', label:'DO KLISZY .png',       value:'', ctx:{type:'export', act:'klisza'},       _isButton:true },
-      { type:'nav',    key:'5', label:'DO NAŚWIETLISZY .png', value:'', ctx:{type:'export', act:'naswietlisza'}, _isButton:true },
+      { type:'nav',    key:'5', label:'DO NAĹšWIETLISZY .png', value:'', ctx:{type:'export', act:'naswietlisza'}, _isButton:true },
       { type:'nav',    key:'6', label:'DO FILMU .webm',       value:'', ctx:{type:'export', act:'nagranie'},     _isButton:true },
     ]
   });
@@ -1576,41 +1597,41 @@ function tlxRegisterUiArchitecture() {
     buildRows: (ctx) => {
       const n = ctx.node;
       if (!n) return [];
-      const rafał = n.props?.rafałEnabled !== false;
+      const rafaĹ‚ = n.props?.rafaĹ‚Enabled !== false;
       const tpxColor = 'var(--col-tpx)';
       return [
-        { type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' },
-        // ── Node identity row ────────────────────────────────────────────
+        { type:'nav', pop:true, key:'Escape', label:'WRĂ“Ä†', value:'' },
+        // â”€â”€ Node identity row â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         { type:'action',
           front:{ type:'thumb', html:tpxBadge(n) },
           label: n.name, value:'', hl:true, act:'rename', noLR:true },
-        // ── P = pokaż (visibility) ───────────────────────────────────────
+        // â”€â”€ P = pokaĹĽ (visibility) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         { type:'toggle', key:'p',
-          front:{ type:'char', text:'✻', color: n.active ? tpxColor : 'var(--txt-mute)' },
-          label:'pokaż',
+          front:{ type:'char', text:'âś»', color: n.active ? tpxColor : 'var(--txt-mute)' },
+          label:'pokaĹĽ',
           get: () => n.active,
           set: v => { snapshot(); n.active = !!v; syncECS(true); },
           snapH: false },
-        // ── L = rafał inspiruje (per-node global randomize gate) ─────────
+        // â”€â”€ L = rafaĹ‚ inspiruje (per-node global randomize gate) â”€â”€â”€â”€â”€â”€â”€â”€â”€
         { type:'toggle', key:'l',
-          front:{ type:'char', text:'L', color: rafał ? 'var(--col-random)' : 'var(--txt-mute)' },
-          label:'rafał inspiruje',
-          get: () => n.props.rafałEnabled !== false,
-          set: v => { snapshot(); n.props.rafałEnabled = !!v; renderUI(); },
+          front:{ type:'char', text:'L', color: rafaĹ‚ ? 'var(--col-random)' : 'var(--txt-mute)' },
+          label:'rafaĹ‚ inspiruje',
+          get: () => n.props.rafaĹ‚Enabled !== false,
+          set: v => { snapshot(); n.props.rafaĹ‚Enabled = !!v; renderUI(); },
           snapH: true },
-        // ── / = PRZEŹWIJ (direct randomize, always works) ────────────────
+        // â”€â”€ / = PRZEĹąWIJ (direct randomize, always works) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         { type:'action', key:'/',
           front:{ type:'char', text:'/', color:'var(--txt-base)' },
-          label:`PRZEŹWIJ ${n.name}`, value:'', noLR:true, act:'rename', _isButton:true },
+          label:`PRZEĹąWIJ ${n.name}`, value:'', noLR:true, act:'rename', _isButton:true },
       ];
     }
   });
   // ui.node.meta absorbed into ui.node.shell
-  // Override node.tpx.raf to add RAFAŁ button header row
+  // Override node.tpx.raf to add RAFAĹ button header row
   tlxRegGroup({
     id:'node.tpx.raf',
     scope: TLX_SCOPES.NODE,
-    label:'RAFAŁ inspiruje',
+    label:'RAFAĹ inspiruje',
     order:100,
     buildRows: (ctx) => {
       const n = ctx.node;
@@ -1620,7 +1641,7 @@ function tlxRegisterUiArchitecture() {
       return [
         { type:'action', key:'r',
           front:{ type:'char', text:'R', color:'var(--col-random)' },
-          label:'RAFAŁ inspiruje', value:'', noLR:true, act:'randomNode', _isButton:true },
+          label:'RAFAĹ inspiruje', value:'', noLR:true, act:'randomNode', _isButton:true },
         ...tlxRowsFromParamIds(paramIds, { scope:TLX_SCOPES.NODE, node:n }),
       ];
     }
@@ -1671,8 +1692,8 @@ function tlxRegisterUiArchitecture() {
     buildRows: (ctx) => {
       const act = ctx.exportAct;
       const titles = { nagranie:'Do filmu .webm', klisza:'Do kliszy .png',
-                       naswietlisza:'Do naświetliszy .png', eksport:'Do pliku .tpx', import:'Z pliku .tpx' };
-      const rows = [{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }];
+                       naswietlisza:'Do naĹ›wietliszy .png', eksport:'Do pliku .tpx', import:'Z pliku .tpx' };
+      const rows = [{ type:'nav', pop:true, key:'Escape', label:'WRĂ“Ä†', value:'' }];
       if (act && titles[act]) rows.push({ type:'action', label:titles[act], value:'', _isTitle:true, noLR:true, act:'noop' });
       return rows;
     }
@@ -1702,7 +1723,7 @@ function tlxRegisterUiArchitecture() {
   });
 
   // override views with final architecture
-  // ── Schowane: widok kiedy HUD jest schowany (tylko przycisk HOWAJ) ─────
+  // â”€â”€ Schowane: widok kiedy HUD jest schowany (tylko przycisk HOWAJ) â”€â”€â”€â”€â”€
   tlxRegGroup({
     id:'ui.schowane',
     scope: TLX_SCOPES.UI,
@@ -1713,7 +1734,7 @@ function tlxRegisterUiArchitecture() {
     ]
   });
 
-  // ── Statystyki: camera (root) i system (ustawienia) ───────────────────
+  // â”€â”€ Statystyki: camera (root) i system (ustawienia) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   tlxRegGroup({
     id:'ui.stat.camera',
     scope: TLX_SCOPES.UI,
@@ -1766,7 +1787,7 @@ function tlxRowsFromParamIds(paramIds, ctxOverrides = {}) {
     .filter(Boolean);
 }
 
-// ── Default scene ──────────────────────────────────────────────────────
+// â”€â”€ Default scene â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 let idCounter = 100;
 function newId() { return 'n' + (idCounter++); }
 function syncIdCounterFromNodes(nodes) {
@@ -1785,27 +1806,27 @@ const ecs = {
   // UI: context stack + cursor. stack=[] means root.
   ui:{ stack:[], cursor:0 },
   nodes: [
-    { id:'n100', type:'tpx', active:true, name:'światło',
+    { id:'n100', type:'tpx', active:true, name:'Ĺ›wiatĹ‚o',
       props:{ bits:3, seed:1836311903, words:420, steps:1440, stepLen:0.018,
               angle:146, twist:true, resetH:false, pulsar:true,
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.05,
               lod:1, palSeed:1618033988, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true } },
-    { id:'n101', type:'tpx', active:true, name:'ożł',
+              iShape:0, iLtype:1, iLimitA:0.5, rafaĹ‚Enabled:true } },
+    { id:'n101', type:'tpx', active:true, name:'oĹĽĹ‚',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.102,
               angle:181, twist:false, resetH:false, pulsar:true,
               x:0.004285159977869449, y:0.40184125451817176, head:180,
               drawMode:3, colMode:0, blend:0, alpha:0.2,
               lod:1, palSeed:3052094410, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true } },
-    { id:'n102', type:'tpx', active:true, name:'coś',
+              iShape:0, iLtype:1, iLimitA:0.5, rafaĹ‚Enabled:true } },
+    { id:'n102', type:'tpx', active:true, name:'coĹ›',
       props:{ bits:3, seed:3051907830, words:420, steps:888, stepLen:0.02,
               angle:15, twist:true, resetH:false, pulsar:true,
               x:-1.778, y:0, head:180,
               drawMode:2, colMode:0, blend:1, alpha:0.08,
               lod:1, palSeed:2718281828, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true } },
+              iShape:0, iLtype:1, iLimitA:0.5, rafaĹ‚Enabled:true } },
 ],
 };
 syncIdCounterFromNodes(ecs.nodes);
@@ -1865,22 +1886,22 @@ const engine = {
   gravs:    Array.from({length:MAX_CH}, ()=>({active:false}))
 };
 
-// ══════════════════════════════════════════════════════════════════════
-// HISTORIA — taśma snapshotów, historyIdx = "teraz"
-// z/x = wstecz/naprzód; pan/zoom w snapie ale nie wyzwalają push
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// HISTORIA â€” taĹ›ma snapshotĂłw, historyIdx = "teraz"
+// z/x = wstecz/naprzĂłd; pan/zoom w snapie ale nie wyzwalajÄ… push
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 const HISTORY_MAX = 1991;
 const history = [];
 let   historyIdx = -1;
 let   historyLock = false;
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // EKSPORT ON-DEMAND
-// Zero RAM w tle. Renderujemy klatki z history[] na żądanie.
-// ══════════════════════════════════════════════════════════════════════
+// Zero RAM w tle. Renderujemy klatki z history[] na ĹĽÄ…danie.
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-// Hook w głównej pętli: gdy GPU skończy liczyć i wyrenderuje klatkę,
-// ten callback jest wywoływany raz, a potem zerowany.
+// Hook w gĹ‚Ăłwnej pÄ™tli: gdy GPU skoĹ„czy liczyÄ‡ i wyrenderuje klatkÄ™,
+// ten callback jest wywoĹ‚ywany raz, a potem zerowany.
 let captureResolve = null;
 function awaitNextIdle() {
   return new Promise(resolve => { captureResolve = resolve; });
@@ -1890,14 +1911,14 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 function setExportStatus(s) {
   state.exportPct = s;
-  // Szybki patch DOM bez pełnego re-renderu
+  // Szybki patch DOM bez peĹ‚nego re-renderu
   document.querySelectorAll('[data-expstatus]').forEach(el => {
     el.textContent = s ?? '';
   });
   if (s === null) renderUI();
 }
 
-// GPU readback bieżącej klatki jako ImageBitmap (spec-safe)
+// GPU readback bieĹĽÄ…cej klatki jako ImageBitmap (spec-safe)
 function captureFrameGPU(forceTransBg = false) {
   return new Promise((resolve, reject) => {
     const w = canvas.width, h = canvas.height;
@@ -1905,7 +1926,7 @@ function captureFrameGPU(forceTransBg = false) {
     const bpr  = Math.ceil(bpr0 / 256) * 256;
     const buf  = device.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
 
-    // Tymczasowo nadpisz bgMode jeśli chcemy transparent
+    // Tymczasowo nadpisz bgMode jeĹ›li chcemy transparent
     const savedBg = pArr[0];
     if (forceTransBg) { pArr[0] = 2; device.queue.writeBuffer(presUniBuf, 0, pArr); }
 
@@ -1938,7 +1959,7 @@ function captureFrameGPU(forceTransBg = false) {
   });
 }
 
-// Iteruje przez ostatnie N klatek historii, renderuje każdą i oddaje ImageBitmap[].
+// Iteruje przez ostatnie N klatek historii, renderuje kaĹĽdÄ… i oddaje ImageBitmap[].
 // Na koniec wraca do stanu sprzed eksportu.
 async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toIdx = -1) {
   const endIdx  = (toIdx < 0 || toIdx > historyIdx) ? historyIdx : toIdx;
@@ -1961,7 +1982,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
   return frames;
 }
 
-// ── Eksport PNG bieżącej klatki ─────────────────────────────────────────────
+// â”€â”€ Eksport PNG bieĹĽÄ…cej klatki â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function exportPNG() {
   if (state.exportPct !== null) return;
   const out = document.createElement('canvas');
@@ -1978,7 +1999,7 @@ function exportPNG() {
   });
 }
 
-// ── Klisza: auto-grid z N klatek historii, 2048×2048 ────────────────────────
+// â”€â”€ Klisza: auto-grid z N klatek historii, 2048Ă—2048 â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function kliszaGrid(N) {
   const cols = Math.ceil(Math.sqrt(N));
   const rows = Math.ceil(N / cols);
@@ -1998,7 +2019,7 @@ async function exportKlisza(cfg) {
     frames = await renderFramesFromHistory(nFrames, (done, total) => {
       setExportStatus(Math.round(done/total*90) + '%');
     }, false, toIdx);
-  } catch(err) { setExportStatus(null); alert('Błąd: ' + err.message); return; }
+  } catch(err) { setExportStatus(null); alert('BĹ‚Ä…d: ' + err.message); return; }
 
   const N = frames.length;
   const { cols, rows } = kliszaGrid(N);
@@ -2032,7 +2053,7 @@ async function exportKlisza(cfg) {
   }, 'image/png');
 }
 
-// ── Naświetlisza: 64 klatek, lighter blend, rozdzielczość viewportu ──────────
+// â”€â”€ NaĹ›wietlisza: 64 klatek, lighter blend, rozdzielczoĹ›Ä‡ viewportu â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function exportNaswietlisza(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
@@ -2047,7 +2068,7 @@ async function exportNaswietlisza(cfg) {
     frames = await renderFramesFromHistory(nFrames, (done, total) => {
       setExportStatus(Math.round(done/total*90) + '%');
     }, true, toIdx2);
-  } catch(err) { setExportStatus(null); alert('Błąd: ' + err.message); return; }
+  } catch(err) { setExportStatus(null); alert('BĹ‚Ä…d: ' + err.message); return; }
 
   const N = frames.length;
   if (!N) { setExportStatus(null); return; }
@@ -2057,12 +2078,12 @@ async function exportNaswietlisza(cfg) {
   out.width = W; out.height = H;
   const ctx = out.getContext('2d');
 
-  // Stos lighter (addytywne naświetlanie), bez tła
+  // Stos lighter (addytywne naĹ›wietlanie), bez tĹ‚a
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = 1 / Math.sqrt(N);
   for (const bmp of frames) { ctx.drawImage(bmp, 0, 0, bmp.width, bmp.height, 0, 0, W, H); bmp.close(); }
 
-  // Dodaj czarne tło pod spodem
+  // Dodaj czarne tĹ‚o pod spodem
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'destination-over';
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
@@ -2078,11 +2099,11 @@ async function exportNaswietlisza(cfg) {
   }, 'image/png');
 }
 
-// ── HiperNagranie: CAŁA historia, render live w viewporcie ───────────────────
+// â”€â”€ HiperNagranie: CAĹA historia, render live w viewporcie â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function exportNagranie(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
-  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder — użyj Chrome/Edge.'); return; }
+  if (!('MediaRecorder' in window)) { alert('Brak MediaRecorder â€” uĹĽyj Chrome/Edge.'); return; }
   snapshot();
 
   const cn       = cfg || state.exportCfg.nagranie;
@@ -2103,8 +2124,8 @@ async function exportNagranie(cfg) {
 
   setExportStatus('0/' + totalFrames); renderUI();
 
-  // Oddzielny canvas jako źródło streamu — generuje prawidłowe timestampy i duration
-  // Główny canvas renderuje cząstki live (user widzi), ten łapie każdą klatkę
+  // Oddzielny canvas jako ĹşrĂłdĹ‚o streamu â€” generuje prawidĹ‚owe timestampy i duration
+  // GĹ‚Ăłwny canvas renderuje czÄ…stki live (user widzi), ten Ĺ‚apie kaĹĽdÄ… klatkÄ™
   const outCanvas = document.createElement('canvas');
   outCanvas.width = W; outCanvas.height = H;
   const outCtx = outCanvas.getContext('2d', { alpha: false });
@@ -2134,19 +2155,19 @@ async function exportNagranie(cfg) {
     // Ostatnia klatka trzymana przez 1s
     setExportStatus('end...');
   } catch(err) {
-    // Wróć na ostatnią klatkę — żeby thumbnail wideo w systemie plików był z końca
+    // WrĂłÄ‡ na ostatniÄ… klatkÄ™ â€” ĹĽeby thumbnail wideo w systemie plikĂłw byĹ‚ z koĹ„ca
     historyRestore(savedIdx);
     await new Promise(r => setTimeout(r, 80));
     rec.stop(); 
     stream.getTracks().forEach(t => t.stop());
     await recDone.catch(()=>{});
-    applySnap(liveSnap, savedIdx); // Przywróć stan na błąd
+    applySnap(liveSnap, savedIdx); // PrzywrĂłÄ‡ stan na bĹ‚Ä…d
     setExportStatus(null);
-    alert('Błąd nagrania: ' + err.message);
+    alert('BĹ‚Ä…d nagrania: ' + err.message);
     return;
   }
 
-  applySnap(liveSnap, savedIdx); // Przywróć stan na sukces
+  applySnap(liveSnap, savedIdx); // PrzywrĂłÄ‡ stan na sukces
   rec.stop();
   await recDone;
   setExportStatus(null);
@@ -2184,8 +2205,8 @@ function snapshot(force=false) {
   historyIdx++;
   history[historyIdx] = historySnap();
 
-  // Stara przyszłość NIE jest czyszczona — zostaje jako boczna galeria
-  // Circular cap: gdy taśma za długa, wyrzucamy najstarsze
+  // Stara przyszĹ‚oĹ›Ä‡ NIE jest czyszczona â€” zostaje jako boczna galeria
+  // Circular cap: gdy taĹ›ma za dĹ‚uga, wyrzucamy najstarsze
   if (historyIdx >= HISTORY_MAX) {
     history.shift();
     historyIdx = HISTORY_MAX - 1;
@@ -2237,7 +2258,7 @@ function exportTpx(cfg) {
   const lines = [];
   lines.push('TEMPOLUX SESSION');
   lines.push('================');
-  lines.push(`historia: ${fTo - fFrom + 1} klatek (${fFrom+1}–${fTo+1} z ${maxIdx+1})`);
+  lines.push(`historia: ${fTo - fFrom + 1} klatek (${fFrom+1}â€“${fTo+1} z ${maxIdx+1})`);
   lines.push('');
 
   const snapToLines = (snap, idx) => {
@@ -2245,18 +2266,18 @@ function exportTpx(cfg) {
     const out = [];
     out.push(`=== KLATKA ${idx + 1} ===`);
     out.push(`[scena]`);
-    out.push(`tło: ${lists.bg[s.bgMode] ?? s.bgMode}`);
+    out.push(`tĹ‚o: ${lists.bg[s.bgMode] ?? s.bgMode}`);
     out.push(`mirror: ${lists.mirror[s.mirror] ?? s.mirror}`);
     out.push(`zoom: ${s.zoom}`);
     out.push(`panX: ${s.panX}  panY: ${s.panY}`);
-    out.push(`obrót: ${s.sceneRot}`);
+    out.push(`obrĂłt: ${s.sceneRot}`);
     out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
     out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
     out.push('');
 
     const nodes = JSON.parse(s.nodes);
     nodes.forEach(n => {
-      const dId = n.type.toUpperCase() + ' — ' + n.name;
+      const dId = n.type.toUpperCase() + ' â€” ' + n.name;
       out.push(`[${dId}]`);
       out.push(`typ: ${n.type}  aktywny: ${n.active ? 'TAK' : 'nie'}`);
       if (n.type === 'tpx') {
@@ -2264,14 +2285,14 @@ function exportTpx(cfg) {
         out.push(`algorytm: ${lists.bits[p.bits] ?? p.bits}`);
         out.push(`ziarno: ${p.seed}`);
         out.push(`luxy: ${p.words}  tempa: ${p.steps}  krok: ${p.stepLen}`);
-        out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
-        out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
+        out.push(`kÄ…t: ${p.angle}  skrÄ™t: ${p.twist ? 'TAK' : 'nie'}  rekÄ…t: ${p.resetH ? 'TAK' : 'nie'}`);
+        out.push(`pozX: ${p.x}  pozY: ${p.y}  obrĂłt: ${p.head}`);
         out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
         out.push(`blend: ${lists.blend[p.blend] ?? p.blend}  przezrok: ${p.alpha}  detal: ${p.lod}`);
         out.push(`paleta: ${p.palSeed}`);
       } else if (n.type === 'stx') {
-        // STX removed — gałąź migracyjna, nie odpali się dla nowych scen
-        out.push(`[stx — legacy]`);
+        // STX removed â€” gaĹ‚Ä…Ĺş migracyjna, nie odpali siÄ™ dla nowych scen
+        out.push(`[stx â€” legacy]`);
       }
       out.push('');
     });
@@ -2282,9 +2303,9 @@ function exportTpx(cfg) {
     if (history[i]) lines.push(snapToLines(history[i], i - fFrom));
   }
 
-  // Dołącz surowy JSON na końcu (do importu)
+  // DoĹ‚Ä…cz surowy JSON na koĹ„cu (do importu)
   lines.push('');
-  lines.push('=== RAW (nie edytuj poniżej tej linii) ===');
+  lines.push('=== RAW (nie edytuj poniĹĽej tej linii) ===');
   const slicedHistory = history.slice(fFrom, fTo + 1);
   lines.push(JSON.stringify({ version:1, history: slicedHistory, historyIdx: slicedHistory.length - 1 }));
 
@@ -2304,15 +2325,15 @@ function importTpx(cfg) {
     reader.onload = ev => {
       try {
         const text = ev.target.result;
-        // Szukaj sekcji RAW na końcu pliku
-        const rawMarker = '=== RAW (nie edytuj poniżej tej linii) ===';
+        // Szukaj sekcji RAW na koĹ„cu pliku
+        const rawMarker = '=== RAW (nie edytuj poniĹĽej tej linii) ===';
         const rawIdx = text.lastIndexOf(rawMarker);
         const jsonStr = rawIdx >= 0
           ? text.slice(rawIdx + rawMarker.length).trim()
           : text.trim();
         const payload = JSON.parse(jsonStr);
-        if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
-        // Migrate old format: xptExcludes → tpxRelations (drop xpt nodes)
+        if (!payload.history?.length) { alert('NieprawidĹ‚owy plik .tpx'); return; }
+        // Migrate old format: xptExcludes â†’ tpxRelations (drop xpt nodes)
         payload.history = payload.history.map(snap => {
           const nodes = JSON.parse(snap.nodes || '[]')
             .filter(n => n.type !== 'xpt')
@@ -2321,7 +2342,7 @@ function importTpx(cfg) {
                 const { xptExcludes, ...rest } = n.props;
                 return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               }
-              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafałEnabled: n.props.rafałEnabled !== false } };
+              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafaĹ‚Enabled: n.props.rafaĹ‚Enabled !== false } };
               return n;
             });
           return { ...snap, nodes: JSON.stringify(nodes) };
@@ -2334,16 +2355,16 @@ function importTpx(cfg) {
         history.length = 0;
         slice.forEach(s => history.push(s));
         historyRestore(slice.length - 1);
-      } catch(err) { alert('Błąd importu: ' + err.message); }
+      } catch(err) { alert('BĹ‚Ä…d importu: ' + err.message); }
     };
     reader.readAsText(file);
   };
   input.click();
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // MEMORY GUARD
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function clampWords(n) {
   if (n.type !== 'tpx') return;
   const maxWords = Math.floor(MAX_PTS / Math.max(1, n.props.steps));
@@ -2370,9 +2391,9 @@ function sceneTag() {
   return `T${t}`;
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // ECS OPERATIONS
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function addNode(type) {
   // Enforce hardware limit: max MAX_CH per type
   const count = ecs.nodes.filter(n => n.type === type).length;
@@ -2392,7 +2413,7 @@ function addNode(type) {
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
               gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true };
+              iShape:0, iLtype:1, iLimitA:0.5, rafaĹ‚Enabled:true };
   }
   const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -2453,19 +2474,19 @@ function randomizeNode(n) {
 function randomizeAll() {
   snapshot();
   historyLock = true;
-  ecs.nodes.filter(n => n.props?.rafałEnabled !== false).forEach(n => randomizeNode(n));
+  ecs.nodes.filter(n => n.props?.rafaĹ‚Enabled !== false).forEach(n => randomizeNode(n));
   historyLock = false;
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// SYNC ECS → ENGINE → GPU
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// SYNC ECS â†’ ENGINE â†’ GPU
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function syncECS(doCompute = false) {
   engine.emitters.forEach(e => e.active = false);
   engine.limits.forEach(l => l.active = false);
   engine.gravs.forEach(g => g.active = false);
 
-  // Build tpxSlotMap: tpxId → grav/emitter slot index
+  // Build tpxSlotMap: tpxId â†’ grav/emitter slot index
   const tpxSlotMap = {};
   let slotIdx = 0;
   for (const n of ecs.nodes) {
@@ -2474,7 +2495,7 @@ function syncECS(doCompute = false) {
     tpxSlotMap[n.id] = slotIdx++;
   }
 
-  // TPX innate limits → lm slots 0..MAX_CH-1
+  // TPX innate limits â†’ lm slots 0..MAX_CH-1
   let tpxLimIdx = 0;
   for (const n of ecs.nodes) {
     if (tpxLimIdx >= MAX_CH) break;
@@ -2487,7 +2508,7 @@ function syncECS(doCompute = false) {
     tpxLimIdx++;
   }
 
-  // Rama: globalna granica viewportu — lm slot MAX_CH*2-1 (last slot)
+  // Rama: globalna granica viewportu â€” lm slot MAX_CH*2-1 (last slot)
   if (state.ramaMode > 0) {
     const asp = canvas.width / canvas.height;
     const l = engine.limits[MAX_CH * 2 - 1];
@@ -2498,7 +2519,7 @@ function syncECS(doCompute = false) {
     l.x = -state.panX; l.y = -state.panY;
   }
 
-  // Map TPX → grav slots (each TPX is also a gravity well at its own x,y)
+  // Map TPX â†’ grav slots (each TPX is also a gravity well at its own x,y)
   let gravIdx = 0;
   for (const n of ecs.nodes) {
     if (gravIdx >= MAX_CH) break;
@@ -2508,7 +2529,7 @@ function syncECS(doCompute = false) {
     gravIdx++;
   }
 
-  // Map TPX → emitter slots
+  // Map TPX â†’ emitter slots
   let emIdx = 0;
   for (const n of ecs.nodes) {
     if (emIdx >= MAX_CH) break;
@@ -2529,9 +2550,9 @@ function syncECS(doCompute = false) {
       const base = STREAM_HUE_LUT[ord % STREAM_HUE_LUT.length];
       Object.assign(e, hueGradientFromBase(base));
     }
-    // Per-grav relation floats: tpxRelations[otherTpxId] → multiplier for that grav slot
+    // Per-grav relation floats: tpxRelations[otherTpxId] â†’ multiplier for that grav slot
     // relFloats[j] = multiplier for grav slot j (0 = no effect, + = attract, - = repel)
-    // Default: all OTHER active TPX slots = 1.0 (Naturalna) — explicit entries override
+    // Default: all OTHER active TPX slots = 1.0 (Naturalna) â€” explicit entries override
     e.relFloats = new Array(MAX_CH).fill(0);
     for (const [otherId, slot] of Object.entries(tpxSlotMap)) {
       if (otherId !== n.id) e.relFloats[slot] = 1.0;
@@ -2553,14 +2574,14 @@ function syncECS(doCompute = false) {
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════
-// UI SYSTEM — context stack, typed rows, single dispatch
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// UI SYSTEM â€” context stack, typed rows, single dispatch
 // Row types: nav | action | toggle | list | number | header
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 // Global visual helpers used by buildList and renderUI
 function kb(text, cls) {
-  const ESC_ALIASES = { Escape:'ESC', ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', Enter:'ENT', Backspace:'⌫' };
+  const ESC_ALIASES = { Escape:'ESC', ArrowLeft:'â†', ArrowRight:'â†’', ArrowUp:'â†‘', ArrowDown:'â†“', Enter:'ENT', Backspace:'âŚ«' };
   const display = ESC_ALIASES[text] ?? ((text && text.length === 1) ? text.toUpperCase() : text);
   return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
 }
@@ -2590,7 +2611,7 @@ function tpxBadge(n) {
   const bg = thumbStyle(colModeThumb(n));
   const blendCols = ['var(--border-kb)', '#c87', '#8bc', '#b8c', '#888', '#bb8'];
   const borderCol = blendCols[n.props.blend] ?? 'var(--border-kb)';
-  const glyph = n.props.drawMode === 0 ? '─' : n.props.drawMode === 2 ? '+' : n.props.drawMode === 3 ? '0' : '·';
+  const glyph = n.props.drawMode === 0 ? 'â”€' : n.props.drawMode === 2 ? '+' : n.props.drawMode === 3 ? '0' : 'Â·';
   const glyphBright = Math.round(85 + n.props.alpha * 170);
   const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
   return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
@@ -2626,7 +2647,7 @@ function tlxRowFromParam(paramId, ctxOverrides = {}) {
       key2: hotkeys.key2 || null,
       noLR: def.presentation.noLR !== false,
       act: def.behavior.act || def.presentation.act || null,
-      value: def.presentation.valueFn ? (() => def.presentation.valueFn(ctx)) : (def.presentation.value ?? (read ? (() => read()) : '·')),
+      value: def.presentation.valueFn ? (() => def.presentation.valueFn(ctx)) : (def.presentation.value ?? (read ? (() => read()) : 'Â·')),
       snapH: !!def.behavior.snapHistory,
       _actionParamId: paramId,
     };
@@ -2720,7 +2741,7 @@ function buildList(stack) {
 
   if (ctx.type === 'gry') {
     push([{ type:'action', label:'GRY i zabawy', value:'', _isTitle:true, noLR:true, act:'noop' }]);
-    push([{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }]);
+    push([{ type:'nav', pop:true, key:'Escape', label:'WRĂ“Ä†', value:'' }]);
   }
 
   if (ctx.type === 'export') {
@@ -2738,7 +2759,7 @@ function buildList(stack) {
   return { flat, groups };
 }
 
-// ── Row value / front helpers ──────────────────────────────────────────
+// â”€â”€ Row value / front helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 function rowValue(r) {
   if (r.type==='toggle') return r.get() ? 'TAK' : 'nie';
   if (r.type==='list')   return r.opts[r.get()];
@@ -2758,8 +2779,8 @@ function rowHl(r) {
   return false;
 }
 
-// ── Unified input handler ──────────────────────────────────────────────
-// ── Unified action map — every named action lives here ────────────────
+// â”€â”€ Unified input handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â”€â”€ Unified action map â€” every named action lives here â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const ACTIONS = {
   hud:         ()  => {
     const top = ecs.ui.stack[ecs.ui.stack.length - 1];
@@ -2861,18 +2882,18 @@ function handleRow(row, dir, force) {
 }
 
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // RENDER UI
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function performRenderUI() {
   hud.classList.remove('hidden');
 
-  // ── Build list from current stack ───────────────────────────────────
+  // â”€â”€ Build list from current stack â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const { flat, groups } = buildList(ecs.ui.stack);
   ecs.ui.cursor = Math.max(0, Math.min(flat.length - 1, ecs.ui.cursor));
   state.uiFlat = flat;
 
-  // ── Render each row ─────────────────────────────────────────────────
+  // â”€â”€ Render each row â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   function renderFront(r, fi) {
     const f = rowFront(r);
     if (!f) return '<div class="row-keys row-keys--empty"></div>';
@@ -2947,7 +2968,7 @@ function performRenderUI() {
       const n = ecs.nodes[r._ni ?? r.nodeIdx ?? ecs.listCursor];
       ensureNodeLocks(n);
       const locked = !!n?.lock?.[r._prop];
-      lockHtml = `<span class="lk ${locked ? 'lk--on' : ''}" data-zone="lock" title="LOCK RAFAŁA">${locked ? 'L' : '&nbsp;'}</span>`;
+      lockHtml = `<span class="lk ${locked ? 'lk--on' : ''}" data-zone="lock" title="LOCK RAFAĹA">${locked ? 'L' : '&nbsp;'}</span>`;
     }
 
     const icon = (iconInner || lockHtml)
@@ -2958,11 +2979,11 @@ function performRenderUI() {
       const n = ecs.nodes[r.nodeIdx];
       const ni = r.nodeIdx;
       const isVis = n?.active;
-      const rafałOn = n?.props?.rafałEnabled !== false;
+      const rafaĹ‚On = n?.props?.rafaĹ‚Enabled !== false;
       const visColor = isVis ? 'var(--col-tpx)' : 'var(--txt-mute)';
       const iconHtml =
-        `<span class="vis-icon" data-vis-idx="${ni}" style="color:${visColor}">✻</span>` +
-        `<span class="lk ${rafałOn ? 'lk--on' : ''}" data-rafal-idx="${ni}" data-zone="lock">L</span>`;
+        `<span class="vis-icon" data-vis-idx="${ni}" style="color:${visColor}">âś»</span>` +
+        `<span class="lk ${rafaĹ‚On ? 'lk--on' : ''}" data-rafal-idx="${ni}" data-zone="lock">L</span>`;
 
       return `<div class="${cls}"${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(n?.name || '')}</span><span class="row-val"></span><span class="row-icon">${iconHtml}</span></div>`;
     }
@@ -3038,10 +3059,10 @@ function drawInspect() {
   }
   function w2sr(r) { return r * state.zoom / (canvas.width/canvas.height) * ov.width / 2; }
 
-  // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
+  // Draw grid â€” fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
   {
     const asp = canvas.width / canvas.height;
-    // Adaptacyjny grid — step dobiera się do zoom żeby bylo 40-120px między liniami
+    // Adaptacyjny grid â€” step dobiera siÄ™ do zoom ĹĽeby bylo 40-120px miÄ™dzy liniami
     const pxPerUnit = state.zoom / asp * ov.width / 2;
     const niceSteps = [0.0001,0.001,0.002,0.005,0.01,0.02,0.05,0.1,0.2,0.5,1,2,5,10,20,50,100];
     const MINOR = niceSteps.find(s => s * pxPerUnit >= 20) ?? 100;
@@ -3073,7 +3094,7 @@ function drawInspect() {
       }
     }
 
-    // Major grid (1.0) — mid-gray
+    // Major grid (1.0) â€” mid-gray
     ovCtx.strokeStyle = 'rgba(128,128,128,0.50)';
     ovCtx.lineWidth = 1.0;
     const x0M = Math.floor(xMin / MAJOR) * MAJOR;
@@ -3092,18 +3113,18 @@ function drawInspect() {
     // Axes
     const [ox, oy] = w2s(0, 0);
     ovCtx.lineWidth = 1;
-    // X axis (horizontal) — blue
+    // X axis (horizontal) â€” blue
     ovCtx.strokeStyle = 'rgba(80,140,255,0.55)';
     ovCtx.beginPath(); ovCtx.moveTo(0, oy); ovCtx.lineTo(ov.width, oy); ovCtx.stroke();
-    // Y axis (vertical) — red
+    // Y axis (vertical) â€” red
     ovCtx.strokeStyle = 'rgba(255,80,80,0.55)';
     ovCtx.beginPath(); ovCtx.moveTo(ox, 0); ovCtx.lineTo(ox, ov.height); ovCtx.stroke();
 
-    // Origin dot — white
+    // Origin dot â€” white
     ovCtx.fillStyle = 'rgba(255,255,255,0.75)';
     ovCtx.beginPath(); ovCtx.arc(ox, oy, 2.5, 0, Math.PI*2); ovCtx.fill();
 
-    // Unit labels on major grid lines — precyzja zależy od MAJOR
+    // Unit labels on major grid lines â€” precyzja zaleĹĽy od MAJOR
     const pxPerMajor = MAJOR * state.zoom / asp * ov.width / 2;
     if (pxPerMajor >= 40) {
       const dec = MAJOR >= 1 ? 0 : MAJOR >= 0.1 ? 1 : MAJOR >= 0.01 ? 2 : MAJOR >= 0.001 ? 3 : 4;
@@ -3126,7 +3147,7 @@ function drawInspect() {
     ovCtx.restore();
   }
 
-  // ── Gradient field temperature overlay ────────────────────────────
+  // â”€â”€ Gradient field temperature overlay â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   if (state.fieldStr > 0 && gradCpuData) {
     // find max magnitude for normalization
     let maxM = 0.0001;
@@ -3135,7 +3156,7 @@ function drawInspect() {
       const m = Math.sqrt(gx*gx + gy*gy);
       if (m > maxM) maxM = m;
     }
-    // build ImageData at FIELD_RES native, then scale to canvas — one putImageData + drawImage
+    // build ImageData at FIELD_RES native, then scale to canvas â€” one putImageData + drawImage
     const imgData = new ImageData(FIELD_RES, FIELD_RES);
     const d = imgData.data;
     const fStr = state.fieldStr;
@@ -3145,10 +3166,10 @@ function drawInspect() {
         const vx = gradCpuData[idx*2], vy = gradCpuData[idx*2+1];
         const mag = Math.sqrt(vx*vx + vy*vy) / maxM;
         if (mag < 0.008) continue;
-        // hue 200 (blue) → 0 (red), inline HSL≈RGB approximation for speed
+        // hue 200 (blue) â†’ 0 (red), inline HSLâ‰RGB approximation for speed
         const hue = (1 - mag) * 200;         // 0..200 deg
         const h6  = hue / 60;
-        const c   = 0.55 * mag;              // chroma scales with mag (≈ S=1, L=0.55*(mag*0.5+0.275))
+        const c   = 0.55 * mag;              // chroma scales with mag (â‰ S=1, L=0.55*(mag*0.5+0.275))
         const x   = c * (1 - Math.abs(h6 % 2 - 1));
         let r=0, g=0, b=0;
         if      (h6 < 1) { r=c; g=x; }
@@ -3156,7 +3177,7 @@ function drawInspect() {
         else if (h6 < 3) { g=c; b=x; }
         else              { g=x; b=c; }
         const m2 = 0.55 - c * 0.5;
-        // present shader flips y → write to (FIELD_RES-1-gy) row
+        // present shader flips y â†’ write to (FIELD_RES-1-gy) row
         const pi = ((FIELD_RES - 1 - gy) * FIELD_RES + gx) * 4;
         d[pi]   = (r + m2) * 255 | 0;
         d[pi+1] = (g + m2) * 255 | 0;
@@ -3164,11 +3185,11 @@ function drawInspect() {
         d[pi+3] = mag * 0.38 * fStr * 255 | 0;
       }
     }
-    // blit at native FIELD_RES, scale via drawImage — reuse persistent canvas
+    // blit at native FIELD_RES, scale via drawImage â€” reuse persistent canvas
     gradTmpCanvas.getContext('2d').putImageData(imgData, 0, 0);
     ovCtx.drawImage(gradTmpCanvas, 0, 0, ov.width, ov.height);
 
-    // arrow overlay — every 16 cells to keep it readable at 512
+    // arrow overlay â€” every 16 cells to keep it readable at 512
     const ARROW_STEP = 16;
     ovCtx.save();
     const cellW = ov.width / FIELD_RES, cellH = ov.height / FIELD_RES;
@@ -3193,7 +3214,7 @@ function drawInspect() {
     ovCtx.save();
     ovCtx.font = '10px Menlo,monospace';
     ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
-    ovCtx.fillText(`temperatura · pole ${state.fieldStr.toFixed(2)}`, 6, ov.height - 6);
+    ovCtx.fillText(`temperatura Â· pole ${state.fieldStr.toFixed(2)}`, 6, ov.height - 6);
     ovCtx.restore();
   }
 
@@ -3252,11 +3273,11 @@ function drawInspect() {
   if (scR !== 0) ovCtx.restore();
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // INPUT
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-// Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
+// Shared action dispatcher â€” used by keyboard, click, and level-0 shortcuts
 
 
 function clamp(v, lo, hi) {
@@ -3485,11 +3506,11 @@ window.addEventListener("keydown", e => {
     return;
   }
 
-  // ↑↓ navigate
+  // â†‘â†“ navigate
   if (k === 'ArrowUp')   { e.preventDefault(); ecs.ui.cursor = Math.max(0, ecs.ui.cursor-1); renderUI(); return; }
   if (k === 'ArrowDown') { e.preventDefault(); ecs.ui.cursor = Math.min((state.uiFlat||[]).length-1, ecs.ui.cursor+1); renderUI(); return; }
 
-  // ←→ value change on focused row
+  // â†â†’ value change on focused row
   if (k === 'ArrowLeft' || k === 'ArrowRight') {
     e.preventDefault();
     if (cur) handleRow(cur, k==='ArrowRight' ? 1 : -1, false);
@@ -3530,7 +3551,7 @@ window.addEventListener("keydown", e => {
       let dir = 1;
       if (f?.type === 'key2') dir = (f.texts[0].toLowerCase() === k) ? -1 : 1;
       if (r.key2?.[0]?.toLowerCase() === k) dir = -1;
-      // Direct hotkey press: force=true for single-key rows (noLR only blocks ←→ arrows)
+      // Direct hotkey press: force=true for single-key rows (noLR only blocks â†â†’ arrows)
       const isKey2 = f?.type==='key2' || r.key2;
       handleRow(r, dir, !isKey2 && (r.type==='toggle'||r.type==='action'||r.type==='nav'));
       return;
@@ -3542,7 +3563,7 @@ window.addEventListener("keyup", e => {
   const kRaw = e.key;
   const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
   if (k === 'a') {
-    // hotkey obsługuje sam wiersz UI
+    // hotkey obsĹ‚uguje sam wiersz UI
   }
 });
 window.addEventListener("blur", () => {
@@ -3553,7 +3574,7 @@ window.addEventListener("blur", () => {
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
 
-  // Vis toggle on layer row (✻)
+  // Vis toggle on layer row (âś»)
   const visEl = e.target.closest('[data-vis-idx]');
   if (visEl) {
     snapshot();
@@ -3562,13 +3583,13 @@ hud.addEventListener('pointerdown', e => {
     ecs.nodes[ni].active = !ecs.nodes[ni].active;
     syncECS(true); renderUI(); return;
   }
-  // Rafał lock toggle on layer row (L)
+  // RafaĹ‚ lock toggle on layer row (L)
   const rafalEl = e.target.closest('[data-rafal-idx]');
   if (rafalEl) {
     snapshot();
     const ni = +rafalEl.dataset.rafalIdx;
     const n = ecs.nodes[ni];
-    if (n) n.props.rafałEnabled = n.props.rafałEnabled === false ? true : false;
+    if (n) n.props.rafaĹ‚Enabled = n.props.rafaĹ‚Enabled === false ? true : false;
     renderUI(); return;
   }
 
@@ -3583,7 +3604,7 @@ hud.addEventListener('pointerdown', e => {
   const zoneEl = e.target.closest('[data-zone]');
   const zone   = zoneEl?.dataset.zone ?? 'label';  // default: label
 
-  // Zone: lock (LOCK RAFAŁA) — do not trigger row action
+  // Zone: lock (LOCK RAFAĹA) â€” do not trigger row action
   if (zone === 'lock') {
     ecs.ui.cursor = ri;
     const n = ecs.nodes[r._ni ?? r.nodeIdx ?? ecs.listCursor];
@@ -3592,14 +3613,14 @@ hud.addEventListener('pointerdown', e => {
     return;
   }
 
-  // Zone: label → focus; button rows and nav-label rows also activate
+  // Zone: label â†’ focus; button rows and nav-label rows also activate
   if (zone === 'label') {
     ecs.ui.cursor = ri;
     if (r._isButton || r.type === 'nav') { handleRow(r, 0, true); return; }
     renderUI(); return;
   }
 
-  // Zone: key → simulate key press for this row
+  // Zone: key â†’ simulate key press for this row
   if (zone === 'key') {
     ecs.ui.cursor = ri;
     const keyText  = zoneEl.dataset.key  ?? '';
@@ -3615,7 +3636,7 @@ hud.addEventListener('pointerdown', e => {
     return;
   }
 
-  // Zone: value → like Enter
+  // Zone: value â†’ like Enter
   ecs.ui.cursor = ri;
   if (r.type === 'toggle' || r.type === 'action' || r.type === 'nav') {
     handleRow(r, 0, true); return;
@@ -3655,7 +3676,7 @@ canvas.addEventListener("pointerdown", e => {
   updateMouseWorldFromEvent(e);
   lastX = e.clientX; lastY = e.clientY;
 
-  if (e.button === 1) { // middle mouse → pan
+  if (e.button === 1) { // middle mouse â†’ pan
     isPanning = true;
     canvas.style.cursor = 'grab';
     e.preventDefault();
@@ -3720,11 +3741,11 @@ canvas.addEventListener("wheel", e => {
   syncECS(false); renderUI();
 }, { passive:false });
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // GPU RESOURCE MANAGEMENT
-// reinitGPU(newMaxPts) — recompiles shaders, reallocates buffers
+// reinitGPU(newMaxPts) â€” recompiles shaders, reallocates buffers
 // Called on startup and when user changes pts/channel preset
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
 let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field pass
@@ -3764,7 +3785,7 @@ function updatePres() {
 function buildShaderPipelines() {
   const MP  = MAX_PTS;
   const MPU = Math.ceil(MAX_PTS / 32);
-  const R_VECS = Math.ceil(MAX_CH / 4); // <--- DODAJ TO (liczy ile wektorów potrzebujemy na relacje)
+  const R_VECS = Math.ceil(MAX_CH / 4); // <--- DODAJ TO (liczy ile wektorĂłw potrzebujemy na relacje)
 
   const structs = `
 struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>,rels:array<vec4<f32>,${R_VECS}>};
@@ -3817,7 +3838,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     else if(u32(T.s.x)==5u){bit=1.0;}else if(u32(T.s.x)==6u){bit=select(0.0,1.0,(i%2u)==0u);}
     // type 7 = PI: also reads cpuBits (packed on CPU by PIGenerator, same slot as TPX)
     else if(u32(T.s.x)==7u){let bi=localWord*steps+i;let wi=tIdx*${MPU}u+(bi/32u);bit=f32((cpuBits[wi]>>(bi%32u))&1u);}
-    // type 8 = Harmonik: bit from sign of sin — each word is a harmonic (word+1 × fundamental)
+    // type 8 = Harmonik: bit from sign of sin â€” each word is a harmonic (word+1 Ă— fundamental)
     else if(u32(T.s.x)==8u){let freq=6.2831853*f32(word+1u)/f32(max(1u,steps));bit=select(0.0,1.0,sin(f32(i)*freq)>=0.0);}
     volt+=select(-1.0,1.0,bit>0.5);
     let turn=select(-T.g.x,T.g.x,bit>0.5);
@@ -3838,11 +3859,11 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         
         if (P.g4.y > 0.5) {
           // LOKALNA (Kwadratowa, 1/d^2)
-          // Dodajemy +0.05 w mianowniku jako "bufor" (softening), żeby promień
-          // nie wystrzelił w kosmos (dzielenie przez zero), gdy wpadnie w sam środek węzła.
+          // Dodajemy +0.05 w mianowniku jako "bufor" (softening), ĹĽeby promieĹ„
+          // nie wystrzeliĹ‚ w kosmos (dzielenie przez zero), gdy wpadnie w sam Ĺ›rodek wÄ™zĹ‚a.
           head += dif * (force / (distSq + 0.05));
         } else {
-          // GLOBALNA (Kierunkowa, niezależna od odległości)
+          // GLOBALNA (Kierunkowa, niezaleĹĽna od odlegĹ‚oĹ›ci)
           head += dif * force;
         }
       }
@@ -3868,7 +3889,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       let shp=u32(L0.x);let typ=u32(L0.y);if(shp==0u||typ==0u){continue;}
       let R=L0.z;let center=L1.xy;
       let rel_old=old_p-center;var new_rel=p-center;var hit=false;
-      // shp 1=koło, 3+= N-gon (N=shp), 2=linia(TODO), 4=kwadrat(N=4 special)
+      // shp 1=koĹ‚o, 3+= N-gon (N=shp), 2=linia(TODO), 4=kwadrat(N=4 special)
       if(shp==1u){
         // circle
         let d_old=length(rel_old);let d_new=length(new_rel);
@@ -3883,7 +3904,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         if((rel_old.y-H)*(new_rel.y-H)<0.0){let t=(H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=2.0*H-new_rel.y;hit=true;}}
         else if((rel_old.y+H)*(new_rel.y+H)<0.0){let t=(-H-rel_old.y)/dy;if(abs(rel_old.x+t*dx)<=W){new_rel.y=-2.0*H-new_rel.y;hit=true;}}
       } else {
-        // N-gon: shp==4 → square (special AABB for Rama), shp>=3 → regular polygon
+        // N-gon: shp==4 â†’ square (special AABB for Rama), shp>=3 â†’ regular polygon
         var n_sides=shp;
         let sdf_old=ngon_sdf(rel_old,n_sides,R);
         let sdf_new=ngon_sdf(new_rel,n_sides,R);
@@ -3939,7 +3960,7 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{
   let sr2=sin(P.g3.w);let cr2=cos(P.g3.w);xy=vec2<f32>(xy.x*cr2-xy.y*sr2,xy.x*sr2+xy.y*cr2);
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy,0.0,1.0),gcol(T,w,p));}
-// vs_plus: 4 verts/point, line-list → bit=1: plus(+), bit=0: minus(−)
+// vs_plus: 4 verts/point, line-list â†’ bit=1: plus(+), bit=0: minus(â’)
 // verts 0,1 = horizontal bar; verts 2,3 = vertical (degenerate copy of horiz when bit=0)
 @vertex fn vs_plus(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
@@ -3955,7 +3976,7 @@ fn gcol(T:Trk,word:u32,p:vec4<f32>)->vec4<f32>{
   else{off=select(vec2<f32>(0.0,0.0),vec2<f32>(0.0,sz),p.z>0.5);}
   let w=localIdx/max(1u,u32(T.g.z));
   return VOut(vec4<f32>(xy+off,0.0,1.0),gcol(T,w,p));}
-// vs_zo: 16 verts/point, line-list → bit=0: circle (8 segs), bit=1: vertical line (rest degenerate)
+// vs_zo: 16 verts/point, line-list â†’ bit=0: circle (8 segs), bit=1: vertical line (rest degenerate)
 @vertex fn vs_zo(@builtin(vertex_index) vid:u32,i:Inst)->VOut{
   let T=P.tr[i.id];if(T.g.w<0.5){return VOut(vec4(0.0),vec4(0.0));}
   let lod=u32(T.h1.w);let stride=max(1u,lod);
@@ -3991,7 +4012,7 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
   pMod = device.createShaderModule({code:pres});
   cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod,entryPoint:'main'}});
 
-  // ── Gradient field pass ─────────────────────────────────────────────
+  // â”€â”€ Gradient field pass â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const fGrad = `
 @group(0) @binding(0) var acc:texture_2d<f32>;
 @group(0) @binding(1) var<storage,read_write> grad:array<vec2<f32>>;
@@ -4013,7 +4034,7 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
 }`;
   fGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:fGrad}),entryPoint:'main'}});
 
-  // blendDesc(blendIdx) → {color, alpha} blend descriptors
+  // blendDesc(blendIdx) â†’ {color, alpha} blend descriptors
   function blendDesc(bi) {
     switch(bi) {
       case 0: return { // Alfa
@@ -4022,7 +4043,7 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
       case 1: return { // Add
         color:{srcFactor:'src-alpha',dstFactor:'one',operation:'add'},
         alpha:{srcFactor:'one',dstFactor:'one',operation:'add'}};
-      case 2: return { // Multiply (dst*src ≈ zero+dst*src)
+      case 2: return { // Multiply (dst*src â‰ zero+dst*src)
         color:{srcFactor:'dst',dstFactor:'zero',operation:'add'},
         alpha:{srcFactor:'one',dstFactor:'zero',operation:'add'}};
       case 3: return { // Screen (1-(1-s)(1-d))
@@ -4036,7 +4057,7 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
         alpha:{srcFactor:'one',dstFactor:'one',operation:'max'}};
     }
   }
-  // mkRPblend(entryPoint, topology, blendIdx) → pipeline
+  // mkRPblend(entryPoint, topology, blendIdx) â†’ pipeline
   function mkRPblend(entryPoint, topology, bi) {
     return device.createRenderPipeline({
       layout:'auto',
@@ -4114,15 +4135,15 @@ function reinitGPU(newMaxPts) {
   renderUI(true);
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // UNIFORMS
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
-  uArr[12]=state.fieldStr||0; // g4.x — gradient field strength
-  uArr[13]=state.gravMode||0; // g4.y — tryb grawitacji (0=global, 1=local)
+  uArr[12]=state.fieldStr||0; // g4.x â€” gradient field strength
+  uArr[13]=state.gravMode||0; // g4.y â€” tryb grawitacji (0=global, 1=local)
   for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
@@ -4147,7 +4168,7 @@ function updateUniforms(baseWord) {
     if(e.h0){uArr[o+24]=e.h0[0];uArr[o+25]=e.h0[1];uArr[o+26]=e.h0[2];} uArr[o+27]=(e.head||0)*(Math.PI/180);
     if(e.h1){uArr[o+28]=e.h1[0];uArr[o+29]=e.h1[1];uArr[o+30]=e.h1[2];} uArr[o+31]=e.lod||1;
     if(e.h2){uArr[o+32]=e.h2[0];uArr[o+33]=e.h2[1];uArr[o+34]=e.h2[2];}
-    // dynamiczne relacje dla wszystkich slotów grawitacyjnych
+    // dynamiczne relacje dla wszystkich slotĂłw grawitacyjnych
     const rf = e.relFloats || [];
     for(let j=0; j < MAX_CH; j++) { 
         uArr[o + 36 + j] = rf[j] || 0; 
@@ -4160,9 +4181,9 @@ function updateUniforms(baseWord) {
   device.queue.writeBuffer(presUniBuf,0,pArr);
 }
 
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 // MAIN LOOP
-// ══════════════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 reinitGPU(MAX_PTS); // first init
 snapshot(); // seed historia klatka 1
 renderUI(true);
@@ -4294,7 +4315,7 @@ function loop() {
     if (needGPU) {
       if (doCompute) {
         updateUniforms(state.computeProgress);
-        // gradient field pass — reads accTex (previous frame), writes gradBuf
+        // gradient field pass â€” reads accTex (previous frame), writes gradBuf
         if (state.fieldStr > 0 && fGradBG) {
           const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
           fp.dispatchWorkgroups(FIELD_RES/8, FIELD_RES/8); fp.end();
@@ -4343,7 +4364,7 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
       });
     }
 
-    // Hook dla eksportu on-demand: gdy GPU skończy liczyć i present pass gotowy
+    // Hook dla eksportu on-demand: gdy GPU skoĹ„czy liczyÄ‡ i present pass gotowy
     if (captureResolve && !state.computing) {
       const res = captureResolve; captureResolve = null;
       res();
@@ -4356,3 +4377,10 @@ loop();
 </script>
 </body>
 </html>
+
+
+
+
+
+
+
