@@ -130,7 +130,7 @@ REJESTR PARAMETRÓW (TLX_REGISTRY):
     ui.root.top        → Tempolux title + HOWAJ + toggles + SNAP + E/G nav
     ui.root.nodes      → tpx count + lista warstw (layer rows)
     ui.root.actions    → RAFAŁ inspiruje (global randomize)
-    ui.stat.camera     → header rows: zoom, x kamery, y kamery (dolna grupa root)
+    ui.stat.camera     → number rows: zoom (−/=), x kamery (c/v), y kamery (f/b) — dolna grupa root
     ui.stat.system     → header rows: limit, gpu, luxy, max (dolna grupa ustawienia)
     ui.node.shell      → ESC nav + miniatura+name + P+L toggles + / przycisk PRZEŹWIJ
     node.tpx.raf       → R button + params generatora (bits, seed, words, …)
@@ -1420,12 +1420,24 @@ function tlxRegisterUiArchitecture() {
   tlxRegGroup({
     id:'ui.stat.camera',
     scope: TLX_SCOPES.UI,
-    label:'Statystyki kamery',
+    label:'Kamera',
     order:9000,
     buildRows: () => [
-      { type:'header', label:'zoom',     value: () => state.zoom.toFixed(3) },
-      { type:'header', label:'x kamery', value: () => (-state.panX).toFixed(4) },
-      { type:'header', label:'y kamery', value: () => (-state.panY).toFixed(4) },
+      { type:'number', key2:['-','='], label:'zoom',
+        get: () => state.zoom,
+        set: v  => { state.zoom = v; },
+        step:0.1, min:0.01, max:20000,
+        fmt: v  => v.toFixed(3) },
+      { type:'number', key2:['c','v'], label:'x kamery',
+        get: () => -state.panX,
+        set: v  => { state.panX = -v; },
+        step:0.1,
+        fmt: v  => v.toFixed(4) },
+      { type:'number', key2:['f','b'], label:'y kamery',
+        get: () => -state.panY,
+        set: v  => { state.panY = -v; },
+        step:0.1,
+        fmt: v  => v.toFixed(4) },
     ]
   });
   tlxRegGroup({
