@@ -2743,6 +2743,32 @@ function buildList(stack) {
   if (ctx.type === 'gry') {
     push([{ type:'action', label:'GRY i zabawy', value:'', _isTitle:true, noLR:true, act:'noop' }]);
     push([{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }]);
+    // ── Dyskietka ──────────────────────────────────────────────────
+    if (_loadedMod) {
+      push([{
+        type: 'nav',
+        key:  'd',
+        label: `💾 ${_loadedMod.MANIFEST?.name ?? 'Dyskietka'}`,
+        value: () => _loadedMod.MANIFEST?.version ?? '',
+        ctx: { type: _loadedMod._mainCtxType ?? 'diskette_main', _fromDiskette: true },
+      }]);
+      push([{
+        type: 'action', key: 'q',
+        label: '⏏ EJECT dyskietkę', value: '',
+        noLR: true, act: 'ejectDiskette', _isButton: true,
+      }]);
+    } else {
+      push([{
+        type: 'action', key: 'd',
+        label: 'WCZYTAJ DYSKIETKĘ', value: '',
+        noLR: true, act: 'loadDiskette', _isButton: true,
+      }]);
+    }
+  }
+
+  // Dyskietka — własne typy kontekstu
+  if (_contextHandlers.has(ctx.type)) {
+    _contextHandlers.get(ctx.type)(ctx, push);
   }
 
   if (ctx.type === 'export') {
@@ -2799,6 +2825,8 @@ const ACTIONS = {
   rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
   noop:        ()  => {},
   addNode:     (r) => addNode(r.nodeType),
+  loadDiskette:()  => loadDiskette(),
+  ejectDiskette:() => ejectDiskette(),
   actionParam: (r) => {
     const n = ecs.nodes[r._ni ?? ecs.listCursor];
     if (r._paramId === 'node.tpx.seed') {
@@ -2851,6 +2879,8 @@ function handleRow(row, dir, force) {
   if (row.type === 'action') {
     if (row.lrFn && dir !== 0) { row.lrFn(dir); renderUI(); return; }
     if (!force && row.noLR) return;
+    // act może być stringiem (ACTIONS[key]) lub obiektem { fn } (dyskietka)
+    if (row.act && typeof row.act === 'object' && typeof row.act.fn === 'function') { row.act.fn(row); return; }
     const fn = ACTIONS[row.act];
     if (fn) { fn(row); return; }
     return;
@@ -3490,6 +3520,8 @@ window.addEventListener("keydown", e => {
   const kRaw = e.key;
   const k = kRaw.length === 1 ? kRaw.toLowerCase() : kRaw;
   if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA') return;
+  // Dyskietka — key handlers (pierwszy który zwróci true pochłania event)
+  for (const kh of _keyHandlers) { if (kh(e)) return; }
 
   const flat = state.uiFlat || [];
   const cur  = flat[ecs.ui.cursor];
@@ -4183,6 +4215,68 @@ function updateUniforms(baseWord) {
 }
 
 // ══════════════════════════════════════════════════════════════════════
+// DYSKIETKA — plugin system
+// ══════════════════════════════════════════════════════════════════════
+const _loopHooks       = new Set(); // fn(dtMs) — wywoływane każdą klatką
+const _keyHandlers     = new Set(); // fn(e) → bool — true = pochłania event
+const _contextHandlers = new Map(); // type → fn(ctx, push) — custom buildList
+
+let _loadedMod = null; // aktualnie załadowana dyskietka
+
+async function loadDiskette() {
+  return new Promise(resolve => {
+    const input = document.createElement('input');
+    input.type  = 'file';
+    input.accept = '.tpxmod,.js';
+    input.onchange = async e => {
+      const file = e.target.files[0];
+      if (!file) { resolve(false); return; }
+      const text = await file.text();
+      const blob = new Blob([text], { type: 'application/javascript' });
+      const url  = URL.createObjectURL(blob);
+      try {
+        const mod = await import(url);
+        if (!mod.MANIFEST || !mod.init) {
+          alert('Nieprawidłowa dyskietka: brak MANIFEST lub init()'); resolve(false); return;
+        }
+        // Wyładuj poprzednią
+        if (_loadedMod) {
+          if (_loadedMod.onLoop)  _loopHooks.delete(_loadedMod.onLoop);
+          if (_loadedMod.destroy) _loadedMod.destroy();
+        }
+        // Zarejestruj hooki
+        if (mod.onLoop) _loopHooks.add(mod.onLoop);
+        // Uruchom
+        _loadedMod = mod;
+        const result = await mod.init(window.TLX_API);
+        console.log(`[Dyskietka] "${mod.MANIFEST.name}" załadowana`, result);
+        renderUI();
+        resolve(true);
+      } catch(err) {
+        alert('Błąd dyskietki: ' + err.message);
+        console.error('[Dyskietka]', err);
+        resolve(false);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    input.click();
+  });
+}
+
+function ejectDiskette() {
+  if (!_loadedMod) return;
+  if (_loadedMod.onLoop)  _loopHooks.delete(_loadedMod.onLoop);
+  if (_loadedMod.destroy) _loadedMod.destroy();
+  _loadedMod = null;
+  // Wróć do roota jeśli byliśmy w widoku dyskietki
+  while (ecs.ui.stack.length && ecs.ui.stack[ecs.ui.stack.length-1]._fromDiskette) {
+    ecs.ui.stack.pop();
+  }
+  renderUI();
+}
+
+// ══════════════════════════════════════════════════════════════════════
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
 reinitGPU(MAX_PTS); // first init
@@ -4213,6 +4307,8 @@ function loop() {
   const ts = performance.now();
   let dtFrame = ts - state.sim.lastTs;
   state.sim.lastTs = ts;
+  // Dyskietka — loop hooks
+  if (_loopHooks.size) for (const h of _loopHooks) h(Math.min(dtFrame, 100));
   dtFrame = Math.min(dtFrame, 100);
   state.sim.accMs += dtFrame;
 
@@ -4374,6 +4470,52 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 
   requestAnimationFrame(loop);
 }
+// ══════════════════════════════════════════════════════════════════════
+// TLX_API — publiczny interfejs dla dyskietek
+// ══════════════════════════════════════════════════════════════════════
+window.TLX_API = {
+  // Live references (nie kopie)
+  get ecs()      { return ecs; },
+  get state()    { return state; },
+  get engine()   { return engine; },
+  get TLX_PHYS() { return TLX_PHYS; },
+  get lists()    { return lists; },
+  get TLX_REGISTRY() { return TLX_REGISTRY; },
+
+  // Funkcje silnika
+  syncECS,
+  renderUI,
+  snapshot,
+  addNode,
+  deleteNode,
+  genPalColors,
+  setRelationMode,
+  getRelationMode,
+  getRelationStrengthMagnitude,
+  ensureNodeRelations,
+  ensureNodeDyn,
+  clampWords,
+  newId,
+  tlxRegGroup,
+  tlxRegView,
+  sleep: ms => new Promise(r => setTimeout(r, ms)),
+
+  // Hooki
+  registerLoopHook:      fn  => _loopHooks.add(fn),
+  unregisterLoopHook:    fn  => _loopHooks.delete(fn),
+  registerKeyHandler:    fn  => _keyHandlers.add(fn),
+  unregisterKeyHandler:  fn  => _keyHandlers.delete(fn),
+
+  // Context handler — dyskietka rejestruje własne typy ctx
+  // fn(ctx, push) gdzie push(rows[]) dodaje grupę do buildList
+  registerContextHandler(type, fn, mainCtxType) {
+    _contextHandlers.set(type, fn);
+    // Informujemy GRY view jaki type to "główne menu" dyskietki
+    if (_loadedMod && mainCtxType) _loadedMod._mainCtxType = mainCtxType;
+  },
+  unregisterContextHandler: type => _contextHandlers.delete(type),
+};
+
 loop();
 </script>
 </body>
