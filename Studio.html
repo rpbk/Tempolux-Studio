@@ -167,42 +167,43 @@ NIEZMIENNIKI:
   rafałEnabled=false → randomizeAll() pomija node (R global); / PRZEŹWIJ zawsze działa
 ═══════════════════════════════════════════════════════════════════════
 -->
-
 <style>
-
 /* ═══════════════════════════════════════════════════════════════════════
- * TEMPOLUX STUDIO — CSS
- * ───────────────────────────────────────────────────────────────────────
- *  1.  TOKENS          :root — design variables
- *  2.  RESET           html, body, canvas
- *  3.  HUD SHELL       .hud, .hud.hidden
- *  4.  LAYOUT          .col, .col--single, .col-scroll, .group
- *  5.  ROW BASE        .row — height, flex, cursor
- *  6.  ROW STATES      :hover, --active, --muted
- *  7.  ROW SLOTS       .row-keys, .row-lbl, .row-val, .row-icon
- *  8.  KEY BADGES      .kb, .kb--, .kb--wide, .kb--char, .thumb, .zaslepka
- *  9.  PANEL HEADER    .ph, .ph--active
- * 10.  SEPARATOR       .row-sep, .row--btn, .row--layer
- * 11.  STAT ROWS       .row--stat
- * 12.  EXPORT ENTRY    .row--export-entry
- * 13.  SCROLLBAR       ::-webkit-scrollbar
+ * TEMPOLUX STUDIO — CSS 2.0
+ * system 20 / 40 / 240 / 320
+ * bez zmian logiki JS
  * ═══════════════════════════════════════════════════════════════════════ */
 
-/* ── 1. TOKENS ───────────────────────────────────────────────────────── */
 :root {
-  --u: 4px;
+  /* grid */
+  --ui-unit: 20px;
+  --ui-panel-w: calc(var(--ui-unit) * 16);  /* 320 */
+  --ui-slot-1: var(--ui-unit);              /* 20  */
+  --ui-slot-2: calc(var(--ui-unit) * 2);    /* 40  */
+  --ui-slot-12: calc(var(--ui-unit) * 12);  /* 240 */
+  --ui-row-h: var(--ui-unit);
+  --ui-radius: 2px;
+  --ui-radius-lg: 4px;
+
+  /* font */
   --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
   --font-size: 14px;
-  --font-xs: 14px;
-  --font-sm: 14px;
+  --font-size-sm: 12px;
+  --font-size-xs: 11px;
 
+  /* base colors */
   --bg: #050505;
   --bg-panel: rgba(0,0,0,0.80);
-  --bg-ph: #141414;
+  --bg-row: transparent;
+  --bg-row-hover: rgba(255,255,255,0.10);
+  --bg-row-active: #000;
+  --bg-title: #141414;
 
   --border: #181818;
   --border-dim: #222;
   --border-kb: rgba(255,255,255,0.16);
+  --border-active: rgba(255,255,255,1);
+  --border-active-soft: rgba(255,255,255,0.35);
 
   --txt-ghost: #222;
   --txt-dim: #444;
@@ -213,164 +214,460 @@ NIEZMIENNIKI:
   --txt-med: #bbb;
   --txt-high: #ddd;
   --txt-on: #fff;
-  --txt-val: rgba(255,255,255,0.45);
-  --txt-val-hl: rgba(255,255,255,0.80);
 
-  /* HUD sizing */
-  --panel-w: 320px;
-  --key-zone-w: 40px;
-  --val-zone-w: 120px;
-  --row-h: 20px;
-  --kb-size: 20px;
+  --txt-row-label: rgba(255,255,255,0.60);
+  --txt-row-value: rgba(255,255,255,0.45);
+  --txt-row-value-hl: rgba(255,255,255,0.80);
 
-  /* spacing */
-  --gap: calc(var(--u) * 1);
-  --pad: calc(var(--u) * 2);
-  --pad-lg: calc(var(--u) * 3);
-
-  /* category colors */
+  /* category */
   --col-info:   #4a9eff;
   --col-export: #ff7c38;
   --col-random: #00d4c8;
+  --col-tpx:    #ef4444;
+  --col-warn:   #f59e0b;
 
-  /* type identity */
-  --col-tpx: #ef4444;
+  /* state-driven row tokens */
+  --row-bg: var(--bg-row);
+  --row-outline: transparent;
+  --row-label-col: var(--txt-row-label);
+  --row-value-col: var(--txt-row-value);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: rgba(255,255,255,0.70);
+  --row-kb-border: var(--border-kb);
 }
 
-  .lk{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-left:0;border:1px solid rgba(255,255,255,.20);border-radius:2px;font:11px/1 ui-monospace,monospace;color:rgba(255,255,255,.45);user-select:none;flex-shrink:0;}
-  .lk--on{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.30);color:rgba(255,255,255,.95);}
-
-/* ── 2. RESET ────────────────────────────────────────────────────────── */
-html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; font-family: var(--font); }
-canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
-
-/* ── 3. HUD SHELL ────────────────────────────────────────────────────── */
-.hud {
-  position: fixed; left: 4px; top: 4px;
-  font-size: var(--font-size); line-height: 1.4;
-  user-select: none; pointer-events: auto;
-  display: flex;
-  border-radius: 4px;
+/* ── reset ───────────────────────────────────────────────────────────── */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
   overflow: hidden;
+  font-family: var(--font);
+}
+
+canvas {
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  cursor: crosshair;
+}
+
+/* ── hud shell ───────────────────────────────────────────────────────── */
+.hud {
+  position: fixed;
+  left: 4px;
+  top: 4px;
+  display: flex;
   padding: 4px;
   max-height: calc(100vh - 24px);
+  overflow: hidden;
+  border-radius: var(--ui-radius-lg);
+  font-size: var(--font-size);
+  line-height: 1.4;
+  user-select: none;
+  pointer-events: auto;
 }
-.hud.hidden { opacity: 0; pointer-events: none; }
 
-/* ── 4. LAYOUT ───────────────────────────────────────────────────────── */
-.col { display: flex; flex-direction: column; background: transparent; padding: 0px; gap: 0; width: 100%; }
-.col--single { width: 100%; }
-.col-scroll { overflow-y: auto; flex: 1; min-height: 0; }
-.group { display: flex; flex-direction: column; padding-bottom: 4px; }
+.hud.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
 
-/* ── 5. ROW BASE ─────────────────────────────────────────────────────── */
-.row { display: flex; align-items: center; height: var(--row-h); min-height: var(--row-h); cursor: default; flex-shrink: 0; 
-  backdrop-filter: blur(2px);}
+/* ── layout ──────────────────────────────────────────────────────────── */
+.col {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 0;
+  padding: 0;
+  background: transparent;
+}
 
-/* ── 6. ROW STATES ───────────────────────────────────────────────────── */
-.row:hover:not(.row--active):not(.row--muted) { background: rgba(255,255,255,0.1); }
-.row--active { background: rgba(0,0,0,1.0); outline: 1px solid rgba(255,255,255,1); outline-offset: -1px; border-radius: 4px; }
-.row--muted { opacity: 0.28; }
+.col--single {
+  width: 100%;
+}
 
-/* Active state color overrides — layout inherited from slots below */
-.row--active .row-lbl  { color: rgba(255,255,255,0.92); }
-.row--active .row-val  { color: rgba(255,255,255,0.80); }
-.row--active .row-icon { color: var(--txt-mid); }
-.row--active .kb { border-color: rgba(255,255,255,0.55); color: rgba(255,255,255,0.92); }
-.row--active .kb--tpx { border-color: rgba(255,255,255,0.5); color: var(--txt-on); }
+.col-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 
-/* ── 7. ROW SLOTS ────────────────────────────────────────────────────── */
-.row-keys { width: var(--key-zone-w); display: flex; gap: 0px; align-items: center; flex-shrink: 0;}
-.row-lbl { flex: 1; color: rgba(255,255,255,0.60); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
-.row-val { min-width: var(--val-zone-w); text-align: right; color: var(--txt-val); font-size: 1em; white-space: nowrap; flex-shrink: 0; }
-.row-val--hl { color: var(--txt-val-hl); }
-.row-icon { width: 20px; flex-shrink: 0; text-align: center; color: var(--txt-mid); cursor: pointer; padding: 0; font-size: 12px; display: flex; align-items: center; justify-content: center; }
-.row-lbl u { text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.group {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 4px;
+}
 
-/* ── 8. KEY BADGES ───────────────────────────────────────────────────── */
+/* ── generic row component ───────────────────────────────────────────── */
+.row,
+.ph {
+  --row-bg: var(--bg-row);
+  --row-outline: transparent;
+  --row-label-col: var(--txt-row-label);
+  --row-value-col: var(--txt-row-value);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: rgba(255,255,255,0.70);
+  --row-kb-border: var(--border-kb);
+
+  display: flex;
+  align-items: center;
+  height: var(--ui-row-h);
+  min-height: var(--ui-row-h);
+  flex-shrink: 0;
+  padding: 0;
+  cursor: default;
+  background: var(--row-bg);
+  outline: 1px solid var(--row-outline);
+  outline-offset: -1px;
+  box-sizing: border-box;
+}
+
+/* optional: keep shell crisp, no blur */
+.row {
+  border-radius: var(--ui-radius-lg);
+}
+
+.row:hover:not(.row--active):not(.row--muted):not(.row--title) {
+  --row-bg: var(--bg-row-hover);
+}
+
+.row--active,
+.ph--active {
+  --row-bg: var(--bg-row-active);
+  --row-outline: var(--border-active);
+  --row-label-col: rgba(255,255,255,0.92);
+  --row-value-col: rgba(255,255,255,0.80);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: rgba(255,255,255,0.92);
+  --row-kb-border: rgba(255,255,255,0.55);
+}
+
+.row--muted {
+  opacity: 0.28;
+}
+
+/* ── row anatomy ─────────────────────────────────────────────────────── */
+.row-keys {
+  width: var(--ui-slot-2);
+  min-width: var(--ui-slot-2);
+  height: var(--ui-row-h);
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-shrink: 0;
+}
+
+.row-lbl {
+  flex: 1;
+  min-width: 0;
+  padding-left: 2px;
+  color: var(--row-label-col);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+
+.row-val {
+  min-width: var(--ui-slot-12);
+  width: var(--ui-slot-12);
+  color: var(--row-value-col);
+  text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 1em;
+  box-sizing: border-box;
+}
+
+.row-val--hl {
+  color: var(--txt-row-value-hl);
+}
+
+.row-icon {
+  width: var(--ui-slot-1);
+  min-width: var(--ui-slot-1);
+  height: var(--ui-row-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--row-icon-col);
+  text-align: center;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.row-lbl u {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
+}
+
+/* ── title / panel-head rows ─────────────────────────────────────────── */
+.row--title,
+.ph {
+  background: var(--bg-title);
+  border-bottom: 1px solid var(--border);
+}
+
+.row--title:hover,
+.ph:hover:not(.ph--active) {
+  background: rgba(255,255,255,0.06);
+}
+
+.row--title .row-lbl,
+.ph .row-lbl {
+  color: #ffd84d;
+  padding-left: 4px;
+}
+
+.row--title .row-val,
+.ph .row-val {
+  color: var(--txt-row-value);
+}
+
+.row--title .row-icon,
+.ph .row-icon {
+  color: var(--txt-mid);
+}
+
+.ph--active {
+  --row-outline: var(--border-active-soft);
+  --row-label-col: var(--txt-base);
+  --row-value-col: var(--txt-row-value);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: var(--txt-base);
+  --row-kb-border: var(--border-kb);
+}
+
+/* ── key badges ──────────────────────────────────────────────────────── */
 .kb {
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border-kb);
-  background: rgba(0,0,0,1.0);
-  color: rgba(255,255,255,0.70);
-  font-size: 12px;
-  height: var(--kb-size); min-width: var(--kb-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
   padding: 0 4px;
-  border-radius: 4px; line-height: 1;
-  text-transform: uppercase; letter-spacing: 0.02em;
-  box-sizing: border-box; flex-shrink: 0;
-}
-.kb--tpx { border-color: var(--border-dim); color: var(--txt-base); font-size: 9px}
+  box-sizing: border-box;
+  flex-shrink: 0;
 
-/* Wide key: fills entire key zone */
+  border: 1px solid var(--row-kb-border);
+  border-radius: var(--ui-radius-lg);
+  background: #000;
+  color: var(--row-kb-col);
+  line-height: 1;
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.kb--tpx {
+  border-color: var(--border-dim);
+  color: var(--txt-base);
+  font-size: 9px;
+}
+
 .kb--wide {
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border-dim); color: var(--txt-base);
-  font-size: 12px; height: var(--kb-size); width: var(--key-zone-w);
-  border-radius: 2px; box-sizing: border-box; flex-shrink: 0;
-  line-height: 1; text-transform: uppercase;
+  width: var(--ui-slot-2);
+  min-width: var(--ui-slot-2);
+  height: var(--ui-slot-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex-shrink: 0;
+
+  border: 1px solid var(--border-dim);
+  border-radius: var(--ui-radius);
+  color: var(--txt-base);
+  line-height: 1;
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
 }
 
-/* Char-only: no border, coloured glyph */
-.kb--char, .kb-char {
-  display: inline-flex; align-items: center; justify-content: flex-end;
-  font-size: 12px; height: var(--kb-size); min-width: 16px;
-  line-height: 1; font-weight: 700;
-  border: none; background: transparent;
-  padding: 0; box-sizing: border-box; flex-grow: 1;
-  padding-right: 8px;
+.kb--char,
+.kb-char {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 16px;
+  height: var(--ui-slot-1);
+  padding: 0 8px 0 0;
+  box-sizing: border-box;
+  flex-grow: 1;
+
+  border: none;
+  background: transparent;
+  line-height: 1;
+  font-weight: 700;
+  font-size: var(--font-size-sm);
 }
 
-/* Thumbnail / colour badge */
-.kb--thumb, .thumb {
-  width: var(--kb-size); height: var(--kb-size);
-  border-radius: 32px; border: 0px solid var(--border-kb);
-  padding: 0; box-sizing: border-box; background-clip: padding-box;
+.kb--thumb,
+.thumb {
+  width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  padding: 0;
+  box-sizing: border-box;
+  border: 0 solid var(--border-kb);
+  border-radius: 999px;
+  background-clip: padding-box;
 }
 
-/* ── 9. PANEL HEADER ─────────────────────────────────────────────────── */
-.ph { display: flex; align-items: center; height: var(--row-h); min-height: var(--row-h); flex-shrink: 0; cursor: pointer; background: var(--bg-ph); border-bottom: 1px solid var(--border); padding: 0; }
-.ph:hover:not(.ph--active) { background: rgba(255,255,255,0.06); }
-.ph--active { background: rgba(255,255,255,0.07); outline: 1px solid rgba(255,255,255,0.35); outline-offset: -1px; }
-.ph--active .row-lbl  { color: var(--txt-base); padding-left: 4px; }
-.ph--active .row-val  { color: var(--txt-val); }
-.ph--active .row-icon { color: var(--txt-mid); }
-.ph--active .kb { border-color: var(--border-kb); color: var(--txt-base); }
-
-
-/* ── LAYER ROW ───────────────────────────────────────────────────────── */
-.zaslepka { display:inline-flex; width:20px; height:20px; flex-shrink:0; background:transparent; }
-.row--layer .row-icon { width: 40px; display:flex; gap:0; padding:0; }
-.row--layer .row-val  { display:none; }
-.vis-icon, .rafal-icon {
-  width:20px; height:20px; flex-shrink:0;
-  display:flex; align-items:center; justify-content:center;
-  font-size:12px; cursor:pointer;
+/* ── filler / placeholder slots ──────────────────────────────────────── */
+.zaslepka {
+  display: inline-flex;
+  width: var(--ui-slot-1);
+  min-width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  flex-shrink: 0;
+  background: transparent;
 }
-/* ── 10b. BUTTON ROW ─────────────────────────────────────────────────── */
-.row--btn .row-keys { width: 40px; }
-.row--btn .row-lbl  { text-align: center; color: var(--txt-base); letter-spacing: 0.05em; }
-.row--btn .row-val  { display: none; }
-.row--btn .row-icon { display: none; }
-.row--btn.row--active .row-lbl { color: var(--txt-on); }
 
-/* ── 10. SEPARATOR ───────────────────────────────────────────────────── */
-.row-sep { height: var(--row-h); flex-shrink: 0; opacity: 0; }
+/* ── lock badge ──────────────────────────────────────────────────────── */
+.lk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  margin-left: 0;
+  flex-shrink: 0;
+  user-select: none;
+  box-sizing: border-box;
 
-/* ── 11. STAT ROWS ───────────────────────────────────────────────────── */
-.row--stat { cursor: default; }
-.row--stat .row-lbl { color: var(--txt-base); padding-left: 4px; }
-.row--stat .row-val { font-size: 1em; }
-.row--stat.warn .row-val { color: var(--col-warn, #f59e0b); }
+  border: 1px solid rgba(255,255,255,.20);
+  border-radius: var(--ui-radius);
+  color: rgba(255,255,255,.45);
+  font: var(--font-size-xs)/1 var(--font);
+}
 
-/* ── 12. EXPORT ENTRY ────────────────────────────────────────────────── */
-.row--export-entry .row-lbl { color: var(--txt-base); padding-left: 4px; }
+.lk--on {
+  background: rgba(255,255,255,.10);
+  border-color: rgba(255,255,255,.30);
+  color: rgba(255,255,255,.95);
+}
 
-/* ── 13. SCROLLBAR ───────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--border-dim); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--txt-mute); }
+/* ── row variants ────────────────────────────────────────────────────── */
+
+/* button row = 40 + 240 + hidden value/icon feel */
+.row--btn .row-keys {
+  width: var(--ui-slot-2);
+  min-width: var(--ui-slot-2);
+}
+
+.row--btn .row-lbl {
+  text-align: center;
+  color: var(--txt-base);
+  letter-spacing: 0.05em;
+  padding-left: 0;
+}
+
+.row--btn .row-val {
+  display: none;
+}
+
+.row--btn .row-icon {
+  display: none;
+}
+
+.row--btn.row--active .row-lbl {
+  color: var(--txt-on);
+}
+
+/* title row */
+.row--title {
+  cursor: default;
+}
+
+/* stat rows */
+.row--stat {
+  cursor: default;
+}
+
+.row--stat .row-lbl {
+  color: var(--txt-base);
+  padding-left: 4px;
+}
+
+.row--stat .row-val {
+  font-size: 1em;
+}
+
+.row--stat.warn .row-val {
+  color: var(--col-warn);
+}
+
+/* export entry */
+.row--export-entry .row-lbl {
+  color: var(--txt-base);
+  padding-left: 4px;
+}
+
+/* layer rows */
+.row--layer .row-val {
+  display: none;
+}
+
+.row--layer .row-icon {
+  width: var(--ui-slot-2);
+  min-width: var(--ui-slot-2);
+  display: flex;
+  gap: 0;
+  padding: 0;
+}
+
+.vis-icon {
+  width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+/* helper modifiers for front zone */
+.row-keys--empty {
+  opacity: 0;
+}
+
+.row-keys--thumb,
+.row-keys--layer,
+.row-keys--double,
+.row-keys--single {
+  opacity: 1;
+}
+
+/* separator */
+.row-sep {
+  height: var(--ui-row-h);
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+/* ── scrollbar ───────────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-dim);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--txt-mute);
+}
 </style>
 </head>
 <body>
@@ -837,7 +1134,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
-      id:'scene.entropyEnabled', key:'entropyEnabled', label:'state entropy', valueType:'bool',
+      id:'scene.entropyEnabled', key:'entropyEnabled', label:'entropia', valueType:'bool',
       hotkeys:{ key:'q' }, group:'scene.physics', order:130,
       read: ctx => ctx.scene.sim.entropyEnabled,
       write: (ctx, v) => { ctx.scene.sim.entropyEnabled = !!v; tlxMarkPairPhysicsDirty(false); },
@@ -845,7 +1142,7 @@ function tlxRegisterCoreParams() {
     },
     {
       id:'scene.entropyG', key:'entropyG', label:'ciężar entropii', valueType:'number',
-      hotkeys:{ key2:['z','x'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
+      hotkeys:{ key2:['n','m'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.entropyG,
       write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
@@ -2578,28 +2875,37 @@ function performRenderUI() {
   // ── Render each row ─────────────────────────────────────────────────
   function renderFront(r, fi) {
     const f = rowFront(r);
-    if (!f) return '<div class="row-keys"></div>';
+    if (!f) return '<div class="row-keys row-keys--empty"></div>';
+
     let html = '';
+    let keysCls = 'row-keys';
+
     if (f.type === 'key') {
+      keysCls += ' row-keys--single';
       const keyHtml = kb(f.text, f.ktype);
       const infoHtml = f.info ? kbChar(f.info.char, f.info.color) : '';
-      // data-zone=key, data-key=the key text (lowercase), data-dir for key2 first=(-1) second=(+1)
       html = `<span data-zone="key" data-key="${(f.text||'').toLowerCase()}" style="display:contents">${keyHtml}${infoHtml}</span>`;
     } else if (f.type === 'key2') {
+      keysCls += ' row-keys--double';
       html = (f.texts||[]).map((t,i) =>
         `<span data-zone="key" data-key="${t.toLowerCase()}" data-dir="${i===0?-1:1}" style="display:contents">${kb(t)}</span>`
       ).join('');
     } else if (f.type === 'thumb') {
+      keysCls += ' row-keys--thumb';
       html = `<span data-zone="key" style="display:contents">${f.html}</span>`;
     } else if (f.type === 'layer-thumb') {
+      keysCls += ' row-keys--layer';
       const badge = tpxBadge(f.n);
       html = `<span class="zaslepka"></span><span data-zone="key" style="display:contents">${badge}</span>`;
     } else if (f.type === 'wide') {
+      keysCls += ' row-keys--single';
       html = `<span data-zone="key" data-key="${(f.text||'').toLowerCase()}" style="display:contents"><span class="kb kb--wide">${f.text}</span></span>`;
     } else if (f.type === 'char') {
+      keysCls += ' row-keys--single';
       html = `<span data-zone="key" style="display:contents">${kbChar(f.text, f.color)}</span>`;
     }
-    return `<div class="row-keys">${html}</div>`;
+
+    return `<div class="${keysCls}">${html}</div>`;
   }
 
   function renderRow(r, fi) {
@@ -2607,39 +2913,61 @@ function performRenderUI() {
     const hl = rowHl(r);
     const val = r._valueIsHtml ? r.value : escHtml(String(rowValue(r)));
     const muted = r._nodeRow && !ecs.nodes[r.nodeIdx]?.active && !active;
+
     let cls = 'row';
+
     if (active) cls += ' row--active';
     if (muted)  cls += ' row--muted';
+
     if (r.type === 'header') cls += ' row--stat';
+    if (r.type === 'nav') cls += ' row--nav';
+    if (r.type === 'action') cls += ' row--action';
+    if (r.type === 'toggle') cls += ' row--toggle';
+    if (r.type === 'list') cls += ' row--list';
+    if (r.type === 'number') cls += ' row--number';
+
     if (r._isButton) cls += ' row--btn';
-    if (r._domCls)  cls += ' ' + r._domCls;
+    if (r._isTitle) cls += ' row--title';
+    if (r._isLayerRow) cls += ' row--layer';
+    if (r._lockable) cls += ' row--lockable';
+    if (r._nodeRow) cls += ' row--node';
+
+    if (r._domCls) cls += ' ' + r._domCls;
+
     const valCls = 'row-val' + (hl ? ' row-val--hl' : '');
-    const singleKey = (r.type==='action'&&r.noLR) || r.type==='nav' || r.type==='toggle';
+    const singleKey = (r.type === 'action' && r.noLR) || r.type === 'nav' || r.type === 'toggle';
     const skAttr = singleKey ? ' data-single-key="1"' : '';
     const layerAttr = r._nodeRow ? ' data-is-layer="1"' : '';
+
     let iconInner = r.icon ? String(r.icon) : '';
     let iconAttrs = r.iconAttrs || '';
     let lockHtml = '';
+
     if (r._lockable) {
       const n = ecs.nodes[r._ni ?? r.nodeIdx ?? ecs.listCursor];
       ensureNodeLocks(n);
       const locked = !!n?.lock?.[r._prop];
-      lockHtml = `<span class="lk ${locked?'lk--on':''}" data-zone="lock" title="LOCK RAFAŁA">${locked?'L':'&nbsp;'}</span>`;
+      lockHtml = `<span class="lk ${locked ? 'lk--on' : ''}" data-zone="lock" title="LOCK RAFAŁA">${locked ? 'L' : '&nbsp;'}</span>`;
     }
+
     const icon = (iconInner || lockHtml)
       ? `<span class="row-icon" ${iconAttrs}>${iconInner}${lockHtml}</span>`
       : '<span class="row-icon"></span>';
+
     if (r._isLayerRow) {
       const n = ecs.nodes[r.nodeIdx];
       const ni = r.nodeIdx;
       const isVis = n?.active;
       const rafałOn = n?.props?.rafałEnabled !== false;
       const visColor = isVis ? 'var(--col-tpx)' : 'var(--txt-mute)';
-      const rafColor = rafałOn ? 'var(--col-random)' : 'var(--txt-mute)';
-      const iconHtml = `<span class="vis-icon" data-vis-idx="${ni}" style="color:${visColor}">✻</span><span class="rafal-icon" data-rafal-idx="${ni}" style="color:${rafColor}">L</span>`;
-      return `<div class="${cls} row--layer"${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(n?.name||'')}</span><span class="row-val"></span><span class="row-icon">${iconHtml}</span></div>`;
+      const iconHtml =
+        `<span class="vis-icon" data-vis-idx="${ni}" style="color:${visColor}">✻</span>` +
+        `<span class="lk ${rafałOn ? 'lk--on' : ''}" data-rafal-idx="${ni}" data-zone="lock">L</span>`;
+
+      return `<div class="${cls}"${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(n?.name || '')}</span><span class="row-val"></span><span class="row-icon">${iconHtml}</span></div>`;
     }
-    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(r.label||'')}</span><span class="${valCls}" data-zone="value">${val}</span>${icon}</div>`;
+
+    return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(r.label || '')}</span><span class="${valCls}" data-zone="value">${val}</span>${icon}</div>`;
   }
 
   let html = '';
