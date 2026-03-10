@@ -57,153 +57,109 @@ LOCK RAFAŁA
 - Parametry oznaczone lockiem (L) są pomijane przez rafalową randomizację.
 - Lock jest per-node i per-prop (np. TPX.angle, XPT.iLimitA, itd.).
 
-HISTORY / SNAPSHOTS
-- saveHistory=ON  → auto-snapshoty jak zwykle
-- saveHistory=OFF → brak auto-snapshotów; zostają tylko manualne „snap”.
+TEMPOLUX STUDIO — DOKUMENTACJA KODU
+═══════════════════════════════════════════════════════════════════════
 
-CHANGELOG (skrót)
-mini refactor spec — registry / global UI / pro UI groundwork
-- TLX_REGISTRY: centralny rejestr parametrów, grup, viewów i rodzin widgetów
-- TLX_RUNTIME_UI: dirty / throttle dla UI, żeby HUD nie budował się bez sensu 60 fps
-- root i node inspector budowane częściowo z registry zamiast ręcznie
-- scena / system / node dostały wspólny kontrakt parametrów (read/write + prezentacja + zachowanie)
-- dodane viewy bazowe i pierwszy szkic pro decków jako source-of-truth pod przyszły modularny PRO UI
-- NODE_PROPS są automatycznie mapowane do registry, więc łatwiej dopisywać nowe parametry, docs i controllery
-- zachowany row-based sacred inspector, ale pod spodem dostał architekturę pod local UI / pro UI / MIDI
-- increment: ujednolicony kontrakt buildRows() -> zawsze Row[]
-- increment: dynamiczne grupy (nodes / relations / export / shell) przepięte na jeden płaski shape danych
-- increment: pair-physics dirty flag; zmiany grawitacji / relacji / pozycji odświeżają interakcje bez potrzeby ręcznego przestawiania relacji
-- increment: tlxNormalizeRows() jako bezpiecznik kompatybilności dla resztek starego formatu
-- increment: buildList/render pipeline opiera się już na jednym sposobie budowania grup z registry
+ARCHITEKTURA UI — "LISTA + KONTEKST"
+──────────────────────────────────────
+Każdy widok budowany jest z płaskich wierszy (Row[]).
+Cały UI przechodzi przez jeden pipeline:
 
-v1.1 
-- usunięcie STX, 
-- wciągnięcie limitów do TPX i XPT, 
-- nowy UI framework (context list),
-- export on-demand z historii,
-- poprawki limitów overlay=compute, 
-- LOCK RAFAŁA, 
-- saveHistory toggle,
-- LMB move/drag + SHIFT snap, 
-- poprawka koloru XYZ: Z brane z bitu, 
-- pulsar jako cecha światła: co drugi promień wystrzeliwany w przeciwnym kierunku,
-- limity jako n-gony od 0 do 12
-- 6 trybów blend
-- nowe tryby rysowania: plusy/minusy, jedynki/zera
-- nowy tryb temperatury (gradient gęstości): w następnej klatce światło przesuwa się w kierunku światła
+  TLX_REGISTRY                   // rejestr parametrów / grup / widoków
+    params[id]                   // definicja parametru (core + presentation + behavior)
+    groups[id]                   // buildRows(ctx) → Row[]
+    views[id]                    // lista groupId w kolejności
+  buildList(ecs.ui.stack)        // context stack → flat[], groups[]
+  performRenderUI()              // flat[] → HTML + state.uiFlat
+  handleRow(row, dir, force)     // jeden punkt wejścia dla akcji/nawigacji
 
-════════
-TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA (zgodna z kodem v17 RC)
-* TYPY WARSTW / WĘZŁÓW (ECS):
-*   TPX (Tempolux) = światło  = generator bitów + emitter + materiał rysowania
-*   XPT (Xulopmet) = dziura   = grawiton / punkt przyciągania
-*   (STX/Septix było kiedyś — w v17 usunięte z ECS i z UI; granice są „wrodzone”
-*    na TPX/XPT jako iShape/iLtype/iLimitA + globalna Rama)
-*
-* SHADER / GPU PIPELINE:
-*   WebGPU. Sloty sprzętowe:
-*     - emitters[8]  (TPX 0..7)
-*     - gravs[8]     (XPT 0..7)
-*     - limits[16]   (0..7 = XPT limity, 8..15 = TPX limity; dodatkowo „Rama” może użyć slotu 15)
-*
-*   Budżet pamięci (per kanał = per TPX):
-*     MAX_PTS preset: 256k / 512k / 1M / 2M / 8M (domyślnie 1M)
-*     MAX_PTS dotyczy maksymalnej liczby punktów (words*steps) na aktywny strumień.
-*     clampWords(): words auto-clamp do floor(MAX_PTS / steps).
-*     Zmiana presetu pts = pełne reinitGPU (bufory + pipeline).
-*
-*   Generatory bitów (TPX.props.bits, lists.bits):
-*     Rnd / Fibo / Meta / Zero / Jeden / Zebra / Harm  → czysto GPU
-*     TPX / PI → CPU generator (TPXMachine / PIGenerator) → upload do GPU
-*
-*   Render:
-*     - drawMode: Linie / Punkty / Plusy / 0/1 (line-list/point-list wg trybu)
-*     - colMode: Napięcie / Paleta / Szarość / ... / Hue / XYZ
-*     - blend: Alfa / Add / Multiply / Screen / Min / Max
-*     - present: accTex → ekran (zależnie od bgMode i mirror)
-*
-* UKŁAD WSPÓŁRZĘDNYCH / VIEW:
-*   „Świat” jest w jednostkach umownych (x,y w propsach i w state.panX/panY).
-*   Pan i zoom są parametrami widoku (nie zmieniają historii słów, tylko rzut).
-*   Overlay (ov canvas) jest obracany o sceneRot tak, żeby UI-inwestygacja zgadzała się z GPU renderem.
-*
-* GRANICE (LIMITS):
-*   Każdy TPX i XPT ma własną „wrodzoną” granicę inspekcji/oddziaływania:
-*     iShape  = 0 brak, 1 koło, 3..12 N-gon (zgodne z ngon_sdf)
-*     iLtype  = Wolny / Ściana (odbicie) / Dziura (pochłanianie)
-*     iLimitA = promień / rozmiar (skala)
-*   Dodatkowo istnieje globalna „Rama” (state.ramaMode: Wolny / Odbicie / Dziura).
-*
-* POLE (FIELD / TEMPERATURA / GRADIENT):
-*   FIELD_RES=512. Gdy fieldStr>0:
-*     accTex → Sobel → gradBuf (512×512) per-frame
-*     compute per-step próbuje gradBuf i lekko steruje krokiem (GPU→GPU).
-*   Uwaga: to jest warstwa eksperymentalna i ma działać bez psucia bazowego rysunku.
-*
-* PIPELINE / DIRTY FLAGS (sens działania pętli):
-*   state.computing       — trwa chunked compute (porcjami)
-*   state.computeProgress — ile słów już policzone (0..words)
-*   state.accClear        — jednorazowy clear akumulacji przy następnym przerysowaniu
-*   state.redrawAll       — przerysuj od zera bez recompute (np. pan/zoom/kolor)
-*   state.presentDirty    — odśwież present pass bez nowych pikseli
-*   state.accumulate      — user toggle: gdy true, syncECS nie czyści accTex
-*
-*   syncECS(true)  → start compute, computeProgress=0, [accClear jeśli !accumulate]
-*   syncECS(false) → tylko redraw (bez recompute),         [accClear jeśli !accumulate]
-*
-* ARCHITEKTURA ECS (minimum prawdy):
-*   ecs.nodes = [{id, type:'tpx', active, name, props, colors?}]
-*   engine.emitters[8], engine.gravs[8], engine.limits[16]
-*   syncECS() mapuje nodes na sloty GPU + buduje maski połączeń
-*
-* TPX PROPS (grupy):
-*   [GEN]  bits, seed
-*   [EMIT] words, steps, stepLen, angle, twist, resetH, pulsar, x, y, head
-*   [MAT]  drawMode, colMode, blend, alpha, lod, palSeed
-*   [LIM]  iShape, iLtype, iLimitA
-*   [CONN] xptExcludes[] (domyślnie połączone ze wszystkimi XPT)
-*
-* XPT PROPS:
-*   gravStr, x, y, iShape, iLtype, iLimitA
-*
-* HISTORIA (snapshot tape):
-*   history[] trzyma „snap” sceny + widoku, historyIdx = „teraz”.
-*   snapshot() jest wywoływany świadomie (np. eksporty) — nie przy każdym pan/zoom.
-*   HISTORY_MAX=1991 (cap z odcięciem najstarszych).
-*
-* EKSPORT (on-demand z historii — bez trzymania tekstur w tle):
-*   - PNG       (bieżąca klatka)
-*   - Klisza    (N klatek historii w siatce do 2048×2048)
-*   - Naświetlisza (N klatek, lighter blend, pełny viewport)
-*   - Nagranie  (WebM, cała historia, MediaRecorder; fps 12/24/30/60)
-*   - .TPX      (czytelny tekst + RAW JSON na końcu; import czyta RAW)
-*   Ważne: eksporty robią snapshot() na wejściu, więc „to co widzisz” trafia do historii.
-*
-* UI / NAWIGACJA (nowy framework — „lista + kontekst”):
-*   UI buduje płaską listę wierszy (state.uiFlat) na bazie ecs.ui.stack (kontekst).
-*   Zasada: WSZYSTKO przechodzi przez „wiersze”, a klawisze tylko wybierają wiersz i akcję.
-*
-*   Klawisze globalne:
-*     H            — toggle HUD
-*     Z / X        — wstecz / naprzód w historii (historyStep)
-*     ↑↓           — nawigacja po wierszach
-*     ←→           — zmiana wartości na aktywnym wierszu (lista/liczba/bool)
-*     Enter / Space— aktywuj wiersz (wejście w kontekst / akcja)
-*     Esc          — wyjście o jeden poziom kontekstu
-*     Del/Backspace— usuń node (gdy fokus na wierszu node)
-*
-*   Hotkeys per-row:
-*     Jeśli naciśniesz znak (np. 's'), UI szuka pierwszego wiersza, który ma ten klawisz w badge,
-*     i ustawia fokus / odpala akcję (zależnie od typu wiersza).
-*
-* INWESTYGACJA (overlay):
-*   showGrid = adaptacyjna siatka (krok dobierany do zoom)
-*   osie + origin + glify węzłów (TPX/XPT) + dashed outline N-gon przy aktywnej granicy
-*
-* INVARIANTY:
-*   max 8 TPX i max 8 XPT (guard w addNode)
-*   clampWords chroni GPU przed overflow MAX_PTS
-*   eksport nie odpala w tle — renderuje „z historii” i wraca do stanu live po zakończeniu
+CONTEXT STACK (ecs.ui.stack):
+  root              → widok STUDIO   (scene params + lista warstw)
+  ustawienia        → widok USTAWIENIA SYSTEMU   (GPU / logikofizyka)
+  eksporty          → widok EKSPORTY i importy   (lista 1–6)
+  export {act}      → widok sub-eksportu         (nagranie / klisza / …)
+  node {nodeIdx}    → widok TEMPOLUX noda         (inspektor parametrów)
+  gry               → widok GRY i zabawy          (placeholder)
+
+TYPY WIERSZY (Row):
+  nav       { key, label, ctx?, pop? }           → nawigacja (push/pop stack)
+  action    { key, label, act, value?, noLR? }   → jednorazowa akcja
+  toggle    { key, label, get, set }             → bool (TAK/NIE)
+  list      { key, label, get, set, opts[] }     → lista wartości (← →)
+  number    { key/key2, label, get, set, step, min?, max?, fmt? } → liczba
+  header    → statyczny wiersz statystyk (row--stat)
+  (special) _isButton=true  → row--btn  (240px centered, klik na label = aktywuj)
+  (special) _isLayerRow=true → row--layer (miniatura + nazwa + ✻ + L)
+  (special) _isTitle=true   → tytuł widoku (żółty tekst, no-op klik)
+
+ROW ANATOMY (320px = 16×20px):
+  Standard: [key-zone 40][ekran 240][icon 20][lock 20]
+  Layer:    [zaślepka 20][miniatura 20][ekran 240][vis ✻ 20][rafał L 20]
+  Button:   [key 20][spacer 20][przycisk 240]  ← label wyśrodkowany
+
+KLUCZE W BADGE:
+  kb(text)  → mała obwódka, single char uppercase lub ESC/ENT/← alias
+  key2      → dwa kb obok siebie, klik -1 (lewy) / +1 (prawy)
+  key:      → single, force=true → aktywuje row (toggle/nav/action)
+
+REJESTR PARAMETRÓW (TLX_REGISTRY):
+  Każdy param zdefiniowany przez tlxRegParam({ core, presentation, behavior }):
+    core:         { id, scope, key, valueType, min?, max?, step?, read, write }
+    presentation: { label, group, order, hotkeys, baseWidget, options?, format? }
+    behavior:     { snapHistory, recompute, lockable, act? }
+
+  Scope → skąd idzie kontekst odczytu:
+    SCENE  → stan sceny (state.*)
+    SYSTEM → TLX_PHYS.*
+    NODE   → ecs.nodes[ni].props.*
+    EXPORT → state.exportCfg.*
+    UI     → state.*  (toggles HUD itp.)
+
+  Grupy params zdefiniowane w tlxRegisterCoreParams():
+    scene.memory   → saveHistory, showGrid
+    scene.physics  → amandaEnabled, amandaG, mouseGrav, entropyEnabled, entropyG, gravMode
+    scene.render   → accumulate, mirror, bgMode, ramaMode, fieldStr
+    system.gpu     → maxPtsPreset
+    system.logic   → pairDistUnitFrames, entropyPerSecond
+    (node params   → auto-mapowane z NODE_PROPS przez NODE_GROUP_META)
+
+  Grupy UI zdefiniowane w tlxRegisterUiArchitecture():
+    ui.root.top        → Tempolux title + HOWAJ + toggles + SNAP + E/G nav
+    ui.root.nodes      → tpx count + lista warstw (layer rows)
+    ui.root.actions    → RAFAŁ inspiruje (global randomize)
+    ui.node.shell      → ESC nav + miniatura+name + P+L toggles + / przycisk PRZEŹWIJ
+    node.tpx.raf       → R button + params generatora (bits, seed, words, …)
+    node.tpx.mat       → drawMode, colMode, palSeed, blend, alpha, lod
+    node.tpx.pos       → x, y, head, iShape, iLtype, iLimitA
+    node.tpx.relations → lista relacji TPX (lista)
+    ui.ustawienia.shell → Ustawienia systemu shell
+    ui.eksporty        → lista 1–6 przycisków eksportu
+    ui.export.shell    → WRÓĆ + tytuł sub-eksportu
+    ui.export.current  → params sub-eksportu + EKSPORTUJ
+
+TPX PROPS (grupy):
+  [RAF]  bits, seed, words, steps, angle, twist, resetH, pulsar, gravStr   (klucze: 1/2 3 4/5 6/7 8/9 Q W E S/D)
+  [MAT]  drawMode, colMode, palSeed, blend, alpha, lod                      (klucze: R T K Y U/I [/])
+  [POS]  x, y, head, iShape, iLtype, iLimitA                                (klucze: auto / K/L)
+  [CONN] tpxRelations{}, tpxRelStrengths{}
+
+HISTORIA / SNAPSY:
+  history[]     = taśma snapów (max HISTORY_MAX=1991)
+  historyIdx    = bieżący wskaźnik
+  snapshot()    = pcha snap jeśli saveHistory ON lub wywołane manualnie
+  historyStep(d)= porusza wskaźnikiem i odtwarza snap
+
+EKSPORTY:
+  PNG              → bieżąca klatka canvasu
+  Klisza .png      → N klatek historii w siatce
+  Naświetlisza .png → N klatek lightweight blend
+  Film .webm       → historia zakres from..to, fps preset
+  Plik .tpx        → JSON; import czyta RAW sekcję
+
+NIEZMIENNIKI:
+  max 8 TPX na scenę (guard w addNode)
+  clampWords() chroni GPU przed overflow MAX_PTS
+  rafałEnabled=false → randomizeAll() pomija node (R global); / PRZEŹWIJ zawsze działa
 ═══════════════════════════════════════════════════════════════════════
 -->
 
@@ -219,9 +175,9 @@ TEMPOLUX TXS888PL 1.1 — SPECYFIKACJA (zgodna z kodem v17 RC)
  *  5.  ROW BASE        .row — height, flex, cursor
  *  6.  ROW STATES      :hover, --active, --muted
  *  7.  ROW SLOTS       .row-keys, .row-lbl, .row-val, .row-icon
- *  8.  KEY BADGES      .kb, .kb--, .kb--wide, .kb--char, .thumb
+ *  8.  KEY BADGES      .kb, .kb--, .kb--wide, .kb--char, .thumb, .zaslepka
  *  9.  PANEL HEADER    .ph, .ph--active
- * 10.  SEPARATOR       .row-sep
+ * 10.  SEPARATOR       .row-sep, .row--btn, .row--layer
  * 11.  STAT ROWS       .row--stat, .stat-footer
  * 12.  EXPORT ENTRY    .row--export-entry
  * 13.  SCROLLBAR       ::-webkit-scrollbar
@@ -383,6 +339,15 @@ canvas { width: 100vw; height: 100vh; display: block; cursor: crosshair; }
 .ph--active .kb { border-color: var(--border-kb); color: var(--txt-base); }
 
 
+/* ── LAYER ROW ───────────────────────────────────────────────────────── */
+.zaslepka { display:inline-flex; width:20px; height:20px; flex-shrink:0; background:transparent; }
+.row--layer .row-icon { width: 40px; display:flex; gap:0; padding:0; }
+.row--layer .row-val  { display:none; }
+.vis-icon, .rafal-icon {
+  width:20px; height:20px; flex-shrink:0;
+  display:flex; align-items:center; justify-content:center;
+  font-size:12px; cursor:pointer;
+}
 /* ── 10b. BUTTON ROW ─────────────────────────────────────────────────── */
 .row--btn .row-keys { width: 40px; }
 .row--btn .row-lbl  { text-align: center; color: var(--txt-base); letter-spacing: 0.05em; }
@@ -1261,13 +1226,10 @@ function tlxRegisterUiArchitecture() {
           const typeColor = 'var(--col-tpx)';
           const front = (n.colors) ? { type:'thumb', html:tpxBadge(n) }
             : { type:'key', text:dId, ktype:t, info:{char:typeGlyph, color:typeColor} };
-          return { type:'nav', label:n.name,
-            value:`<span style="color:${typeColor};font-size:13px">${typeGlyph}</span>`,
-            _valueIsHtml:true,
-            front, icon: n.active?'●':'○',
-            iconAttrs:`data-vis-idx="${ni}" style="cursor:pointer"`,
+          return { type:'nav', label:n.name, value:'',
+            front:{ type:'layer-thumb', n },
             ctx:{type:'node', nodeIdx:ni, _retCursor:0},
-            nodeIdx:ni, _nodeRow:true };
+            nodeIdx:ni, _nodeRow:true, _isLayerRow:true };
         }));
       }
       return rows;
@@ -1925,66 +1887,72 @@ function cycleRama(dir) {
   syncECS(true); renderUI();
 }
 
+// ── TPX node default props — single source of truth ──────────────────
+const TPX_DEFAULT_PROPS = {
+  bits:0, seed:0, words:420, steps:888, stepLen:0.02, angle:15.0,
+  twist:false, resetH:true, pulsar:false, x:0, y:0, head:0,
+  drawMode:0, colMode:0, blend:0, alpha:0.5, lod:1, palSeed:0,
+  gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
+  iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true,
+};
+
+// ── Uzupełnia brakujące pola noda defaultami ──────────────────────────
+function tpxFillDefaults(n) {
+  if (n.type !== 'tpx') return n;
+  const props = Object.assign({}, TPX_DEFAULT_PROPS, n.props);
+  // wyrzuć pola nieznane (stare architekury: xpt, xptExcludes, stx itp.)
+  const known = new Set(Object.keys(TPX_DEFAULT_PROPS));
+  for (const k of Object.keys(props)) { if (!known.has(k)) delete props[k]; }
+  return { ...n, props, lock: n.lock || {} };
+}
+
+const TPX_VERSION = 2;  // wersja formatu .tpx — zmień gdy zmienisz strukturę
+
 function exportTpx(cfg) {
   const c      = cfg || state.exportCfg.eksport;
   const maxIdx = historyIdx;
   const from   = Math.max(0, c.from ?? 0);
   const to     = (c.to < 0) ? maxIdx : Math.min(c.to, maxIdx);
   const fFrom  = Math.min(from, to), fTo = Math.max(from, to);
-  const lines = [];
-  lines.push('TEMPOLUX SESSION');
-  lines.push('================');
-  lines.push(`historia: ${fTo - fFrom + 1} klatek (${fFrom+1}–${fTo+1} z ${maxIdx+1})`);
-  lines.push('');
 
   const snapToLines = (snap, idx) => {
     const s = snap;
-    const out = [];
-    out.push(`=== KLATKA ${idx + 1} ===`);
-    out.push(`[scena]`);
-    out.push(`tło: ${lists.bg[s.bgMode] ?? s.bgMode}`);
-    out.push(`mirror: ${lists.mirror[s.mirror] ?? s.mirror}`);
-    out.push(`zoom: ${s.zoom}`);
-    out.push(`panX: ${s.panX}  panY: ${s.panY}`);
-    out.push(`obrót: ${s.sceneRot}`);
-    out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
-    out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
+    const out = [`=== SNAP ${idx + 1} ===`, `[scena]`];
+    out.push(`tło: ${lists.bg[s.bgMode] ?? s.bgMode}  mirror: ${lists.mirror[s.mirror] ?? s.mirror}`);
+    out.push(`zoom: ${s.zoom}  pan: ${s.panX}, ${s.panY}`);
+    out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}  rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
     out.push('');
-
-    const nodes = JSON.parse(s.nodes);
+    const nodes = JSON.parse(s.nodes || '[]').filter(n => n.type === 'tpx');
     nodes.forEach(n => {
-      const dId = n.type.toUpperCase() + ' — ' + n.name;
-      out.push(`[${dId}]`);
-      out.push(`typ: ${n.type}  aktywny: ${n.active ? 'TAK' : 'nie'}`);
-      if (n.type === 'tpx') {
-        const p = n.props;
-        out.push(`algorytm: ${lists.bits[p.bits] ?? p.bits}`);
-        out.push(`ziarno: ${p.seed}`);
-        out.push(`luxy: ${p.words}  tempa: ${p.steps}  krok: ${p.stepLen}`);
-        out.push(`kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}`);
-        out.push(`pozX: ${p.x}  pozY: ${p.y}  obrót: ${p.head}`);
-        out.push(`rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}`);
-        out.push(`blend: ${lists.blend[p.blend] ?? p.blend}  przezrok: ${p.alpha}  detal: ${p.lod}`);
-        out.push(`paleta: ${p.palSeed}`);
-      } else if (n.type === 'stx') {
-        out.push(`forma: ${lists.shape[n.props.shape] ?? n.props.shape}  granica: ${lists.ltype[n.props.ltype] ?? n.props.ltype}`);
-        out.push(`wielkośćX: ${n.props.limitA}  wielkośćY: ${n.props.limitB}`);
-        out.push(`pozX: ${n.props.x}  pozY: ${n.props.y}`);
-      }
+      const p = n.props;
+      out.push(`[TPX — ${n.name}]  aktywny: ${n.active ? 'TAK' : 'nie'}  rafał: ${p.rafałEnabled !== false ? 'TAK' : 'nie'}`);
+      out.push(`  algorytm: ${lists.bits[p.bits] ?? p.bits}  ziarno: ${p.seed}`);
+      out.push(`  tempa: ${p.words}  luxy: ${p.steps}  krok: ${p.stepLen?.toFixed(4)}`);
+      out.push(`  kąt: ${p.angle}  skręt: ${p.twist ? 'TAK' : 'nie'}  rekąt: ${p.resetH ? 'TAK' : 'nie'}  pulsar: ${p.pulsar ? 'TAK' : 'nie'}`);
+      out.push(`  pozycja: ${p.x?.toFixed(3)}, ${p.y?.toFixed(3)}  obrót: ${p.head}`);
+      out.push(`  rysuj: ${lists.draw[p.drawMode] ?? p.drawMode}  kolor: ${lists.col[p.colMode] ?? p.colMode}  blend: ${lists.blend[p.blend] ?? p.blend}`);
+      out.push(`  przezrok: ${Math.round((p.alpha||0)*100)}%  detal: ${p.lod}  paleta: ${p.palSeed}`);
+      out.push(`  siła: ${p.gravStr}  forma: ${lists.shape[p.iShape] ?? p.iShape}  granica: ${lists.ltype[p.iLtype] ?? p.iLtype}  promień: ${p.iLimitA}`);
+      if (Object.keys(p.tpxRelations || {}).length)
+        out.push(`  relacje: ${JSON.stringify(p.tpxRelations)}`);
       out.push('');
     });
     return out.join('\n');
   };
 
+  const lines = [
+    'TEMPOLUX SESSION',
+    `wersja formatu: ${TPX_VERSION}`,
+    `snapy: ${fTo - fFrom + 1} (${fFrom+1}–${fTo+1} z ${maxIdx+1})`,
+    `eksport: ${new Date().toISOString()}`,
+    '',
+  ];
   for (let i = fFrom; i <= fTo; i++) {
     if (history[i]) lines.push(snapToLines(history[i], i - fFrom));
   }
-
-  // Dołącz surowy JSON na końcu (do importu)
-  lines.push('');
-  lines.push('=== RAW (nie edytuj poniżej tej linii) ===');
+  lines.push('=== RAW ===');
   const slicedHistory = history.slice(fFrom, fTo + 1);
-  lines.push(JSON.stringify({ version:1, history: slicedHistory, historyIdx: slicedHistory.length - 1 }));
+  lines.push(JSON.stringify({ tpxVersion: TPX_VERSION, history: slicedHistory }));
 
   const blob = new Blob([lines.join('\n')], { type:'text/plain' });
   const a = document.createElement('a');
@@ -1995,39 +1963,36 @@ function exportTpx(cfg) {
 
 function importTpx(cfg) {
   const input = document.createElement('input');
-  input.type = 'file'; input.accept = '.tpx,application/json,text/plain';
+  input.type = 'file'; input.accept = '.tpx,text/plain';
   input.onchange = e => {
     const file = e.target.files[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = ev => {
       try {
         const text = ev.target.result;
-        // Szukaj sekcji RAW na końcu pliku
-        const rawMarker = '=== RAW (nie edytuj poniżej tej linii) ===';
-        const rawIdx = text.lastIndexOf(rawMarker);
-        const jsonStr = rawIdx >= 0
-          ? text.slice(rawIdx + rawMarker.length).trim()
-          : text.trim();
+        // RAW section — obsługuje stary marker i nowy
+        const markers = ['=== RAW ===', '=== RAW (nie edytuj poniżej tej linii) ==='];
+        let jsonStr = null;
+        for (const m of markers) {
+          const idx = text.lastIndexOf(m);
+          if (idx >= 0) { jsonStr = text.slice(idx + m.length).trim(); break; }
+        }
+        if (!jsonStr) jsonStr = text.trim(); // plain JSON fallback
         const payload = JSON.parse(jsonStr);
-        if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx'); return; }
-        // Migrate old format: xptExcludes → tpxRelations (drop xpt nodes)
+        if (!payload.history?.length) { alert('Nieprawidłowy plik .tpx — brak historii'); return; }
+
+        // Normalizacja: tylko tpx nodes, uzupełnij defaulty, wyrzuć nieznane pola
         payload.history = payload.history.map(snap => {
           const nodes = JSON.parse(snap.nodes || '[]')
-            .filter(n => n.type !== 'xpt')
-            .map(n => {
-              if (n.type === 'tpx' && n.props.xptExcludes) {
-                const { xptExcludes, ...rest } = n.props;
-                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
-              }
-              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafałEnabled: n.props.rafałEnabled !== false } };
-              return n;
-            });
+            .filter(n => n.type === 'tpx')
+            .map(tpxFillDefaults);
           return { ...snap, nodes: JSON.stringify(nodes) };
         });
-        const ic   = cfg || state.exportCfg.import;
-        const iMax = payload.history.length - 1;
-        const iFrom = Math.max(0, ic.from ?? 0);
-        const iTo   = (ic.to < 0) ? iMax : Math.min(ic.to, iMax);
+
+        const ic    = cfg || state.exportCfg.import;
+        const iMax  = payload.history.length - 1;
+        const iFrom = Math.max(0, ic?.from ?? 0);
+        const iTo   = (ic?.to < 0 || ic?.to == null) ? iMax : Math.min(ic.to, iMax);
         const slice = payload.history.slice(Math.min(iFrom,iTo), Math.max(iFrom,iTo) + 1);
         history.length = 0;
         slice.forEach(s => history.push(s));
@@ -2090,11 +2055,8 @@ function addNode(type) {
   let props = {};
   if (type === 'tpx') {
     name  = 'tpx ' + typeCount;
-    props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
-              twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
-              blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
-              gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
-              iShape:0, iLtype:1, iLimitA:0.5, rafałEnabled:true };
+    props = { ...TPX_DEFAULT_PROPS, seed:Date.now()>>>0, palSeed:Date.now()>>>0,
+              tpxRelations:{}, tpxRelStrengths:{} };
   }
   const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
   if (type === 'tpx') newNode.colors = genPalColors(props.palSeed);
@@ -2262,7 +2224,8 @@ function syncECS(doCompute = false) {
 
 // Global visual helpers used by buildList and renderUI
 function kb(text, cls) {
-  const display = (text && text.length === 1) ? text.toUpperCase() : text;
+  const ESC_ALIASES = { Escape:'ESC', ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', Enter:'ENT', Backspace:'⌫' };
+  const display = ESC_ALIASES[text] ?? ((text && text.length === 1) ? text.toUpperCase() : text);
   return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
 }
 function kbChar(char, color) { return `<span class="kb--char" style="color:${color}">${char}</span>`; }
@@ -2296,8 +2259,6 @@ function tpxBadge(n) {
   const glyphCol = `rgb(${glyphBright},${glyphBright},${glyphBright})`;
   return `<span class="thumb" style="${bg};border-color:${borderCol}"><span style="color:${glyphCol}">${glyph}</span></span>`;
 }
-
-
 
 
 function tlxRowFromParam(paramId, ctxOverrides = {}) {
@@ -2555,8 +2516,6 @@ function handleRow(row, dir, force) {
 }
 
 
-
-
 // ══════════════════════════════════════════════════════════════════════
 // RENDER UI
 // ══════════════════════════════════════════════════════════════════════
@@ -2564,13 +2523,14 @@ function performRenderUI() {
   if (state.hudMode === 0) {
     hud.classList.remove('hidden');
     hud.innerHTML = `<div class="col col--single"><div class="col-scroll"><div class="group">
-      <div class="row" data-ri="0" style="cursor:pointer">
-        <div class="row-keys"><span class="kb">H</span></div>
-        <span class="row-lbl">odhowaj</span>
-        <span class="row-val"><span style="color:var(--col-tpx);font-size:14px">\u2738</span></span>
+      <div class="row row--btn" data-ri="0" style="cursor:pointer">
+        <div class="row-keys"><span class="kb">H</span><span style="width:20px;flex-shrink:0;display:inline-flex"></span></div>
+        <span class="row-lbl" data-zone="label">HOWAJ interfejs</span>
+        <span class="row-val"></span>
         <span class="row-icon"></span>
       </div>
     </div></div></div>`;
+    state.uiFlat = [{ type:'action', act:'hud', noLR:true, _isButton:true }];
     drawInspect(); return;
   }
   hud.classList.remove('hidden');
@@ -2596,6 +2556,9 @@ function performRenderUI() {
       ).join('');
     } else if (f.type === 'thumb') {
       html = `<span data-zone="key" style="display:contents">${f.html}</span>`;
+    } else if (f.type === 'layer-thumb') {
+      const badge = tpxBadge(f.n);
+      html = `<span class="zaslepka"></span><span data-zone="key" style="display:contents">${badge}</span>`;
     } else if (f.type === 'wide') {
       html = `<span data-zone="key" data-key="${(f.text||'').toLowerCase()}" style="display:contents"><span class="kb kb--wide">${f.text}</span></span>`;
     } else if (f.type === 'char') {
@@ -2630,6 +2593,16 @@ function performRenderUI() {
     const icon = (iconInner || lockHtml)
       ? `<span class="row-icon" ${iconAttrs}>${iconInner}${lockHtml}</span>`
       : '<span class="row-icon"></span>';
+    if (r._isLayerRow) {
+      const n = ecs.nodes[r.nodeIdx];
+      const ni = r.nodeIdx;
+      const isVis = n?.active;
+      const rafałOn = n?.props?.rafałEnabled !== false;
+      const visColor = isVis ? 'var(--col-tpx)' : 'var(--txt-mute)';
+      const rafColor = rafałOn ? 'var(--col-random)' : 'var(--txt-mute)';
+      const iconHtml = `<span class="vis-icon" data-vis-idx="${ni}" style="color:${visColor}">✻</span><span class="rafal-icon" data-rafal-idx="${ni}" style="color:${rafColor}">L</span>`;
+      return `<div class="${cls} row--layer"${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(n?.name||'')}</span><span class="row-val"></span><span class="row-icon">${iconHtml}</span></div>`;
+    }
     return `<div class="${cls}"${skAttr}${layerAttr} data-ri="${fi}" style="cursor:pointer">${renderFront(r, fi)}<span class="row-lbl" data-zone="label">${escHtml(r.label||'')}</span><span class="${valCls}" data-zone="value">${val}</span>${icon}</div>`;
   }
 
@@ -2945,7 +2918,6 @@ function drawInspect() {
 // Shared action dispatcher — used by keyboard, click, and level-0 shortcuts
 
 
-
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -3240,7 +3212,7 @@ window.addEventListener("blur", () => {
 hud.addEventListener('pointerdown', e => {
   e.stopPropagation();
 
-  // Vis toggle on layer row icon (●/○)
+  // Vis toggle on layer row (✻)
   const visEl = e.target.closest('[data-vis-idx]');
   if (visEl) {
     snapshot();
@@ -3248,6 +3220,15 @@ hud.addEventListener('pointerdown', e => {
     ecs.listCursor = ni;
     ecs.nodes[ni].active = !ecs.nodes[ni].active;
     syncECS(true); renderUI(); return;
+  }
+  // Rafał lock toggle on layer row (L)
+  const rafalEl = e.target.closest('[data-rafal-idx]');
+  if (rafalEl) {
+    snapshot();
+    const ni = +rafalEl.dataset.rafalIdx;
+    const n = ecs.nodes[ni];
+    if (n) n.props.rafałEnabled = n.props.rafałEnabled === false ? true : false;
+    renderUI(); return;
   }
 
   const rowEl = e.target.closest('[data-ri]');
