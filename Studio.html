@@ -685,6 +685,524 @@ canvas {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--txt-mute);
 }
+</style><style>
+/* ═══════════════════════════════════════════════════════════════════════
+ * TEMPOLUX STUDIO — CSS 2.0
+ * system 20 / 40 / 240 / 320
+ * bez zmian logiki JS
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* grid */
+  --ui-unit: 20px;
+  --ui-cols: 16;
+  --ui-panel-w: calc(var(--ui-unit) * 16);  /* 320 */
+  --ui-slot-1: var(--ui-unit);              /* 20  */
+  --ui-slot-2: calc(var(--ui-unit) * 2);    /* 40  */
+  --ui-slot-6: calc(var(--ui-unit) * 6);    /* 120 */
+  --ui-slot-14: calc(var(--ui-unit) * 14);  /* 280 */
+  --ui-slot-12: calc(var(--ui-unit) * 12);  /* 240 */
+  --ui-row-grid: var(--ui-slot-2) var(--ui-slot-6) var(--ui-slot-6) var(--ui-slot-2);
+  --ui-row-h: var(--ui-unit);
+  --ui-radius: 0px;
+  --ui-radius-lg: 0px;
+
+  /* font */
+  --font: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --font-size: 13px;
+  --font-size-sm: 12px;
+  --font-size-xs: 10px;
+
+  /* base colors */
+  --bg: #050505;
+  --bg-panel: rgba(0,0,0,0.80);
+  --bg-row: transparent;
+  --bg-row-hover: rgba(255,255,255,0.10);
+  --bg-row-active: #000;
+  --bg-title: #141414;
+
+  --border: #181818;
+  --border-dim: #222;
+  --border-kb: rgba(255,255,255,0.16);
+  --border-active: rgba(255,255,255,1);
+  --border-active-soft: rgba(255,255,255,0.35);
+
+  --txt-ghost: #222;
+  --txt-dim: #444;
+  --txt-mute: #555;
+  --txt-low: #666;
+  --txt-mid: #777;
+  --txt-base: #999;
+  --txt-med: #bbb;
+  --txt-high: #ddd;
+  --txt-on: #fff;
+
+  --txt-row-label: rgba(255,255,255,0.60);
+  --txt-row-value: rgba(255,255,255,0.45);
+  --txt-row-value-hl: rgba(255,255,255,0.80);
+
+  /* category */
+  --col-info:   #4a9eff;
+  --col-export: #ff7c38;
+  --col-random: #00d4c8;
+  --col-tpx:    #ef4444;
+  --col-warn:   #f59e0b;
+
+  /* state-driven row tokens */
+  --row-bg: var(--bg-row);
+  --row-outline: transparent;
+  --row-label-col: var(--txt-row-label);
+  --row-value-col: var(--txt-row-value);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: rgb(255, 211, 0);
+  --row-kb-border: var(--border-kb);
+}
+
+/* ── reset ───────────────────────────────────────────────────────────── */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  font-family: var(--font);
+}
+
+canvas {
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  cursor: crosshair;
+}
+
+/* ── hud shell ───────────────────────────────────────────────────────── */
+.hud {
+  position: fixed;
+  left: 10px;
+  top: 10px;
+  display: grid;
+  padding: 10px;
+  grid-template-columns: var(--ui-panel-w);
+  width: calc(var(--ui-panel-w) + 0px);
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+  border-radius: var(--ui-radius-lg);
+  font-size: var(--font-size);
+  line-height: 1.4;
+  user-select: none;
+  pointer-events: auto;
+  backdrop-filter: grayscale(1) blur(4px) brightness(0.4);
+}
+
+.hud.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ── layout ──────────────────────────────────────────────────────────── */
+.col {
+  display: grid;
+  grid-template-columns: var(--ui-panel-w);
+  width: var(--ui-panel-w);
+  gap: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.col--single {
+  width: var(--ui-panel-w);
+}
+
+.col-scroll {
+  display: grid;
+  align-content: start;
+  width: var(--ui-panel-w);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.group {
+  display: grid;
+  grid-auto-rows: var(--ui-row-h);
+  padding-bottom: 0px;
+}
+
+/* ── generic row component ───────────────────────────────────────────── */
+.row,
+.ph {
+  --row-bg: var(--bg-row);
+  --row-outline: transparent;
+  --row-label-col: var(--txt-row-label);
+  --row-value-col: var(--txt-row-value);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: rgba(255,255,255,0.70);
+  --row-kb-border: var(--border-kb);
+
+  display: grid;
+  grid-template-columns: var(--ui-row-grid);
+  align-items: center;
+  width: var(--ui-panel-w);
+  min-width: var(--ui-panel-w);
+  height: var(--ui-row-h);
+  min-height: var(--ui-row-h);
+  padding: 0;
+  cursor: default;
+  background: var(--row-bg);
+  outline: 1px solid var(--row-outline);
+  outline-offset: -1px;
+  box-sizing: border-box;
+}
+
+/* optional: keep shell crisp, no blur */
+.row {
+  border-radius: var(--ui-radius-lg);
+}
+
+.row:hover:not(.row--active):not(.row--muted):not(.row--title) {
+  --row-bg: var(--bg-row-hover);
+}
+
+.row--active,
+.ph--active {
+  --row-bg: var(--bg-row-active);
+  --row-outline: var(--border-active);
+  --row-label-col: rgba(255,255,255,0.92);
+  --row-value-col: rgba(255,255,255,0.80);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: rgba(255,255,255,0.92);
+  --row-kb-border: rgba(255,255,255,0.55);
+}
+
+.row--muted {
+  opacity: 0.28;
+}
+
+/* ── row anatomy ─────────────────────────────────────────────────────── */
+.row-keys {
+  grid-column: 1;
+  height: var(--ui-row-h);
+  display: grid;
+  grid-template-columns: repeat(2, var(--ui-slot-1));
+  align-items: center;
+  justify-items: center;
+  gap: 0;
+  overflow: hidden;
+}
+
+.row-lbl {
+  grid-column: 2;
+  min-width: 0;
+  padding-left: 10px;
+  color: var(--row-label-col);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
+}
+
+.row-val {
+  grid-column: 3;
+  min-width: 0;
+  width: auto;
+  padding-right: 10px;
+  color: var(--row-value-col);
+  text-align: right;
+  white-space: nowrap;
+  font-size: 1em;
+  box-sizing: border-box;
+}
+
+.row-val--hl {
+  color: var(--txt-row-value-hl);
+}
+
+.row-icon {
+  grid-column: 4;
+  width: auto;
+  min-width: 0;
+  height: var(--ui-row-h);
+  display: grid;
+  align-items: center;
+  justify-items: start;
+  padding: 0;
+  color: var(--row-icon-col);
+  text-align: center;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.row-lbl u {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
+}
+
+/* ── title / panel-head rows ─────────────────────────────────────────── */
+.row--title,
+.ph {
+  background: var(--bg-title);
+  border-bottom: 1px solid var(--border);
+}
+
+.row--title:hover,
+.ph:hover:not(.ph--active) {
+  background: rgba(255,255,255,0.06);
+}
+
+.row--title .row-lbl,
+.ph .row-lbl {
+  color: #ffd84d;
+  padding-left: 4px;
+}
+
+.row--title .row-val,
+.ph .row-val {
+  color: var(--txt-row-value);
+}
+
+.row--title .row-icon,
+.ph .row-icon {
+  color: var(--txt-mid);
+}
+
+.ph--active {
+  --row-outline: var(--border-active-soft);
+  --row-label-col: var(--txt-base);
+  --row-value-col: var(--txt-row-value);
+  --row-icon-col: var(--txt-mid);
+  --row-kb-col: var(--txt-base);
+  --row-kb-border: var(--border-kb);
+}
+
+/* ── key badges ──────────────────────────────────────────────────────── */
+.kb {
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  width: var(--ui-slot-1);
+  min-width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  padding: 0;
+  box-sizing: border-box;
+  background: transparent;
+  color: rgba(255, 211, 0, 0.5);
+  line-height: 1;
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.00em;
+  border-radius: 2px;
+}
+
+.kb--tpx {
+  border-color: var(--border-dim);
+  color: var(--txt-base);
+  font-size: 9px;
+}
+
+.kb--wide {
+  width: var(--ui-slot-2);
+  min-width: var(--ui-slot-2);
+  height: var(--ui-slot-1);
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+
+  border: 1px solid var(--border-dim);
+  border-radius: var(--ui-radius);
+  color: rgb(255, 211, 0);
+  line-height: 1;
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+}
+
+.kb--char,
+.kb-char {
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  width: var(--ui-slot-1);
+  min-width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  padding: 0;
+  box-sizing: border-box;
+
+  border: none;
+  background: transparent;
+  line-height: 1;
+  font-weight: 700;
+  font-size: var(--font-size-sm);
+}
+
+.kb--thumb,
+.thumb {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  box-sizing: border-box;
+  border: 0 solid var(--border-kb);
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+/* ── filler / placeholder slots ──────────────────────────────────────── */
+.zaslepka {
+  display: block;
+  width: 100%;
+  height: var(--ui-slot-1);
+  background: transparent;
+}
+
+/* ── lock badge ──────────────────────────────────────────────────────── */
+.lk {
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  margin-left: 0;
+  user-select: none;
+  box-sizing: border-box;
+  color: rgba(0,0,0,0);
+  border-radius: var(--ui-radius);
+  font: var(--font-size-xs)/1 var(--font);
+}
+
+.lk--on {
+  color: var(--col-tpx);
+}
+
+/* ── row variants ────────────────────────────────────────────────────── */
+
+/* button row = 40 + 280 */
+.row--btn {
+  grid-template-columns: var(--ui-slot-2) var(--ui-slot-14);
+}
+
+.row--btn .row-keys {
+  grid-column: 1;
+}
+
+.row--btn .row-lbl {
+  grid-column: 2;
+  text-align: center;
+  color: var(--txt-base);
+  letter-spacing: 0.00em;
+  padding-left: 0;
+}
+
+.row--btn .row-val {
+  display: none;
+}
+
+.row--btn .row-icon {
+  display: none;
+}
+
+.row--btn.row--active .row-lbl {
+  color: var(--txt-on);
+}
+
+/* title row */
+.row--title {
+  cursor: default;
+}
+
+/* stat rows */
+.row--stat {
+  cursor: default;
+}
+
+.row--stat .row-lbl {
+  color: var(--txt-base);
+  padding-left: 4px;
+}
+
+.row--stat .row-val {
+  font-size: 1em;
+}
+
+.row--stat.warn .row-val {
+  color: var(--col-warn);
+}
+
+/* export entry */
+.row--export-entry .row-lbl {
+  color: var(--txt-base);
+  padding-left: 4px;
+}
+
+/* layer rows */
+.row--layer {
+  grid-template-columns: var(--ui-slot-2) var(--ui-slot-12) var(--ui-slot-2);
+}
+
+.row--layer .row-val {
+  display: none;
+}
+
+.row--layer .row-icon {
+  grid-column: 3;
+  display: grid;
+  grid-template-columns: repeat(2, var(--ui-slot-1));
+  align-items: center;
+  justify-items: center;
+  gap: 0;
+  padding: 0;
+}
+
+.vis-icon {
+  width: var(--ui-slot-1);
+  height: var(--ui-slot-1);
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+/* helper modifiers for front zone */
+.row-keys--empty {
+  opacity: 0;
+}
+
+.row-keys--thumb,
+.row-keys--layer,
+.row-keys--double,
+.row-keys--single {
+  opacity: 1;
+}
+
+.row-keys .kb--wide {
+  grid-column: 1 / span 2;
+}
+
+/* separator */
+.row-sep {
+  display: block;
+  width: var(--ui-panel-w);
+  height: var(--ui-row-h);
+  opacity: 0;
+}
+
+/* ── scrollbar ───────────────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-dim);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--txt-mute);
+}
 </style>
 </head>
 <body>
@@ -1086,7 +1604,7 @@ const PROP_DEF = {
 // NODE_PROPS: '_sep_X' = group separator (triggers group switch during param registration)
 const NODE_PROPS = {
   tpx: [
-    '_sep_raf', 'bits','seed','words','steps','angle','twist','resetH','pulsar','gravStr',
+    '_sep_raf', 'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','gravStr',
     '_sep_mat', 'drawMode','colMode','palSeed','blend','alpha','lod',
     '_sep_pos', 'x','y','head','iShape','iLtype','iLimitA',
   ],
@@ -2577,7 +3095,7 @@ function syncECS(doCompute = false) {
 
 // Global visual helpers used by buildList and renderUI
 function kb(text, cls) {
-  const ESC_ALIASES = { Escape:'ES', ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', Enter:'EN', Backspace:'⌫' };
+  const ESC_ALIASES = { Escape:'ESC', ArrowLeft:'←', ArrowRight:'→', ArrowUp:'↑', ArrowDown:'↓', Enter:'ENT', Backspace:'⌫' };
   const display = ESC_ALIASES[text] ?? ((text && text.length === 1) ? text.toUpperCase() : text);
   return `<span class="kb${cls ? ' kb--'+cls : ''}">${display}</span>`;
 }
@@ -4471,6 +4989,10 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 // TLX_API — publiczny interfejs dla dyskietek
 // ══════════════════════════════════════════════════════════════════════
 window.TLX_API = {
+  // DOM
+  get canvas() { return canvas; },
+  get ov()     { return ov; },
+
   // Live references (nie kopie)
   get ecs()      { return ecs; },
   get state()    { return state; },
