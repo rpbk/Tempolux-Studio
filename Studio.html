@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Tempolux Studio 1.1</title>
+<title>Tempolux Studio 1.3 RC</title>
 <!--
 
 Tempolux to projekt trwający od początku świata, od 35 lat, i od roku.
@@ -3254,28 +3254,56 @@ function buildList(stack) {
   }
 
   if (ctx.type === 'gry') {
-    push([{ type:'action', label:'GRY i zabawy', value:'', _isTitle:true, noLR:true, act:'noop' }]);
+    push([{ type:'action', label:'DISKIETKI', value:'', _isTitle:true, noLR:true, act:'noop' }]);
     push([{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }]);
-    // ── Dyskietka ──────────────────────────────────────────────────
-    if (_loadedMod) {
-      push([{
-        type: 'nav',
-        key:  'd',
-        label: `💾 ${_loadedMod.MANIFEST?.name ?? 'Dyskietka'}`,
-        value: () => _loadedMod.MANIFEST?.version ?? '',
-        ctx: { type: _loadedMainCtxType ?? 'diskette_main', _fromDiskette: true },
-      }]);
-      push([{
-        type: 'action', key: 'q',
-        label: '⏏ EJECT dyskietkę', value: '',
-        noLR: true, act: 'ejectDiskette', _isButton: true,
-      }]);
+    push([{ type:'header', label:'status', value:() => disketteStatusLine() }]);
+    const diskettes = getDisketteList();
+    if (diskettes.length) {
+      push(diskettes.map((d, i) => ({
+        type:'nav',
+        key: i === 0 ? 'D' : '',
+        label: `💾 ${d.name ?? d.id}`,
+        value: `${d.version ?? ''} ${d.installed ? '●' : '○'}`.trim(),
+        ctx: { type:'diskette_detail', disketteId:d.id },
+      })));
     } else {
-      push([{
-        type: 'action', key: 'd',
-        label: 'WCZYTAJ DYSKIETKĘ', value: '',
-        noLR: true, act: 'loadDiskette', _isButton: true,
-      }]);
+      push([{ type:'header', label:'brak', value:() => 'brak załadowanych dyskietek' }]);
+    }
+    push([
+      { type:'action', key:'d', label:'WCZYTAJ DYSKIETKĘ', value:'', noLR:true, act:'loadDiskette', _isButton:true },
+      { type:'action', key:'f', label:'ODKRYJ /DISKETTES/', value:'', noLR:true, act:'discoverDiskettes', _isButton:true },
+    ]);
+  }
+
+  if (ctx.type === 'diskette_detail') {
+    const d = getDisketteById(ctx.disketteId);
+    push([{ type:'action', label: d ? `💾 ${d.name ?? d.id}` : 'DYSKIETKA', value:'', _isTitle:true, noLR:true, act:'noop' }]);
+    push([{ type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' }]);
+    if (!d) {
+      push([{ type:'header', label:'błąd', value:() => 'brak dyskietki' }]);
+    } else {
+      push([
+        { type:'header', label:'id', value:() => d.id },
+        { type:'header', label:'wersja', value:() => d.version ?? '0.1' },
+        { type:'header', label:'status', value:() => d.installed ? 'ZAINSTALOWANA' : 'ZAŁADOWANA' },
+        { type:'header', label:'źródło', value:() => d.source ?? 'runtime' },
+        { type:'header', label:'błąd', value:() => d.error || '—' },
+      ]);
+      push([
+        { type:'action', key:'i', label:'INSTALL', value:'', noLR:true, act:() => installDisketteById(d.id), _isButton:true },
+        { type:'action', key:'u', label:'UNINSTALL', value:'', noLR:true, act:() => uninstallDisketteById(d.id), _isButton:true },
+        { type:'action', key:'q', label:'EJECT DYSKIETKĘ', value:'', noLR:true, act:() => ejectDisketteById(d.id), _isButton:true },
+      ]);
+      if (d.installed && d.mainCtxType) {
+        push([{
+          type:'nav', key:'o', label:'OTWÓRZ MOD', value:'',
+          ctx:{ type:d.mainCtxType, _fromDiskette:true, _disketteId:d.id },
+        }]);
+      }
+      if (typeof d.getRows === 'function') {
+        const extraRows = tlxNormalizeRows(d.getRows(window.TLX_API) || []);
+        if (extraRows.length) push(extraRows);
+      }
     }
   }
 
@@ -3338,8 +3366,13 @@ const ACTIONS = {
   rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
   noop:        ()  => {},
   addNode:     (r) => addNode(r.nodeType),
-  loadDiskette:()  => loadDiskette(),
-  ejectDiskette:() => ejectDiskette(),
+  loadDiskette:()      => loadDiskette(),
+  discoverDiskettes:() => discoverDiskettes(),
+  ejectDiskette:()     => {
+    const top = ecs.ui.stack[ecs.ui.stack.length-1];
+    if (top?.type === 'diskette_detail' && top.disketteId) ejectDisketteById(top.disketteId);
+    else if (_diskettes.length) ejectDisketteById(_diskettes[_diskettes.length-1].id);
+  },
   actionParam: (r) => {
     const n = ecs.nodes[r._ni ?? ecs.listCursor];
     if (r._paramId === 'node.tpx.seed') {
@@ -4728,69 +4761,200 @@ function updateUniforms(baseWord) {
 }
 
 // ══════════════════════════════════════════════════════════════════════
-// DYSKIETKA — plugin system
+// DYSKIETKI — manager modów / plugin system
 // ══════════════════════════════════════════════════════════════════════
 const _loopHooks       = new Set(); // fn(dtMs) — wywoływane każdą klatką
 const _keyHandlers     = new Set(); // fn(e) → bool — true = pochłania event
 const _contextHandlers = new Map(); // type → fn(ctx, push) — custom buildList
+const _diskettes       = [];        // runtime records
+const _disketteById    = new Map();
+let   _disketteInstallOwner = null;
+let   _disketteSeq = 1;
 
-let _loadedMod        = null; // aktualnie załadowana dyskietka
-let _loadedMainCtxType = null; // główny typ kontekstu dyskietki
+function makeDisketteId(mod, source='diskette') {
+  const base = (mod?.MANIFEST?.id || mod?.MANIFEST?.name || source || `diskette_${_disketteSeq++}`)
+    .toString().toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || `diskette_${_disketteSeq++}`;
+  let id = base, i = 2;
+  while (_disketteById.has(id)) id = `${base}_${i++}`;
+  return id;
+}
+
+function getDisketteList() { return _diskettes; }
+function getDisketteById(id) { return _disketteById.get(id) || null; }
+function disketteStatusLine() {
+  if (!_diskettes.length) return 'BRAK DYSKIETEK';
+  const installed = _diskettes.filter(d => d.installed).length;
+  return `${_diskettes.length} załadowanych / ${installed} zainstalowanych`;
+}
+
+function createDisketteRecord(mod, source='manual') {
+  const id = makeDisketteId(mod, source);
+  const rec = {
+    id,
+    mod,
+    name: mod?.MANIFEST?.name || id,
+    version: mod?.MANIFEST?.version || '0.1',
+    source,
+    installed: false,
+    error: '',
+    result: null,
+    mainCtxType: null,
+    loopHooks: new Set(),
+    keyHandlers: new Set(),
+    contextTypes: new Set(),
+    getRows: typeof mod?.getRows === 'function' ? mod.getRows : null,
+  };
+  _diskettes.push(rec);
+  _disketteById.set(id, rec);
+  return rec;
+}
+
+async function loadDisketteFromText(text, source='manual') {
+  const blob = new Blob([text], { type: 'application/javascript' });
+  const url  = URL.createObjectURL(blob);
+  try {
+    const mod = await import(url);
+    if (!mod.MANIFEST || !mod.init) throw new Error('Nieprawidłowa dyskietka: brak MANIFEST lub init()');
+    const rec = createDisketteRecord(mod, source);
+    console.log(`[Dyskietki] załadowano "${rec.name}"`);
+    renderUI();
+    return rec;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
 async function loadDiskette() {
   return new Promise(resolve => {
     const input = document.createElement('input');
-    input.type  = 'file';
-    input.accept = '.tpxmod,.js';
+    input.type = 'file';
+    input.accept = '.tpxmod,.js,.mjs';
+    input.multiple = true;
     input.onchange = async e => {
-      const file = e.target.files[0];
-      if (!file) { resolve(false); return; }
-      const text = await file.text();
-      const blob = new Blob([text], { type: 'application/javascript' });
-      const url  = URL.createObjectURL(blob);
+      const files = Array.from(e.target.files || []);
+      if (!files.length) { resolve(false); return; }
       try {
-        const mod = await import(url);
-        if (!mod.MANIFEST || !mod.init) {
-          alert('Nieprawidłowa dyskietka: brak MANIFEST lub init()'); resolve(false); return;
+        for (const file of files) {
+          const text = await file.text();
+          await loadDisketteFromText(text, file.name);
         }
-        // Wyładuj poprzednią
-        if (_loadedMod) {
-          if (_loadedMod.onLoop)  _loopHooks.delete(_loadedMod.onLoop);
-          if (_loadedMod.destroy) _loadedMod.destroy();
-        }
-        // Zarejestruj hooki
-        if (mod.onLoop) _loopHooks.add(mod.onLoop);
-        // Uruchom
-        _loadedMod = mod;
-        const result = await mod.init(window.TLX_API);
-        console.log(`[Dyskietka] "${mod.MANIFEST.name}" załadowana`, result);
-        renderUI();
         resolve(true);
-      } catch(err) {
+      } catch (err) {
         alert('Błąd dyskietki: ' + err.message);
-        console.error('[Dyskietka]', err);
+        console.error('[Dyskietki]', err);
         resolve(false);
-      } finally {
-        URL.revokeObjectURL(url);
       }
     };
     input.click();
   });
 }
 
-function ejectDiskette() {
-  if (!_loadedMod) return;
-  if (_loadedMod.onLoop)  _loopHooks.delete(_loadedMod.onLoop);
-  if (_loadedMod.destroy) _loadedMod.destroy();
-  _loadedMod = null;
-  _loadedMainCtxType = null;
-  // Wróć do roota jeśli byliśmy w widoku dyskietki
-  while (ecs.ui.stack.length && ecs.ui.stack[ecs.ui.stack.length-1]._fromDiskette) {
-    ecs.ui.stack.pop();
-  }
-  renderUI();
+async function loadDisketteFromUrl(url) {
+  const res = await fetch(url, { cache:'no-store' });
+  if (!res.ok) throw new Error(`Nie udało się pobrać dyskietki: ${url}`);
+  const text = await res.text();
+  return loadDisketteFromText(text, url);
 }
 
+async function discoverDiskettes(root='/diskettes/') {
+  const rootNorm = root.endsWith('/') ? root : `${root}/`;
+  const manifestUrl = `${rootNorm}index.json`;
+  let loaded = 0;
+  try {
+    const res = await fetch(manifestUrl, { cache:'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      const files = Array.isArray(data) ? data : (data.files || []);
+      for (const file of files) {
+        const url = /^https?:|^\//.test(file) ? file : `${rootNorm}${String(file).replace(/^\//,'')}`;
+        await loadDisketteFromUrl(url);
+        loaded++;
+      }
+      renderUI();
+      return loaded;
+    }
+  } catch (err) {
+    console.warn('[Dyskietki] index.json not available', err);
+  }
+  try {
+    const res = await fetch(rootNorm, { cache:'no-store' });
+    const html = await res.text();
+    const hrefs = [...html.matchAll(/href=["']([^"']+)["']/gi)].map(m => m[1]);
+    const files = [...new Set(hrefs.filter(h => /\.(tpxmod|js|mjs)$/i.test(h)).map(h => /^https?:|^\//.test(h) ? h : `${rootNorm}${String(h).replace(/^\//,'')}`))];
+    for (const url of files) {
+      await loadDisketteFromUrl(url);
+      loaded++;
+    }
+    renderUI();
+    return loaded;
+  } catch (err) {
+    console.warn('[Dyskietki] discovery failed', err);
+    renderUI();
+    return loaded;
+  }
+}
+
+async function installDisketteById(id) {
+  const rec = getDisketteById(id);
+  if (!rec || rec.installed) return rec;
+  try {
+    _disketteInstallOwner = rec;
+    if (rec.mod.onLoop) {
+      _loopHooks.add(rec.mod.onLoop);
+      rec.loopHooks.add(rec.mod.onLoop);
+    }
+    const result = await rec.mod.init(window.TLX_API);
+    rec.result = result;
+    rec.installed = true;
+    rec.error = '';
+    console.log(`[Dyskietki] zainstalowano "${rec.name}"`, result);
+  } catch (err) {
+    rec.error = String(err?.message || err);
+    console.error('[Dyskietki] install error', err);
+    alert('Błąd install dyskietki: ' + rec.error);
+  } finally {
+    _disketteInstallOwner = null;
+    renderUI();
+  }
+  return rec;
+}
+
+function uninstallDisketteById(id) {
+  const rec = getDisketteById(id);
+  if (!rec || !rec.installed) return rec;
+  try {
+    for (const fn of rec.loopHooks) _loopHooks.delete(fn);
+    for (const fn of rec.keyHandlers) _keyHandlers.delete(fn);
+    for (const type of rec.contextTypes) _contextHandlers.delete(type);
+    rec.loopHooks.clear();
+    rec.keyHandlers.clear();
+    rec.contextTypes.clear();
+    if (rec.mod.destroy) rec.mod.destroy();
+    rec.installed = false;
+    rec.mainCtxType = null;
+    while (ecs.ui.stack.length && (ecs.ui.stack[ecs.ui.stack.length-1]._fromDiskette || ecs.ui.stack[ecs.ui.stack.length-1]._disketteId === rec.id)) {
+      ecs.ui.stack.pop();
+    }
+  } catch (err) {
+    rec.error = String(err?.message || err);
+    console.error('[Dyskietki] uninstall error', err);
+    alert('Błąd uninstall dyskietki: ' + rec.error);
+  }
+  renderUI();
+  return rec;
+}
+
+function ejectDisketteById(id) {
+  const rec = getDisketteById(id);
+  if (!rec) return;
+  if (rec.installed) uninstallDisketteById(id);
+  const idx = _diskettes.findIndex(d => d.id === id);
+  if (idx >= 0) _diskettes.splice(idx, 1);
+  _disketteById.delete(id);
+  renderUI();
+}
 // ══════════════════════════════════════════════════════════════════════
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
@@ -5019,20 +5183,53 @@ window.TLX_API = {
   tlxRegView,
   sleep: ms => new Promise(r => setTimeout(r, ms)),
 
-  // Hooki
-  registerLoopHook:      fn  => _loopHooks.add(fn),
-  unregisterLoopHook:    fn  => _loopHooks.delete(fn),
-  registerKeyHandler:    fn  => _keyHandlers.add(fn),
-  unregisterKeyHandler:  fn  => _keyHandlers.delete(fn),
+  // DYSKIETKI
+  loadDiskette,
+  loadDisketteFromText,
+  loadDisketteFromUrl,
+  discoverDiskettes,
+  installDisketteById,
+  uninstallDisketteById,
+  ejectDisketteById,
+  getDisketteList,
+  getDisketteById,
+
+  // Hooki (owner-aware dla aktualnie instalowanej dyskietki)
+  registerLoopHook(fn) {
+    _loopHooks.add(fn);
+    if (_disketteInstallOwner) _disketteInstallOwner.loopHooks.add(fn);
+  },
+  unregisterLoopHook(fn) {
+    _loopHooks.delete(fn);
+    if (_disketteInstallOwner) _disketteInstallOwner.loopHooks.delete(fn);
+    for (const d of _diskettes) d.loopHooks.delete(fn);
+  },
+  registerKeyHandler(fn) {
+    _keyHandlers.add(fn);
+    if (_disketteInstallOwner) _disketteInstallOwner.keyHandlers.add(fn);
+  },
+  unregisterKeyHandler(fn) {
+    _keyHandlers.delete(fn);
+    if (_disketteInstallOwner) _disketteInstallOwner.keyHandlers.delete(fn);
+    for (const d of _diskettes) d.keyHandlers.delete(fn);
+  },
 
   // Context handler — dyskietka rejestruje własne typy ctx
   // fn(ctx, push) gdzie push(rows[]) dodaje grupę do buildList
   registerContextHandler(type, fn, mainCtxType) {
     _contextHandlers.set(type, fn);
-    if (mainCtxType) _loadedMainCtxType = mainCtxType;
+    if (_disketteInstallOwner) {
+      _disketteInstallOwner.contextTypes.add(type);
+      if (mainCtxType) _disketteInstallOwner.mainCtxType = mainCtxType;
+    }
   },
-  unregisterContextHandler: type => _contextHandlers.delete(type),
+  unregisterContextHandler(type) {
+    _contextHandlers.delete(type);
+    for (const d of _diskettes) d.contextTypes.delete(type);
+  },
 };
+window.registerTempoluxDiskette = mod => createDisketteRecord(mod, 'runtime');
+window.TLX_API.registerTempoluxDiskette = window.registerTempoluxDiskette;
 
 loop();
 </script>
