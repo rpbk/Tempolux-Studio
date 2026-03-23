@@ -1733,16 +1733,16 @@ function tlxRegisterCoreParams() {
     },
     {
       id:'scene.voltStepScale', key:'voltStepScale', label:'napięcie → krok', valueType:'number',
-      group:'scene.render', order:155, min:-2, max:2, step:0.01, format:v=>v.toFixed(2),
+      group:'scene.render', order:155, min:-0.5, max:0.5, step:0.001, format:v=>v.toFixed(3),
       read: ctx => ctx.scene.voltStepScale || 0,
-      write: (ctx, v) => { ctx.scene.voltStepScale = +v.toFixed(3); syncECS(true); },
+      write: (ctx, v) => { ctx.scene.voltStepScale = +v.toFixed(4); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
       id:'scene.voltAngleScale', key:'voltAngleScale', label:'napięcie → kąt', valueType:'number',
-      group:'scene.render', order:156, min:-2, max:2, step:0.01, format:v=>v.toFixed(2),
+      group:'scene.render', order:156, min:-1, max:1, step:0.001, format:v=>v.toFixed(3)+'°/V',
       read: ctx => ctx.scene.voltAngleScale || 0,
-      write: (ctx, v) => { ctx.scene.voltAngleScale = +v.toFixed(3); syncECS(true); },
+      write: (ctx, v) => { ctx.scene.voltAngleScale = +v.toFixed(4); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
@@ -4713,10 +4713,8 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     // type 8 = Harmonik: bit from sign of sin — each word is a harmonic (word+1 × fundamental)
     else if(u32(T.s.x)==8u){let freq=6.2831853*f32(word+1u)/f32(max(1u,steps));bit=select(0.0,1.0,sin(f32(i)*freq)>=0.0);}
     volt+=select(-1.0,1.0,bit>0.5);
-    // modulacja napięciem: volt/i = znormalizowane napięcie chwilowe [-1..+1]
-    let normVolt = select(0.0, volt / f32(i), i > 0u);
     let baseTurn = select(-T.g.x, T.g.x, bit>0.5);
-    let turn = baseTurn * (1.0 + P.g4.w * normVolt);
+    let turn = baseTurn + P.g4.w * volt; // volt rośnie akumulacyjnie przez słowo
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
     for(var j=0u;j<${MAX_CH}u;j++){
       if(P.gr[j].z<0.5){continue;}
@@ -4759,8 +4757,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       }
     }
     let old_p=p;
-    let normVolt2 = select(0.0, volt / f32(i), i > 0u);
-    let effStep = T.g.y * (1.0 + P.g4.z * normVolt2);
+    let effStep = T.g.y + P.g4.z * volt; // volt rośnie akumulacyjnie przez słowo
     p+=vec2<f32>(cos(head),sin(head))*max(0.0, effStep);
     // lm[0..MAX_CH-1]=TPX innate, lm[MAX_CH*2-1]=Rama
     for(var k=0u;k<${MAX_CH * 2}u;k++){
@@ -5023,8 +5020,8 @@ function updateUniforms(baseWord) {
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
   uArr[12]=state.fieldStr||0;       // g4.x — gradient field strength
   uArr[13]=state.gravMode||0;       // g4.y — tryb grawitacji
-  uArr[14]=state.voltStepScale||0;  // g4.z — napięcie → długość kroku
-  uArr[15]=state.voltAngleScale||0; // g4.w — napięcie → kąt skrętu
+  uArr[14]=state.voltStepScale||0;  // g4.z — napięcie → krok
+  uArr[15]=state.voltAngleScale||0; // g4.w — napięcie → kąt (radiany/V)
   for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
