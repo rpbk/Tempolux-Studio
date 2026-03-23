@@ -3275,24 +3275,37 @@ function ensureElectroFieldBuffers() {
 
 function rebuildElectroField() {
   const ef = state.eField;
-  if (!ef?.dirty) return;
+  if (!ef) return;
   ensureElectroFieldBuffers();
   const res = ef.res | 0;
+  const b = getFieldBounds();
+  const nodes = ecs.nodes
+    .filter(n => n.type === 'tpx' && n.active && n.props.emitToField !== false)
+    .map(n => ({ n, x:n.props.x, y:n.props.y, q:getFieldChargeValue(n) }))
+    .filter(o => o.q !== 0);
+
+  const sig = [
+    res,
+    b.xMin.toFixed(6), b.xMax.toFixed(6),
+    b.yMin.toFixed(6), b.yMax.toFixed(6),
+    ...nodes.map(o => `${o.n.id}:${o.x.toFixed(6)}:${o.y.toFixed(6)}:${(+o.q).toFixed(6)}`)
+  ].join('|');
+
+  if (!ef.dirty && ef._sig === sig) return;
+
   const vals = ef.values;
   const gradX = ef.gradX;
   const gradY = ef.gradY;
   vals.fill(0);
   gradX.fill(0);
   gradY.fill(0);
-  const b = getFieldBounds();
   ef.bounds = b;
+  ef._sig = sig;
+
+  if (!nodes.length) { ef.dirty = false; return; }
+
   const dxWorld = (b.xMax - b.xMin) / Math.max(1, res - 1);
   const dyWorld = (b.yMax - b.yMin) / Math.max(1, res - 1);
-  const nodes = ecs.nodes
-    .filter(n => n.type === 'tpx' && n.active && n.props.emitToField !== false)
-    .map(n => ({ n, x:n.props.x, y:n.props.y, q:getFieldChargeValue(n) }))
-    .filter(o => o.q !== 0);
-  if (!nodes.length) { ef.dirty = false; return; }
   for (let gy = 0; gy < res; gy++) {
     const wy = b.yMin + gy * dyWorld;
     for (let gx = 0; gx < res; gx++) {
