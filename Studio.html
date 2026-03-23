@@ -3891,12 +3891,10 @@ function drawInspect() {
       const RES = 128; // niższa rozdzielczość niż FIELD_RES — wystarczy dla mapy siły
       const imgData = new ImageData(RES, RES);
       const d = imgData.data;
-      let maxF = 0.0001;
       const forces = new Float32Array(RES * RES * 2);
 
       for (let py = 0; py < RES; py++) {
         for (let px = 0; px < RES; px++) {
-          // piksel gridu → współrzędne świata (odwrotność w2s)
           const wx = ((px / RES) * 2 - 1) * asp / state.zoom - state.panX;
           const wy = (1 - (py / RES) * 2) / state.zoom - state.panY;
           let fx = 0, fy = 0;
@@ -3911,16 +3909,22 @@ function drawInspect() {
           }
           forces[(py * RES + px) * 2]     = fx;
           forces[(py * RES + px) * 2 + 1] = fy;
-          const mag = Math.sqrt(fx*fx + fy*fy);
-          if (mag > maxF) maxF = mag;
         }
+      }
+
+      // log-scale normalizacja — działa dla stałej, liniowej i kwadratowej
+      let maxLogF = 0.0001;
+      for (let i = 0; i < RES * RES; i++) {
+        const fx = forces[i*2], fy = forces[i*2+1];
+        const logMag = Math.log1p(Math.sqrt(fx*fx + fy*fy));
+        if (logMag > maxLogF) maxLogF = logMag;
       }
 
       for (let py = 0; py < RES; py++) {
         for (let px = 0; px < RES; px++) {
           const fx = forces[(py * RES + px) * 2];
           const fy = forces[(py * RES + px) * 2 + 1];
-          const mag = Math.sqrt(fx*fx + fy*fy) / maxF;
+          const mag = Math.log1p(Math.sqrt(fx*fx + fy*fy)) / maxLogF;
           if (mag < 0.01) continue;
           // niebieski (odpychanie / ujemne) ↔ czerwony (przyciąganie / dodatnie)
           // kierunek netto decyduje o koloryze: fx > 0 → ciepły
