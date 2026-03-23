@@ -1368,7 +1368,7 @@ const NASWIETLISZA_N = 64;  // ostatnich 64 klatek historii
 const NAGRANIE_FPS   = 24;  // klatkaż wideo
 const lists = {
   hyper: ['Grid', 'Smear'],
-  grav:   ['Globalna', 'Lokalna'],
+  grav:   ['Stała', 'Liniowa', 'Kwadratowa'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
   draw:   ['Linie', 'Punkty', 'Plusy', '0/1'],
   col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'XYZ'],
@@ -1581,6 +1581,7 @@ const PROP_DEF = {
   twist:   { lbl:'skręt',    type:'bool', keys:['q'] },
   resetH:  { lbl:'rekąt',    type:'bool', keys:['w'] },
   pulsar:  { lbl:'pulsar',   type:'bool', keys:['e'] },
+  gravAuto:{ lbl:'auto grav',type:'bool' },
   x:       { lbl:'poz X',    step:0.01, format:v=>v.toFixed(3), keys:[] },
   y:       { lbl:'poz Y',    step:0.01, format:v=>v.toFixed(3), keys:[] },
   head:    { lbl:'obrót',    step:45, format:v=>v.toFixed(1)+'°', keys:[] },
@@ -1604,7 +1605,7 @@ const PROP_DEF = {
 // NODE_PROPS: '_sep_X' = group separator (triggers group switch during param registration)
 const NODE_PROPS = {
   tpx: [
-    '_sep_raf', 'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','gravStr',
+    '_sep_raf', 'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','gravStr','gravAuto',
     '_sep_mat', 'drawMode','colMode','palSeed','blend','alpha','lod',
     '_sep_pos', 'x','y','head','iShape','iLtype','iLimitA',
   ],
@@ -1723,6 +1724,12 @@ function tlxRegisterCoreParams() {
       read: ctx => ctx.scene.fieldStr,
       write: (ctx, v) => { ctx.scene.fieldStr = +v.toFixed(3); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
+      id:'scene.showElectrogravMap', key:'showElectrogravMap', label:'elektrograw mapa', valueType:'bool',
+      hotkeys:{ key:'g' }, group:'scene.render', order:160,
+      read: ctx => ctx.scene.showElectrogravMap || false,
+      write: (ctx, v) => { ctx.scene.showElectrogravMap = !!v; syncECS(false); },
     },
     {
       id:'scene.gravMode', key:'gravMode', label:'grawitacja', valueType:'list',
@@ -1844,7 +1851,7 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr','scene.showElectrogravMap'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -2151,7 +2158,7 @@ function tlxRegisterUiArchitecture() {
       const n = ctx.node;
       if (!n || n.type !== 'tpx') return [];
       const paramIds = ['node.tpx.bits','node.tpx.seed','node.tpx.words','node.tpx.steps','node.tpx.stepLen',
-                        'node.tpx.angle','node.tpx.twist','node.tpx.resetH','node.tpx.pulsar','node.tpx.gravStr'];
+                        'node.tpx.angle','node.tpx.twist','node.tpx.resetH','node.tpx.pulsar','node.tpx.gravStr','node.tpx.gravAuto'];
       return [
         { type:'action', key:'r',
           front:{ type:'char', text:'R', color:'var(--col-random)' },
@@ -2325,21 +2332,21 @@ const ecs = {
               angle:146, twist:true, resetH:false, pulsar:true,
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.05,
-              lod:1, palSeed:1618033988, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
+              lod:1, palSeed:1618033988, gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true } },
     { id:'n101', type:'tpx', active:true, name:'ożł',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.102,
               angle:181, twist:false, resetH:false, pulsar:true,
               x:0.004285159977869449, y:0.40184125451817176, head:180,
               drawMode:3, colMode:0, blend:0, alpha:0.2,
-              lod:1, palSeed:3052094410, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
+              lod:1, palSeed:3052094410, gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true } },
     { id:'n102', type:'tpx', active:true, name:'coś',
       props:{ bits:3, seed:3051907830, words:420, steps:888, stepLen:0.02,
               angle:15, twist:true, resetH:false, pulsar:true,
               x:-1.778, y:0, head:180,
               drawMode:2, colMode:0, blend:1, alpha:0.08,
-              lod:1, palSeed:2718281828, gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
+              lod:1, palSeed:2718281828, gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true } },
 ],
 };
@@ -2361,6 +2368,7 @@ const state = {
   redrawAll:false,
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
+  showElectrogravMap:false, // elektrograwitacja heatmap overlay
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   exportCfg: {
@@ -2373,6 +2381,7 @@ const state = {
   showGrid:true, presentDirty:true, flashMsg:null,
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
+  tpxSlotMap: {},
   saveHistory:true,
   sim: {
     fps: TLX_PHYS.simFps,
@@ -2854,9 +2863,9 @@ function importTpx(cfg) {
             .map(n => {
               if (n.type === 'tpx' && n.props.xptExcludes) {
                 const { xptExcludes, ...rest } = n.props;
-                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
+                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, gravAuto: n.props.gravAuto||false, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               }
-              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafalEnabled: n.props.rafalEnabled !== false } };
+              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, gravAuto: n.props.gravAuto||false, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafalEnabled: n.props.rafalEnabled !== false } };
               return n;
             });
           return { ...snap, nodes: JSON.stringify(nodes) };
@@ -2926,7 +2935,7 @@ function addNode(type) {
     props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
-              gravStr:0, tpxRelations:{}, tpxRelStrengths:{},
+              gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true };
   }
   const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
@@ -2993,6 +3002,112 @@ function randomizeAll() {
 }
 
 // ══════════════════════════════════════════════════════════════════════
+// ELEKTROGRAWITACJA — napięcie × masa
+// ══════════════════════════════════════════════════════════════════════
+// Mirror dokładnie logikę shadera — liczy voltage z faktycznych bitów danego algo
+function computeVoltageFromData(n, emIdx) {
+  const words = n.props.words, steps = n.props.steps, seed = n.props.seed >>> 0;
+  const bitsType = n.props.bits;
+  if (!words || !steps) return 0;
+
+  // uhash — identyczny z WGSL
+  function uhash(x) {
+    x = x >>> 0;
+    x ^= x >>> 16; x = Math.imul(x, 0x7feb352d) >>> 0;
+    x ^= x >>> 15; x = Math.imul(x, 0x846ca68b) >>> 0;
+    x ^= x >>> 16;
+    return x >>> 0;
+  }
+
+  let totalOnes = 0;
+  const totalBits = words * steps;
+
+  // type 4 = Zero: zawsze 0
+  if (bitsType === 4) return -1.0;
+  // type 5 = Jeden: zawsze 1
+  if (bitsType === 5) return 1.0;
+  // type 6 = Zebra: i%2==0 → 1 (i startuje od 1 w shaderze)
+  if (bitsType === 6) {
+    // dla każdego word: i=1..steps-1, bit= i%2==0
+    const onesPerWord = Math.floor((steps - 1) / 2);
+    return (2 * onesPerWord - (steps - 1)) / (steps - 1 || 1);
+  }
+  // type 1 = Fibo: i%3==0 → 1
+  if (bitsType === 1) {
+    const onesPerWord = Math.floor((steps - 1) / 3) + ((steps - 1) % 3 === 0 ? 0 : 0);
+    // dokładniej: ile i w 1..steps-1 jest podzielnych przez 3
+    let ones = 0;
+    for (let i = 1; i < steps; i++) if (i % 3 === 0) ones++;
+    return (2 * ones - (steps - 1)) / (steps - 1 || 1);
+  }
+  // type 8 = Harm: sin(i * 2π*(word+1)/steps) >= 0, per word inna częstotliwość
+  if (bitsType === 8) {
+    for (let w = 0; w < words; w++) {
+      const freq = (2 * Math.PI * (w + 1)) / Math.max(1, steps);
+      for (let i = 1; i < steps; i++) {
+        if (Math.sin(i * freq) >= 0) totalOnes++;
+      }
+    }
+    return (2 * totalOnes - words * (steps - 1)) / (words * (steps - 1) || 1);
+  }
+  // type 0 = Rnd: uhash(seed ^ w*0x9e3779b9 ^ i*0x85ebca6b) & 1
+  if (bitsType === 0) {
+    for (let w = 0; w < words; w++) {
+      for (let i = 1; i < steps; i++) {
+        const h = uhash((seed ^ Math.imul(w, 0x9e3779b9) >>> 0 ^ Math.imul(i, 0x85ebca6b) >>> 0) >>> 0);
+        if (h & 1) totalOnes++;
+      }
+    }
+    return (2 * totalOnes - words * (steps - 1)) / (words * (steps - 1) || 1);
+  }
+  // type 2 = Meta: LCG XOR, per word osobny state
+  if (bitsType === 2) {
+    for (let w = 0; w < words; w++) {
+      let l = (uhash((seed ^ Math.imul(w, 0x9e3779b9) >>> 0) >>> 0) | 1) >>> 0;
+      let g = (uhash((seed ^ Math.imul(w, 0x85ebca6b) >>> 0 ^ 0xA5A5A5A5) >>> 0) | 1) >>> 0;
+      for (let i = 1; i < steps; i++) {
+        const b  = l & 1; l = ((l >>> 1) ^ (Math.imul(0xB4BCD35C, b) >>> 0)) >>> 0;
+        const b2 = g & 1; g = ((g >>> 1) ^ (Math.imul(0x7A5BC2E3, b2) >>> 0)) >>> 0;
+        if ((l ^ g) & 1) totalOnes++;
+      }
+    }
+    return (2 * totalOnes - words * (steps - 1)) / (words * (steps - 1) || 1);
+  }
+  // type 3 = TPX, type 7 = PI: bity spakowane w cpuBits, mamy maszynę w tpxMachines
+  if (bitsType === 3 || bitsType === 7) {
+    const machine = state.tpxMachines[emIdx];
+    if (!machine) return 0;
+    // TPX: liczymy z całego G bufora (pełna historia)
+    if (bitsType === 3 && machine.G) {
+      const ones = machine.G.reduce((a, b) => a + b, 0);
+      return (2 * ones - machine.G.length) / (machine.G.length || 1);
+    }
+    // PI: liczymy z cache
+    if (bitsType === 7 && machine._cache) {
+      const ones = machine._cache.reduce((a, b) => a + b, 0);
+      return (2 * ones - machine._cache.length) / (machine._cache.length || 1);
+    }
+  }
+  return 0;
+}
+
+function computeAutoGravStr(n, emIdx) {
+  const mass = (n.props.words * n.props.steps) / MAX_PTS;
+  const voltage = computeVoltageFromData(n, emIdx);
+  return mass * voltage;
+}
+
+function updateAutoGravs() {
+  if (!state.tpxSlotMap) return;
+  for (const n of ecs.nodes) {
+    if (n.type !== 'tpx' || !n.active || !n.props.gravAuto) continue;
+    const idx = state.tpxSlotMap[n.id];
+    if (idx === undefined || idx < 0) continue;
+    engine.gravs[idx].str = computeAutoGravStr(n, idx);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════
 // SYNC ECS → ENGINE → GPU
 // ══════════════════════════════════════════════════════════════════════
 function syncECS(doCompute = false) {
@@ -3008,6 +3123,7 @@ function syncECS(doCompute = false) {
     if (slotIdx >= MAX_CH) break;
     tpxSlotMap[n.id] = slotIdx++;
   }
+  state.tpxSlotMap = tpxSlotMap; // eksponuj dla amandaStep i updateAutoGravs
 
   // TPX innate limits → lm slots 0..MAX_CH-1
   let tpxLimIdx = 0;
@@ -3039,7 +3155,8 @@ function syncECS(doCompute = false) {
     if (gravIdx >= MAX_CH) break;
     if (n.type !== 'tpx' || !n.active) continue;
     const g = engine.gravs[gravIdx];
-    g.active=true; g.x=n.props.x; g.y=n.props.y; g.str=n.props.gravStr||0;
+    g.active=true; g.x=n.props.x; g.y=n.props.y;
+    g.str = n.props.gravAuto ? computeAutoGravStr(n, gravIdx) : (n.props.gravStr||0);
     gravIdx++;
   }
 
@@ -3762,6 +3879,88 @@ function drawInspect() {
     ovCtx.restore();
   }
 
+  // ── Elektrograwitacja heatmap overlay ─────────────────────────────
+  if (state.showElectrogravMap) {
+    const asp = canvas.width / canvas.height;
+    const activeGravs = [];
+    for (let i = 0; i < MAX_CH; i++) {
+      const g = engine.gravs[i];
+      if (g.active && g.str !== 0) activeGravs.push(g);
+    }
+    if (activeGravs.length > 0) {
+      const RES = 128; // niższa rozdzielczość niż FIELD_RES — wystarczy dla mapy siły
+      const imgData = new ImageData(RES, RES);
+      const d = imgData.data;
+      let maxF = 0.0001;
+      const forces = new Float32Array(RES * RES * 2);
+
+      for (let py = 0; py < RES; py++) {
+        for (let px = 0; px < RES; px++) {
+          // piksel gridu → współrzędne świata (odwrotność w2s)
+          const wx = ((px / RES) * 2 - 1) * asp / state.zoom - state.panX;
+          const wy = (1 - (py / RES) * 2) / state.zoom - state.panY;
+          let fx = 0, fy = 0;
+          for (const g of activeGravs) {
+            const dx = g.x - wx, dy = g.y - wy;
+            const distSq = dx*dx + dy*dy;
+            const factor = gravDistFactor(distSq);
+            const f = g.str * factor;
+            const dist = Math.sqrt(distSq + 1e-9);
+            fx += dx / dist * f;
+            fy += dy / dist * f;
+          }
+          forces[(py * RES + px) * 2]     = fx;
+          forces[(py * RES + px) * 2 + 1] = fy;
+          const mag = Math.sqrt(fx*fx + fy*fy);
+          if (mag > maxF) maxF = mag;
+        }
+      }
+
+      for (let py = 0; py < RES; py++) {
+        for (let px = 0; px < RES; px++) {
+          const fx = forces[(py * RES + px) * 2];
+          const fy = forces[(py * RES + px) * 2 + 1];
+          const mag = Math.sqrt(fx*fx + fy*fy) / maxF;
+          if (mag < 0.01) continue;
+          // niebieski (odpychanie / ujemne) ↔ czerwony (przyciąganie / dodatnie)
+          // kierunek netto decyduje o koloryze: fx > 0 → ciepły
+          const sign = fx + fy >= 0 ? 1 : -1;
+          const hue = sign > 0 ? 0 : 220; // czerwony vs niebieski
+          const h6  = hue / 60;
+          const c   = 0.7 * mag;
+          const x   = c * (1 - Math.abs(h6 % 2 - 1));
+          let r = 0, g = 0, b = 0;
+          if      (h6 < 1) { r=c; g=x; }
+          else if (h6 < 2) { r=x; g=c; }
+          else if (h6 >= 3 && h6 < 4) { g=x; b=c; }
+          else              { g=0; b=c; r=x*0.3; }
+          const m2 = 0.3 - c * 0.3;
+          const pi = (py * RES + px) * 4;
+          d[pi]   = (r + m2) * 255 | 0;
+          d[pi+1] = (g + m2) * 255 | 0;
+          d[pi+2] = (b + m2) * 255 | 0;
+          d[pi+3] = mag * 0.45 * 255 | 0;
+        }
+      }
+
+      // blit przez tmp canvas — skaluj do pełnego overlay
+      const tmpC = document.createElement('canvas');
+      tmpC.width = tmpC.height = RES;
+      tmpC.getContext('2d').putImageData(imgData, 0, 0);
+      ovCtx.save();
+      ovCtx.globalAlpha = 1;
+      ovCtx.drawImage(tmpC, 0, 0, ov.width, ov.height);
+      ovCtx.restore();
+
+      // label
+      ovCtx.save();
+      ovCtx.font = '10px Menlo,monospace';
+      ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
+      ovCtx.fillText('elektrograw · mapa siły', 6, ov.height - 18);
+      ovCtx.restore();
+    }
+  }
+
   ecs.nodes.forEach((n, i) => {
     if (!n.active) return;
     const isSel = i === ecs.listCursor;
@@ -3835,7 +4034,18 @@ function updateMouseWorldFromEvent(e) {
 }
 
 function isLocalGravMode() {
-  return state.gravMode === 1;
+  return state.gravMode >= 1;
+}
+
+function gravDistFactor(distSq) {
+  const dist = Math.sqrt(distSq + 1e-9);
+  if (state.gravMode === 1) return 1 / Math.max(dist, 1e-6);           // liniowa: 1/r
+  if (state.gravMode === 2) return 1 / (distSq + TLX_PHYS.localDistEps); // kwadratowa: 1/r²
+  return 1;                                                              // stała: bez wpływu odległości
+}
+
+function pairAllowedByGravMode(a, b, selected) {
+  return true; // zawsze wszystkie pary — tryb wpływa tylko na czynnik odległości
 }
 
 function getSelectedTpx() {
@@ -3843,18 +4053,20 @@ function getSelectedTpx() {
   return (n && n.type === 'tpx') ? n : null;
 }
 
-function pairAllowedByGravMode(a, b, selected) {
-  if (!isLocalGravMode()) return true;
-  return !!selected && (a === selected || b === selected);
+function getEffectiveGravStr(n) {
+  if (!n.props.gravAuto) return n.props.gravStr || 0;
+  const slot = state.tpxSlotMap?.[n.id] ?? -1;
+  return slot >= 0 ? engine.gravs[slot].str : 0;
 }
 
 function getPairInteraction(a, b, selected) {
   if (!a || !b || a === b) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
   if (!pairAllowedByGravMode(a, b, selected)) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
 
-  const gravA = Math.abs(a.props.gravStr || 0);
-  const gravB = Math.abs(b.props.gravStr || 0);
-  if (gravA === 0 || gravB === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+  const gravA = Math.abs(getEffectiveGravStr(a));
+  const gravB = Math.abs(getEffectiveGravStr(b));
+  if (gravA === 0 && gravB === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+  const baseGrav = Math.max(gravA, gravB); // siła pary = silniejszy z dwóch
 
   const relRaw = getRawRelationValue(a, b.id);
   if (relRaw === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
@@ -3865,8 +4077,8 @@ function getPairInteraction(a, b, selected) {
   const dist = Math.sqrt(distSq + 1e-9);
   const relSign = relRaw < 0 ? -1 : 1;
   const relMag = getRelationStrengthMagnitude(a, b.id);
-  const baseStrength = gravA * gravB * relMag;
-  const localFactor = isLocalGravMode() ? (1 / (distSq + TLX_PHYS.localDistEps)) : 1;
+  const baseStrength = baseGrav * relMag;
+  const localFactor = gravDistFactor(distSq);
   const signedForce = relSign * baseStrength * localFactor;
   const strength01 = clamp(Math.abs(signedForce), 0, 1);
   const cadenceDist = isLocalGravMode() ? Math.max(0.001, dist / TLX_PHYS.pairDistUnit) : 1;
@@ -3892,8 +4104,7 @@ function applyAmandaStep(dt) {
   let changed = false;
 
   for (const n of nodes) {
-    const selfGrav = Math.abs(n.props.gravStr || 0);
-    if (selfGrav === 0) continue;
+    const selfGrav = getEffectiveGravStr(n); // własna "masa" — ile przyciąga innych
 
     let ax = 0;
     let ay = 0;
@@ -3905,8 +4116,7 @@ function applyAmandaStep(dt) {
         if (!pair.allowed || pair.signedForce === 0) continue;
 
         const invR = 1 / Math.max(pair.dist, 1e-6);
-        const distMul = isLocalGravMode() ? invR : 1;
-        const f = pair.signedForce * amandaG * distMul;
+        const f = pair.signedForce * amandaG;
 
         ax += pair.dx * invR * f;
         ay += pair.dy * invR * f;
@@ -3914,14 +4124,13 @@ function applyAmandaStep(dt) {
     }
 
     if (mouseGrav !== 0) {
-      const allowedByMode = !isLocalGravMode() || selected === n;
-      if (allowedByMode) {
+      {
         const dx = state.sim.mouseWX - n.props.x;
         const dy = state.sim.mouseWY - n.props.y;
         const distSq = dx*dx + dy*dy;
         const dist = Math.sqrt(distSq + 1e-9);
         const invR = 1 / Math.max(dist, 1e-6);
-        const localFactor = isLocalGravMode() ? (1 / (distSq + TLX_PHYS.mouseDistEps)) : 1;
+        const localFactor = gravDistFactor(distSq);
         const f = mouseGrav * selfGrav * localFactor;
 
         ax += dx * invR * f;
@@ -4403,13 +4612,14 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         
         let force = P.gr[j].w * rel;
         
-        if (P.g4.y > 0.5) {
-          // LOKALNA (Kwadratowa, 1/d^2)
-          // Dodajemy +0.05 w mianowniku jako "bufor" (softening), żeby promień
-          // nie wystrzelił w kosmos (dzielenie przez zero), gdy wpadnie w sam środek węzła.
+        if (P.g4.y > 1.5) {
+          // KWADRATOWA (1/d^2) — softening 0.05 żeby nie wybuchło w centrum
           head += dif * (force / (distSq + 0.05));
+        } else if (P.g4.y > 0.5) {
+          // LINIOWA (1/d)
+          head += dif * (force / (sqrt(distSq) + 0.05));
         } else {
-          // GLOBALNA (Kierunkowa, niezależna od odległości)
+          // STAŁA — bez wpływu odległości
           head += dif * force;
         }
       }
@@ -4834,6 +5044,7 @@ function loop() {
   }
 
   let simChanged = false;
+  updateAutoGravs(); // odśwież elektrograwitację przed krokiem Amandy
   while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
     state.sim.accMs -= state.sim.stepMs;
     state.sim.tick++;
@@ -4926,6 +5137,7 @@ function loop() {
     const enc = device.createCommandEncoder();
     if (needGPU) {
       if (doCompute) {
+        updateAutoGravs();
         updateUniforms(state.computeProgress);
         // gradient field pass — reads accTex (previous frame), writes gradBuf
         if (state.fieldStr > 0 && fGradBG) {
