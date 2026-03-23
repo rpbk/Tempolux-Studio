@@ -2171,19 +2171,17 @@ function tlxRegisterUiArchitecture() {
       const masa = n.props.words * n.props.steps;
       const slot = state.tpxSlotMap?.[n.id] ?? -1;
       const emIdx = slot >= 0 ? slot : 0;
-      const voltage = n.props.gravAuto ? computeVoltageFromData(n, emIdx) : null;
+      const voltage = computeVoltageFromData(n, emIdx);
       const statRows = [
         { type:'header', label:'masa', value: masa.toLocaleString(), _domCls:'stat-currently' },
-        voltage !== null
-          ? { type:'header', label:'napięcie', value: (voltage >= 0 ? '+' : '') + voltage.toLocaleString(), _domCls:'stat-currently' }
-          : null,
-      ].filter(Boolean);
+        { type:'header', label:'napięcie', value: (voltage >= 0 ? '+' : '') + voltage.toLocaleString(), _domCls:'stat-currently' },
+      ];
       return [
         { type:'action', key:'r',
           front:{ type:'char', text:'R', color:'var(--col-random)' },
           label:'RAFAŁ inspiruje', value:'', noLR:true, act:'randomNode', _isButton:true },
-        ...statRows,
         ...tlxRowsFromParamIds(paramIds, { scope:TLX_SCOPES.NODE, node:n }),
+        ...statRows,
       ];
     }
   });
@@ -3954,7 +3952,7 @@ function drawInspect() {
           const cx = (gx + 0.5) * cellW;
           const cy = (gy + 0.5) * cellH;
           const angle = Math.atan2(-fy, fx); // flip y bo canvas y w dół
-          const len = Math.min(cellW, cellH) * 0.42 * mag;
+          const len = Math.min(cellW, cellH) * 0.8 * mag;
           const ex = cx + Math.cos(angle) * len;
           const ey = cy + Math.sin(angle) * len;
 
@@ -4577,7 +4575,18 @@ canvas.addEventListener("pointermove", e => {
   lastX = e.clientX; lastY = e.clientY;
 });
 
-canvas.addEventListener("wheel", e => {
+canvas.addEventListener("dblclick", e => {
+  if (e.target.closest('.hud')) return;
+  const picked = pickNodeAtScreen(e.clientX, e.clientY);
+  if (!picked) return;
+  const ni = ecs.nodes.indexOf(picked);
+  ecs.listCursor = ni;
+  // wyczyść stack do roota, potem push node inspector
+  ecs.ui.stack = ecs.ui.stack.slice(0, 1);
+  ecs.ui.stack.push({ type:'node', nodeIdx:ni, _retCursor:0 });
+  ecs.ui.cursor = 0;
+  renderUI();
+});
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
