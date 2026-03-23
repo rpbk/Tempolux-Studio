@@ -3907,78 +3907,74 @@ function drawInspect() {
       if (g.active && g.str !== 0) activeGravs.push(g);
     }
     if (activeGravs.length > 0) {
-      const RES = 128; // niższa rozdzielczość niż FIELD_RES — wystarczy dla mapy siły
-      const imgData = new ImageData(RES, RES);
-      const d = imgData.data;
-      const forces = new Float32Array(RES * RES * 2);
+      const GRID = 32; // 32×32 = 1024 punktów
+      const cellW = ov.width / GRID, cellH = ov.height / GRID;
 
-      for (let py = 0; py < RES; py++) {
-        for (let px = 0; px < RES; px++) {
-          const wx = ((px / RES) * 2 - 1) * asp / state.zoom - state.panX;
-          const wy = (1 - (py / RES) * 2) / state.zoom - state.panY;
+      // zbierz siły i znajdź max dla normalizacji log
+      const forces = new Float32Array(GRID * GRID * 2);
+      let maxLogF = 0.0001;
+      for (let gy = 0; gy < GRID; gy++) {
+        for (let gx = 0; gx < GRID; gx++) {
+          const wx = (((gx + 0.5) / GRID) * 2 - 1) * asp / state.zoom - state.panX;
+          const wy = (1 - ((gy + 0.5) / GRID) * 2) / state.zoom - state.panY;
           let fx = 0, fy = 0;
           for (const g of activeGravs) {
             const dx = g.x - wx, dy = g.y - wy;
             const distSq = dx*dx + dy*dy;
-            const factor = gravDistFactor(distSq);
-            const f = g.str * factor;
+            const f = g.str * gravDistFactor(distSq);
             const dist = Math.sqrt(distSq + 1e-9);
             fx += dx / dist * f;
             fy += dy / dist * f;
           }
-          forces[(py * RES + px) * 2]     = fx;
-          forces[(py * RES + px) * 2 + 1] = fy;
+          forces[(gy * GRID + gx) * 2]     = fx;
+          forces[(gy * GRID + gx) * 2 + 1] = fy;
+          const lm = Math.log1p(Math.sqrt(fx*fx + fy*fy));
+          if (lm > maxLogF) maxLogF = lm;
         }
       }
 
-      // log-scale normalizacja — działa dla stałej, liniowej i kwadratowej
-      let maxLogF = 0.0001;
-      for (let i = 0; i < RES * RES; i++) {
-        const fx = forces[i*2], fy = forces[i*2+1];
-        const logMag = Math.log1p(Math.sqrt(fx*fx + fy*fy));
-        if (logMag > maxLogF) maxLogF = logMag;
-      }
-
-      for (let py = 0; py < RES; py++) {
-        for (let px = 0; px < RES; px++) {
-          const fx = forces[(py * RES + px) * 2];
-          const fy = forces[(py * RES + px) * 2 + 1];
-          const mag = Math.log1p(Math.sqrt(fx*fx + fy*fy)) / maxLogF;
-          if (mag < 0.01) continue;
-          // hue z kąta siły — pełne koło kierunków
-          const angle = Math.atan2(fy, fx); // -π..+π
-          const hue = ((angle / (2 * Math.PI)) * 360 + 360) % 360;
-          const h6  = hue / 60;
-          const c   = 0.7 * mag;
-          const x   = c * (1 - Math.abs(h6 % 2 - 1));
-          let r = 0, g = 0, b = 0;
-          if      (h6 < 1) { r=c; g=x; }
-          else if (h6 < 2) { r=x; g=c; }
-          else if (h6 < 3) { g=c; b=x; }
-          else if (h6 < 4) { g=x; b=c; }
-          else if (h6 < 5) { r=x; b=c; }
-          else              { r=c; b=x; }
-          const m2 = 0.15 * mag;
-          const pi = (py * RES + px) * 4;
-          d[pi]   = (r + m2) * 255 | 0;
-          d[pi+1] = (g + m2) * 255 | 0;
-          d[pi+2] = (b + m2) * 255 | 0;
-          d[pi+3] = mag * 0.45 * 255 | 0;
-        }
-      }
-
-      // blit przez tmp canvas — skaluj do pełnego overlay
-      egravTmpCanvas.getContext('2d').putImageData(imgData, 0, 0);
       ovCtx.save();
-      ovCtx.globalAlpha = 1;
-      ovCtx.drawImage(egravTmpCanvas, 0, 0, ov.width, ov.height);
+      for (let gy = 0; gy < GRID; gy++) {
+        for (let gx = 0; gx < GRID; gx++) {
+          const fx = forces[(gy * GRID + gx) * 2];
+          const fy = forces[(gy * GRID + gx) * 2 + 1];
+          const mag = Math.log1p(Math.sqrt(fx*fx + fy*fy)) / maxLogF;
+          if (mag < 0.04) continue;
+
+          const cx = (gx + 0.5) * cellW;
+          const cy = (gy + 0.5) * cellH;
+          const angle = Math.atan2(-fy, fx); // flip y bo canvas y w dół
+          const len = Math.min(cellW, cellH) * 0.42 * mag;
+          const ex = cx + Math.cos(angle) * len;
+          const ey = cy + Math.sin(angle) * len;
+
+          // kolor z kąta (hue) i alpha z magnitude
+          const hue = ((angle / (2 * Math.PI)) * 360 + 360) % 360;
+          const alpha = 0.25 + mag * 0.55;
+          ovCtx.strokeStyle = `hsla(${hue|0},80%,65%,${alpha.toFixed(2)})`;
+          ovCtx.lineWidth = 0.8 + mag * 0.7;
+          ovCtx.beginPath();
+          ovCtx.moveTo(cx, cy);
+          ovCtx.lineTo(ex, ey);
+          ovCtx.stroke();
+
+          // grot strzałki
+          const headLen = len * 0.35;
+          const a1 = angle + 2.5, a2 = angle - 2.5;
+          ovCtx.beginPath();
+          ovCtx.moveTo(ex, ey);
+          ovCtx.lineTo(ex + Math.cos(a1) * headLen, ey + Math.sin(a1) * headLen);
+          ovCtx.moveTo(ex, ey);
+          ovCtx.lineTo(ex + Math.cos(a2) * headLen, ey + Math.sin(a2) * headLen);
+          ovCtx.stroke();
+        }
+      }
       ovCtx.restore();
 
-      // label
       ovCtx.save();
       ovCtx.font = '10px Menlo,monospace';
       ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
-      ovCtx.fillText('elektrograw · mapa siły', 6, ov.height - 18);
+      ovCtx.fillText('elektrograw · pole', 6, ov.height - 18);
       ovCtx.restore();
     }
   }
@@ -4110,11 +4106,11 @@ function getPairInteraction(a, b, selected) {
   const gravA = getEffectiveGravStr(a);
   const gravB = getEffectiveGravStr(b);
   if (gravA === 0 && gravB === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
+  if (gravA === 0 || gravB === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
 
   // ładunek: gravA * gravB — ten sam znak = przyciąganie, przeciwne = odpychanie
-  // jak w elektrodynamice: q1*q2 > 0 → attract, q1*q2 < 0 → repel
   const chargeProduct = gravA * gravB;
-  const baseGrav = Math.abs(chargeProduct) > 0 ? Math.sqrt(Math.abs(chargeProduct)) : Math.max(Math.abs(gravA), Math.abs(gravB));
+  const baseGrav = Math.sqrt(Math.abs(chargeProduct));
 
   const relRaw = getRawRelationValue(a, b.id);
   if (relRaw === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
