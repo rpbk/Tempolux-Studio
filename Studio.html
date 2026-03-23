@@ -1732,6 +1732,20 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
+      id:'scene.voltStepScale', key:'voltStepScale', label:'napięcie → krok', valueType:'number',
+      group:'scene.render', order:155, min:-2, max:2, step:0.01, format:v=>v.toFixed(2),
+      read: ctx => ctx.scene.voltStepScale || 0,
+      write: (ctx, v) => { ctx.scene.voltStepScale = +v.toFixed(3); syncECS(true); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
+      id:'scene.voltAngleScale', key:'voltAngleScale', label:'napięcie → kąt', valueType:'number',
+      group:'scene.render', order:156, min:-2, max:2, step:0.01, format:v=>v.toFixed(2),
+      read: ctx => ctx.scene.voltAngleScale || 0,
+      write: (ctx, v) => { ctx.scene.voltAngleScale = +v.toFixed(3); syncECS(true); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
       id:'scene.showElectrogravMap', key:'showElectrogravMap', label:'elektrograw mapa', valueType:'bool',
       hotkeys:{ key:'g' }, group:'scene.render', order:160,
       read: ctx => ctx.scene.showElectrogravMap || false,
@@ -1860,7 +1874,7 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr','scene.showElectrogravMap'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -2387,6 +2401,8 @@ const state = {
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
   showElectrogravMap:false, // elektrograwitacja heatmap overlay
+  voltStepScale:0.0,      // wpływ napięcia na długość kroku [-1..+1]
+  voltAngleScale:0.0,     // wpływ napięcia na kąt skrętu [-1..+1]
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   exportCfg: {
@@ -4695,7 +4711,10 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     // type 8 = Harmonik: bit from sign of sin — each word is a harmonic (word+1 × fundamental)
     else if(u32(T.s.x)==8u){let freq=6.2831853*f32(word+1u)/f32(max(1u,steps));bit=select(0.0,1.0,sin(f32(i)*freq)>=0.0);}
     volt+=select(-1.0,1.0,bit>0.5);
-    let turn=select(-T.g.x,T.g.x,bit>0.5);
+    // modulacja napięciem: volt/i = znormalizowane napięcie chwilowe [-1..+1]
+    let normVolt = select(0.0, volt / f32(i), i > 0u);
+    let baseTurn = select(-T.g.x, T.g.x, bit>0.5);
+    let turn = baseTurn * (1.0 + P.g4.w * normVolt);
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
     for(var j=0u;j<${MAX_CH}u;j++){
       if(P.gr[j].z<0.5){continue;}
@@ -4737,7 +4756,10 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         head+=fdif*fStr;
       }
     }
-    let old_p=p;p+=vec2<f32>(cos(head),sin(head))*T.g.y;
+    let old_p=p;
+    let normVolt2 = select(0.0, volt / f32(i), i > 0u);
+    let effStep = T.g.y * (1.0 + P.g4.z * normVolt2);
+    p+=vec2<f32>(cos(head),sin(head))*max(0.0, effStep);
     // lm[0..MAX_CH-1]=TPX innate, lm[MAX_CH*2-1]=Rama
     for(var k=0u;k<${MAX_CH * 2}u;k++){
       let L0=P.lm[k].d0;let L1=P.lm[k].d1;
@@ -4997,8 +5019,10 @@ function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
   uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
-  uArr[12]=state.fieldStr||0; // g4.x — gradient field strength
-  uArr[13]=state.gravMode||0; // g4.y — tryb grawitacji (0=global, 1=local)
+  uArr[12]=state.fieldStr||0;       // g4.x — gradient field strength
+  uArr[13]=state.gravMode||0;       // g4.y — tryb grawitacji
+  uArr[14]=state.voltStepScale||0;  // g4.z — napięcie → długość kroku
+  uArr[15]=state.voltAngleScale||0; // g4.w — napięcie → kąt skrętu
   for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
     uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
