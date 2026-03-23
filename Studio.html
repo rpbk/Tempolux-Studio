@@ -1387,7 +1387,7 @@ const lists = {
   expFps:    ['12', '24', '30', '60'],
   expFrames: ['16', '32', '64', '128'],
   relType:['Naturalna', 'Przeciwna', 'Brak'],
-  egravRole:['AUTO', 'RĘCZNA', 'EMITUJE', 'ODCZUWA'],
+  egravRole:['AUTO', 'RĘCZNA', 'EMITUJE', 'ODCZUWA', 'NIE'],
 };
 
 const TLX_PHYS = {
@@ -2177,7 +2177,7 @@ function tlxRegisterUiArchitecture() {
         ...tlxRowsFromParamIds(paramIds, { scope:TLX_SCOPES.NODE, node:n }),
         { type:'list', key:'a', label:'elektrograwitacja', opts:lists.egravRole, snapH:true,
           get:()=>getFieldMode(n),
-          set:v=>{ snapshot(); setFieldMode(n, v); tlxMarkPairPhysicsDirty(true); syncECS(true); } },
+          set:v=>{ snapshot(); setFieldMode(n, v); tlxMarkPairPhysicsDirty(false); syncECS(false); renderUI(); } },
         { type:'header', key:'q', label:'e-w auto', value:()=>String(getAutoFieldCharge(n)), noLR:true },
         ...tlxRowsFromParamIds(['node.tpx.gravStr'], { scope:TLX_SCOPES.NODE, node:n }),
       ];
@@ -2376,7 +2376,7 @@ function ensureNodeDyn(n) {
 }
 ecs.nodes.forEach(n => { ensureNodeDyn(n); ensureNodeRelations(n); });
 
-const FIELD_RES = 512; // gradient field grid resolution (NxN)
+const FIELD_RES = 256; // gradient field grid resolution (NxN) — lżejsze CPU field v1
 
 const state = {
   panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
@@ -2384,7 +2384,7 @@ const state = {
   redrawAll:false,
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
-  showElectrogravMap:false, // elektrograwitacja heatmap overlay
+  showElectrogravMap:true, // elektrograwitacja heatmap overlay
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   exportCfg: {
@@ -3205,15 +3205,19 @@ function getFieldMode(n) {
   if (emit && react && !auto) return 1;
   if (emit && !react) return 2;
   if (!emit && react) return 3;
+  if (!emit && !react) return 4;
   return auto ? 0 : 1;
 }
 
 function setFieldMode(n, mode) {
   if (!n?.props) return;
   if (mode === 0) { n.props.gravAuto = true;  n.props.emitToField = true;  n.props.reactToField = true; }
-  if (mode === 1) { n.props.gravAuto = false; n.props.emitToField = true;  n.props.reactToField = true; }
-  if (mode === 2) { n.props.gravAuto = true;  n.props.emitToField = true;  n.props.reactToField = false; }
-  if (mode === 3) { n.props.gravAuto = true;  n.props.emitToField = false; n.props.reactToField = true; }
+  else if (mode === 1) { n.props.gravAuto = false; n.props.emitToField = true;  n.props.reactToField = true; }
+  else if (mode === 2) { n.props.gravAuto = true;  n.props.emitToField = true;  n.props.reactToField = false; }
+  else if (mode === 3) { n.props.gravAuto = true;  n.props.emitToField = false; n.props.reactToField = true; }
+  else if (mode === 4) { n.props.gravAuto = false; n.props.emitToField = false; n.props.reactToField = false; }
+  if (state.eField) state.eField.dirty = true;
+  updateAutoGravs();
 }
 
 function getFieldChargeValue(n) {
