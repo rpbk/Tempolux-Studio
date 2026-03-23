@@ -2751,6 +2751,9 @@ function historySnap() {
     accumulate:  state.accumulate,
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
+    gravMode:    state.gravMode,
+    voltStepScale:  state.voltStepScale,
+    voltAngleScale: state.voltAngleScale,
     simAmandaEnabled: state.sim.amandaEnabled,
     simAmandaG: state.sim.amandaG,
     simMouseGrav: state.sim.mouseGrav,
@@ -2790,6 +2793,9 @@ function applySnap(snap, newIdx) {
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
+  state.gravMode  = snap.gravMode ?? 0;
+  state.voltStepScale  = snap.voltStepScale ?? 0;
+  state.voltAngleScale = snap.voltAngleScale ?? 0;
   state.sim.amandaEnabled = !!snap.simAmandaEnabled;
   state.sim.amandaG = +(snap.simAmandaG ?? 1);
   state.sim.mouseGrav = +(snap.simMouseGrav ?? 0);
