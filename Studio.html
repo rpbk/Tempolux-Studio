@@ -1387,7 +1387,6 @@ const lists = {
   expFps:    ['12', '24', '30', '60'],
   expFrames: ['16', '32', '64', '128'],
   relType:['Naturalna', 'Przeciwna', 'Brak'],
-  egravRole:['AUTO', 'RĘCZNA', 'EMITUJE', 'ODCZUWA', 'NIE'],
 };
 
 const TLX_PHYS = {
@@ -1504,11 +1503,9 @@ function tlxConsumeUiDirty() {
 // any state change affecting pair logic gets normalized into one predictable refresh path.
 function tlxMarkPairPhysicsDirty(recompute = true) {
   state.sim.tick = 0;
-  if (state.eField) state.eField.dirty = true;
   state.sim.accMs = 0;
   state.sim.pairDirty = true;
   state.sim.pairDirtyNeedsRecompute = !!recompute;
-  if (state.eField) state.eField.dirty = true;
   tlxMarkUiDirty('group', 'node.tpx.relations');
 }
 
@@ -1605,9 +1602,7 @@ const PROP_DEF = {
   //   limit:   { lbl:'limit',    type:'list', opts:LIMIT_LABELS, keys:['f','g'] }, // legacy, not in NODE_PROPS
   limitA:  { lbl:'wielkość X', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['f','g'] },
   limitB:  { lbl:'wielkość Y', step:0.01, min:0.01, max:88, format:v=>v.toFixed(2), keys:['t','y'] },
-  gravStr: { lbl:'e-w ręczna', step:0.01, format:v=>v.toFixed(3), keys:['s','d'] },
-  emitToField:{ lbl:'emituje pole', type:'bool' },
-  reactToField:{ lbl:'odczuwa pole', type:'bool' },
+  gravStr: { lbl:'siła',     step:0.01, format:v=>v.toFixed(3), keys:['s','d'] },
   iShape:  { lbl:'forma',   type:'list', opts:lists.shape, keys:['j'] },
   iLtype:  { lbl:'granica', type:'list', opts:lists.ltype, keys:['n'] },
   iLimitA: { lbl:'promień', step:0.1, min:0, max:8, format:v=>v.toFixed(3), keys:['k','l'] },
@@ -1616,7 +1611,7 @@ const PROP_DEF = {
 // NODE_PROPS: '_sep_X' = group separator (triggers group switch during param registration)
 const NODE_PROPS = {
   tpx: [
-    '_sep_raf', 'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','gravStr','gravAuto','emitToField','reactToField',
+    '_sep_raf', 'bits','seed','words','steps','stepLen','angle','twist','resetH','pulsar','gravStr','gravAuto',
     '_sep_mat', 'drawMode','colMode','palSeed','blend','alpha','lod',
     '_sep_pos', 'x','y','head','iShape','iLtype','iLimitA',
   ],
@@ -1831,6 +1826,9 @@ function tlxRegisterCoreParams() {
             ctx.node.props[key] = v;
             clampWords(ctx.node);
             if (key === 'gravStr' || key === 'x' || key === 'y') tlxMarkPairPhysicsDirty(true);
+            if (key === 'bits' || key === 'seed' || key === 'words' || key === 'steps') {
+              ctx.node._voltageCache = null; // inwaliduj cache voltage
+            }
             syncECS(RECOMPUTE_PROPS.has(key));
           },
         },
@@ -2169,17 +2167,12 @@ function tlxRegisterUiArchitecture() {
       const n = ctx.node;
       if (!n || n.type !== 'tpx') return [];
       const paramIds = ['node.tpx.bits','node.tpx.seed','node.tpx.words','node.tpx.steps','node.tpx.stepLen',
-                        'node.tpx.angle','node.tpx.twist','node.tpx.resetH','node.tpx.pulsar'];
+                        'node.tpx.angle','node.tpx.twist','node.tpx.resetH','node.tpx.pulsar','node.tpx.gravStr','node.tpx.gravAuto'];
       return [
         { type:'action', key:'r',
           front:{ type:'char', text:'R', color:'var(--col-random)' },
           label:'RAFAŁ inspiruje', value:'', noLR:true, act:'randomNode', _isButton:true },
         ...tlxRowsFromParamIds(paramIds, { scope:TLX_SCOPES.NODE, node:n }),
-        { type:'list', key:'a', label:'elektrograwitacja', opts:lists.egravRole, snapH:true,
-          get:()=>getFieldMode(n),
-          set:v=>{ snapshot(); setFieldMode(n, v); tlxMarkPairPhysicsDirty(false); syncECS(false); renderUI(); } },
-        { type:'header', key:'q', label:'e-w auto', value:()=>String(getAutoFieldCharge(n)), noLR:true },
-        ...tlxRowsFromParamIds(['node.tpx.gravStr'], { scope:TLX_SCOPES.NODE, node:n }),
       ];
     }
   });
@@ -2348,21 +2341,21 @@ const ecs = {
               angle:146, twist:true, resetH:false, pulsar:true,
               x:-0.28, y:0.12, head:0,
               drawMode:0, colMode:0, blend:1, alpha:0.05,
-              lod:1, palSeed:1618033988, gravStr:0, gravAuto:false, emitToField:true, reactToField:true, tpxRelations:{}, tpxRelStrengths:{},
+              lod:1, palSeed:1618033988, gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true } },
     { id:'n101', type:'tpx', active:true, name:'ożł',
       props:{ bits:2, seed:2654435761, words:380, steps:1200, stepLen:0.102,
               angle:181, twist:false, resetH:false, pulsar:true,
               x:0.004285159977869449, y:0.40184125451817176, head:180,
               drawMode:3, colMode:0, blend:0, alpha:0.2,
-              lod:1, palSeed:3052094410, gravStr:0, gravAuto:false, emitToField:true, reactToField:true, tpxRelations:{}, tpxRelStrengths:{},
+              lod:1, palSeed:3052094410, gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true } },
     { id:'n102', type:'tpx', active:true, name:'coś',
       props:{ bits:3, seed:3051907830, words:420, steps:888, stepLen:0.02,
               angle:15, twist:true, resetH:false, pulsar:true,
               x:-1.778, y:0, head:180,
               drawMode:2, colMode:0, blend:1, alpha:0.08,
-              lod:1, palSeed:2718281828, gravStr:0, gravAuto:false, emitToField:true, reactToField:true, tpxRelations:{}, tpxRelStrengths:{},
+              lod:1, palSeed:2718281828, gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true } },
 ],
 };
@@ -2376,7 +2369,7 @@ function ensureNodeDyn(n) {
 }
 ecs.nodes.forEach(n => { ensureNodeDyn(n); ensureNodeRelations(n); });
 
-const FIELD_RES = 192; // gradient field grid resolution (NxN) — lżejsze CPU field v1
+const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
   panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
@@ -2384,7 +2377,7 @@ const state = {
   redrawAll:false,
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
-  showElectrogravMap:true, // elektrograwitacja heatmap overlay
+  showElectrogravMap:false, // elektrograwitacja heatmap overlay
   ramaMode:0,          // 0=wolny 1=odbicie 2=dziura
   exportPct:null,      // null=idle, string=status
   exportCfg: {
@@ -2399,7 +2392,6 @@ const state = {
   tpxMachines: new Array(MAX_CH).fill(null),
   tpxSlotMap: {},
   saveHistory:true,
-  eField: { res:256, dirty:true, values:null, gradX:null, gradY:null, bounds:null, canvas:null },
   sim: {
     fps: TLX_PHYS.simFps,
     stepMs: 1000 / TLX_PHYS.simFps,
@@ -2880,9 +2872,9 @@ function importTpx(cfg) {
             .map(n => {
               if (n.type === 'tpx' && n.props.xptExcludes) {
                 const { xptExcludes, ...rest } = n.props;
-                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, gravAuto: n.props.gravAuto||false, emitToField: n.props.emitToField !== false, reactToField: n.props.reactToField !== false, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
+                return { ...n, props: { ...rest, gravStr: n.props.gravStr||0, gravAuto: n.props.gravAuto||false, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{} } };
               }
-              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, gravAuto: n.props.gravAuto||false, emitToField: n.props.emitToField !== false, reactToField: n.props.reactToField !== false, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafalEnabled: n.props.rafalEnabled !== false } };
+              if (n.type === 'tpx') return { ...n, props: { ...n.props, gravStr: n.props.gravStr||0, gravAuto: n.props.gravAuto||false, tpxRelations: n.props.tpxRelations||{}, tpxRelStrengths: n.props.tpxRelStrengths||{}, rafalEnabled: n.props.rafalEnabled !== false } };
               return n;
             });
           return { ...snap, nodes: JSON.stringify(nodes) };
@@ -2952,7 +2944,7 @@ function addNode(type) {
     props = { bits:0, seed:Date.now()>>>0, words:420, steps:888, stepLen:0.02, angle:15.0,
               twist:false, resetH:true, pulsar:false, x:0, y:0, head:0, drawMode:0, colMode:0,
               blend:0, alpha:0.5, lod:1, palSeed:Date.now()>>>0,
-              gravStr:0, gravAuto:false, emitToField:true, reactToField:true, tpxRelations:{}, tpxRelStrengths:{},
+              gravStr:0, gravAuto:false, tpxRelations:{}, tpxRelStrengths:{},
               iShape:0, iLtype:1, iLimitA:0.5, rafalEnabled:true };
   }
   const newNode = { id, type, active:true, name, props, lock:{}, dyn:{ vx:0, vy:0 } };
@@ -2989,6 +2981,7 @@ function randomizeNode(n) {
   if (!n) return;
   snapshot(); // obeys saveHistory toggle (unless user forced snapshot elsewhere)
   ensureNodeLocks(n);
+  n._voltageCache = null; // inwaliduj cache — props się zmienią
 
   if (n.type === 'tpx') {
     if (!isLocked(n,'bits'))     n.props.bits     = Math.floor(Math.random() * lists.bits.length);
@@ -3021,20 +3014,43 @@ function randomizeAll() {
 // ══════════════════════════════════════════════════════════════════════
 // ELEKTROGRAWITACJA — napięcie × masa
 // ══════════════════════════════════════════════════════════════════════
-// Globalny hash pomocniczy dla obliczeń CPU (musi być poza pojedynczą funkcją,
-// bo korzystają z niego zarówno auto-charge, jak i auto-voltage w UI).
-function uhash(x) {
-  x = x >>> 0;
-  x ^= x >>> 16; x = Math.imul(x, 0x7feb352d) >>> 0;
-  x ^= x >>> 15; x = Math.imul(x, 0x846ca68b) >>> 0;
-  x ^= x >>> 16;
-  return x >>> 0;
-}
 // Mirror dokładnie logikę shadera — liczy voltage z faktycznych bitów danego algo
 function computeVoltageFromData(n, emIdx) {
   const words = n.props.words, steps = n.props.steps, seed = n.props.seed >>> 0;
   const bitsType = n.props.bits;
   if (!words || !steps) return 0;
+
+  // TPX — running sum w maszynie, zawsze aktualne, bez cache
+  if (bitsType === 3) {
+    const machine = state.tpxMachines[emIdx];
+    if (!machine) return 0;
+    return machine.voltage();
+  }
+
+  // PI — stały cache na maszynie
+  if (bitsType === 7) {
+    const machine = state.tpxMachines[emIdx];
+    if (!machine || !machine._cache) return 0;
+    if (!machine._voltageCache) {
+      const ones = machine._cache.reduce((a, b) => a + b, 0);
+      machine._voltageCache = (2 * ones - machine._cache.length) / (machine._cache.length || 1);
+    }
+    return machine._voltageCache;
+  }
+
+  // pozostałe algo — cache na nodzie, inwalidowany gdy zmienią się props
+  const cacheKey = `${bitsType}:${seed}:${words}:${steps}`;
+  if (n._voltageCache && n._voltageCache.key === cacheKey) {
+    return n._voltageCache.value;
+  }
+
+  // przelicz i zapisz
+  const value = _computeVoltageRaw(bitsType, words, steps, seed);
+  n._voltageCache = { key: cacheKey, value };
+  return value;
+}
+
+function _computeVoltageRaw(bitsType, words, steps, seed) {
 
   // uhash — identyczny z WGSL
   function uhash(x) {
@@ -3099,287 +3115,26 @@ function computeVoltageFromData(n, emIdx) {
     }
     return (2 * totalOnes - words * (steps - 1)) / (words * (steps - 1) || 1);
   }
-  // type 3 = TPX: voltage z emitowanych bitów (running sum w maszynie)
-  if (bitsType === 3) {
-    const machine = state.tpxMachines[emIdx];
-    if (!machine) return 0;
-    return machine.voltage();
-  }
-  // type 7 = PI: liczymy z cache (stały, nie zmienia się)
-  if (bitsType === 7) {
-    const machine = state.tpxMachines[emIdx];
-    if (!machine || !machine._cache) return 0;
-    if (!machine._voltageCache) {
-      const ones = machine._cache.reduce((a, b) => a + b, 0);
-      machine._voltageCache = (2 * ones - machine._cache.length) / (machine._cache.length || 1);
-    }
-    return machine._voltageCache;
-  }
   return 0;
-}
+}}
 
 function computeAutoGravStr(n, emIdx) {
-  return computeChargeFromData(n, emIdx);
-}
-
-function getNodeMass(n) {
-  if (!n?.props) return 1;
-  return Math.max(1, (n.props.words || 0) * (n.props.steps || 0));
-}
-
-function computeChargeFromData(n, emIdx) {
-  if (!n?.props) return 0;
-  const bitsType = n.props.bits | 0;
-  const seed = n.props.seed >>> 0;
-  const words = Math.max(1, n.props.words | 0);
-  const steps = Math.max(1, n.props.steps | 0);
-  let totalOnes = 0;
-  const totalBits = words * steps;
-
-  if (bitsType === 4) return -totalBits;
-  if (bitsType === 5) return totalBits;
-  if (bitsType === 6) {
-    const ones = words * Math.ceil(steps / 2);
-    return 2 * ones - totalBits;
-  }
-  if (bitsType === 1) {
-    let ones = 0;
-    for (let i = 1; i < steps; i++) if (i % 3 === 0) ones++;
-    return words * (2 * ones - (steps - 1));
-  }
-  if (bitsType === 8) {
-    for (let w = 0; w < words; w++) {
-      const freq = (2 * Math.PI * (w + 1)) / Math.max(1, steps);
-      for (let i = 1; i < steps; i++) if (Math.sin(i * freq) >= 0) totalOnes++;
-    }
-    return 2 * totalOnes - words * (steps - 1);
-  }
-  if (bitsType === 0) {
-    for (let w = 0; w < words; w++) {
-      for (let i = 1; i < steps; i++) {
-        const h = uhash((seed ^ Math.imul(w, 0x9e3779b9) >>> 0 ^ Math.imul(i, 0x85ebca6b) >>> 0) >>> 0);
-        if (h & 1) totalOnes++;
-      }
-    }
-    return 2 * totalOnes - words * (steps - 1);
-  }
-  if (bitsType === 2) {
-    for (let w = 0; w < words; w++) {
-      let l = (uhash((seed ^ Math.imul(w, 0x9e3779b9) >>> 0) >>> 0) | 1) >>> 0;
-      let g = (uhash((seed ^ Math.imul(w, 0x85ebca6b) >>> 0 ^ 0xA5A5A5A5) >>> 0) | 1) >>> 0;
-      for (let i = 1; i < steps; i++) {
-        const b  = l & 1; l = ((l >>> 1) ^ (Math.imul(0xB4BCD35C, b) >>> 0)) >>> 0;
-        const b2 = g & 1; g = ((g >>> 1) ^ (Math.imul(0x7A5BC2E3, b2) >>> 0)) >>> 0;
-        if ((l ^ g) & 1) totalOnes++;
-      }
-    }
-    return 2 * totalOnes - words * (steps - 1);
-  }
-  if (bitsType === 3) {
-    const machine = state.tpxMachines[emIdx];
-    if (!machine) return 0;
-    return machine.voltageSum || 0;
-  }
-  if (bitsType === 7) {
-    const machine = state.tpxMachines[emIdx];
-    if (!machine || !machine._cache) return 0;
-    if (!machine._chargeCache && machine._chargeCache !== 0) {
-      const ones = machine._cache.reduce((a, b) => a + b, 0);
-      machine._chargeCache = 2 * ones - machine._cache.length;
-    }
-    return machine._chargeCache || 0;
-  }
-  return 0;
-}
-
-function getAutoFieldCharge(n) {
-  const slot = state.tpxSlotMap?.[n.id] ?? -1;
-  if (slot < 0) return 0;
-  const bitsType = n?.props?.bits | 0;
-  // TPX machine is live, so do not cache it aggressively.
-  if (bitsType === 3) return computeAutoGravStr(n, slot);
-  const sig = `${bitsType}|${n?.props?.seed>>>0}|${n?.props?.words|0}|${n?.props?.steps|0}`;
-  if (n._autoChargeSig === sig && Number.isFinite(n._autoChargeCache)) return n._autoChargeCache;
-  const q = computeAutoGravStr(n, slot);
-  n._autoChargeSig = sig;
-  n._autoChargeCache = q;
-  return q;
-}
-
-function getFieldMode(n) {
-  const emit = n?.props?.emitToField !== false;
-  const react = n?.props?.reactToField !== false;
-  const auto = !!n?.props?.gravAuto;
-  if (emit && react && auto) return 0;
-  if (emit && react && !auto) return 1;
-  if (emit && !react) return 2;
-  if (!emit && react) return 3;
-  if (!emit && !react) return 4;
-  return auto ? 0 : 1;
-}
-
-function setFieldMode(n, mode) {
-  if (!n?.props) return;
-  if (mode === 0) { n.props.gravAuto = true;  n.props.emitToField = true;  n.props.reactToField = true; }
-  else if (mode === 1) { n.props.gravAuto = false; n.props.emitToField = true;  n.props.reactToField = true; }
-  else if (mode === 2) { n.props.gravAuto = true;  n.props.emitToField = true;  n.props.reactToField = false; }
-  else if (mode === 3) { n.props.gravAuto = true;  n.props.emitToField = false; n.props.reactToField = true; }
-  else if (mode === 4) { n.props.gravAuto = false; n.props.emitToField = false; n.props.reactToField = false; }
-  if (state.eField) state.eField.dirty = true;
-  updateAutoGravs();
-}
-
-function getFieldChargeValue(n) {
-  if (!n?.props) return 0;
-  return n.props.gravAuto ? getAutoFieldCharge(n) : (n.props.gravStr || 0);
+  const mass = (n.props.words * n.props.steps) / MAX_PTS;
+  const voltage = computeVoltageFromData(n, emIdx);
+  return mass * voltage;
 }
 
 function updateAutoGravs() {
   if (!state.tpxSlotMap) return;
-  const hasAny = ecs.nodes.some(n => n.type === 'tpx' && n.active);
-  if (!hasAny) return;
+  // szybki guard — nie rób nic jeśli żaden node nie ma gravAuto
+  const hasAuto = ecs.nodes.some(n => n.type === 'tpx' && n.active && n.props.gravAuto);
+  if (!hasAuto) return;
   for (const n of ecs.nodes) {
-    if (n.type !== 'tpx' || !n.active) continue;
+    if (n.type !== 'tpx' || !n.active || !n.props.gravAuto) continue;
     const idx = state.tpxSlotMap[n.id];
     if (idx === undefined || idx < 0) continue;
-    engine.gravs[idx].str = getFieldChargeValue(n);
+    engine.gravs[idx].str = computeAutoGravStr(n, idx);
   }
-}
-
-function getFieldBounds() {
-  const asp = canvas.width / canvas.height;
-  return {
-    xMin: -state.panX - asp / state.zoom,
-    xMax: -state.panX + asp / state.zoom,
-    yMin: -state.panY - 1 / state.zoom,
-    yMax: -state.panY + 1 / state.zoom,
-    asp,
-  };
-}
-
-function ensureElectroFieldBuffers() {
-  const ef = state.eField;
-  const res = ef.res | 0;
-  const size = res * res;
-  if (!ef.values || ef.values.length !== size) {
-    ef.values = new Float32Array(size);
-    ef.gradX = new Float32Array(size);
-    ef.gradY = new Float32Array(size);
-  }
-  if (!ef.canvas || ef.canvas.width !== res || ef.canvas.height !== res) {
-    ef.canvas = document.createElement('canvas');
-    ef.canvas.width = res;
-    ef.canvas.height = res;
-  }
-}
-
-function rebuildElectroField() {
-  const ef = state.eField;
-  if (!ef) return;
-  ensureElectroFieldBuffers();
-  const res = ef.res | 0;
-  const b = getFieldBounds();
-  const nodes = ecs.nodes
-    .filter(n => n.type === 'tpx' && n.active && n.props.emitToField !== false)
-    .map(n => ({ n, x:n.props.x, y:n.props.y, q:getFieldChargeValue(n) }))
-    .filter(o => o.q !== 0);
-
-  const sig = [
-    res,
-    b.xMin.toFixed(6), b.xMax.toFixed(6),
-    b.yMin.toFixed(6), b.yMax.toFixed(6),
-    ...nodes.map(o => `${o.n.id}:${o.x.toFixed(6)}:${o.y.toFixed(6)}:${(+o.q).toFixed(6)}`)
-  ].join('|');
-
-  if (!ef.dirty && ef._sig === sig) return;
-
-  const vals = ef.values;
-  const gradX = ef.gradX;
-  const gradY = ef.gradY;
-  vals.fill(0);
-  gradX.fill(0);
-  gradY.fill(0);
-  ef.bounds = b;
-  ef._sig = sig;
-
-  if (!nodes.length) { ef.dirty = false; return; }
-
-  const dxWorld = (b.xMax - b.xMin) / Math.max(1, res - 1);
-  const dyWorld = (b.yMax - b.yMin) / Math.max(1, res - 1);
-  for (let gy = 0; gy < res; gy++) {
-    const wy = b.yMin + gy * dyWorld;
-    for (let gx = 0; gx < res; gx++) {
-      const wx = b.xMin + gx * dxWorld;
-      let sum = 0;
-      for (const o of nodes) {
-        const ddx = o.x - wx;
-        const ddy = o.y - wy;
-        const distSq = ddx * ddx + ddy * ddy;
-        sum += o.q * gravDistFactor(distSq);
-      }
-      vals[gy * res + gx] = sum;
-    }
-  }
-  for (let gy = 0; gy < res; gy++) {
-    const ym = Math.max(0, gy - 1), yp = Math.min(res - 1, gy + 1);
-    for (let gx = 0; gx < res; gx++) {
-      const xm = Math.max(0, gx - 1), xp = Math.min(res - 1, gx + 1);
-      const left = vals[gy * res + xm], right = vals[gy * res + xp];
-      const down = vals[ym * res + gx], up = vals[yp * res + gx];
-      gradX[gy * res + gx] = (right - left) / Math.max(dxWorld * (xp - xm || 1), 1e-6);
-      gradY[gy * res + gx] = (up - down) / Math.max(dyWorld * (yp - ym || 1), 1e-6);
-    }
-  }
-  ef.dirty = false;
-}
-
-function sampleElectroFieldGradient(wx, wy, excludeNode = null) {
-  rebuildElectroField();
-  const ef = state.eField;
-  if (!ef?.bounds || !ef.gradX || !ef.gradY) return { gx:0, gy:0, field:0 };
-  const { xMin, xMax, yMin, yMax } = ef.bounds;
-  const res = ef.res | 0;
-  const tx = clamp((wx - xMin) / Math.max(1e-9, xMax - xMin), 0, 0.999999) * (res - 1);
-  const ty = clamp((wy - yMin) / Math.max(1e-9, yMax - yMin), 0, 0.999999) * (res - 1);
-  const x0 = Math.floor(tx), y0 = Math.floor(ty);
-  const x1 = Math.min(res - 1, x0 + 1), y1 = Math.min(res - 1, y0 + 1);
-  const fx = tx - x0, fy = ty - y0;
-  const i00 = y0 * res + x0, i10 = y0 * res + x1, i01 = y1 * res + x0, i11 = y1 * res + x1;
-  const lerp = (a,b,t)=>a+(b-a)*t;
-  let gx0 = lerp(ef.gradX[i00], ef.gradX[i10], fx);
-  let gx1 = lerp(ef.gradX[i01], ef.gradX[i11], fx);
-  let gy0 = lerp(ef.gradY[i00], ef.gradY[i10], fx);
-  let gy1 = lerp(ef.gradY[i01], ef.gradY[i11], fx);
-  let f0 = lerp(ef.values[i00], ef.values[i10], fx);
-  let f1 = lerp(ef.values[i01], ef.values[i11], fx);
-  let gx = lerp(gx0, gx1, fy);
-  let gy = lerp(gy0, gy1, fy);
-  let field = lerp(f0, f1, fy);
-
-  if (excludeNode && excludeNode.type === 'tpx' && excludeNode.active && excludeNode.props.emitToField !== false) {
-    const q = getFieldChargeValue(excludeNode);
-    if (q !== 0) {
-      const dxWorld = (xMax - xMin) / Math.max(1, res - 1);
-      const dyWorld = (yMax - yMin) / Math.max(1, res - 1);
-      const selfFieldAt = (sx, sy) => {
-        const ddx = excludeNode.props.x - sx;
-        const ddy = excludeNode.props.y - sy;
-        return q * gravDistFactor(ddx * ddx + ddy * ddy);
-      };
-      const hX = Math.max(dxWorld, 1e-6);
-      const hY = Math.max(dyWorld, 1e-6);
-      const selfC  = selfFieldAt(wx, wy);
-      const selfPX = selfFieldAt(wx + hX, wy);
-      const selfMX = selfFieldAt(wx - hX, wy);
-      const selfPY = selfFieldAt(wx, wy + hY);
-      const selfMY = selfFieldAt(wx, wy - hY);
-      field -= selfC;
-      gx -= (selfPX - selfMX) / (2 * hX);
-      gy -= (selfPY - selfMY) / (2 * hY);
-    }
-  }
-
-  return { gx, gy, field };
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -3408,8 +3163,7 @@ function syncECS(doCompute = false) {
     // grav
     const g = engine.gravs[idx];
     g.active=true; g.x=n.props.x; g.y=n.props.y;
-    state.eField.dirty = true;
-    g.str = getFieldChargeValue(n);
+    g.str = n.props.gravAuto ? computeAutoGravStr(n, idx) : (n.props.gravStr||0);
 
     // emitter
     clampWords(n);
@@ -4146,45 +3900,88 @@ function drawInspect() {
 
   // ── Elektrograwitacja heatmap overlay ─────────────────────────────
   if (state.showElectrogravMap) {
-    rebuildElectroField();
-    const ef = state.eField;
-    if (ef?.values && ef.canvas) {
-      const RES = ef.res | 0;
+    const asp = canvas.width / canvas.height;
+    const activeGravs = [];
+    for (let i = 0; i < MAX_CH; i++) {
+      const g = engine.gravs[i];
+      if (g.active && g.str !== 0) activeGravs.push(g);
+    }
+    if (activeGravs.length > 0) {
+      const RES = 128; // niższa rozdzielczość niż FIELD_RES — wystarczy dla mapy siły
       const imgData = new ImageData(RES, RES);
       const d = imgData.data;
-      let maxAbs = 0.0001;
-      for (let i = 0; i < ef.values.length; i++) maxAbs = Math.max(maxAbs, Math.abs(ef.values[i]));
+      const forces = new Float32Array(RES * RES * 2);
+
       for (let py = 0; py < RES; py++) {
         for (let px = 0; px < RES; px++) {
-          const v = ef.values[py * RES + px];
-          const mag = Math.min(1, Math.abs(v) / maxAbs);
-          const pi = ((RES - 1 - py) * RES + px) * 4;
-          if (v >= 0) {
-            d[pi] = (40 * mag) | 0;
-            d[pi+1] = (120 * mag) | 0;
-            d[pi+2] = (255 * mag) | 0;
-          } else {
-            d[pi] = (255 * mag) | 0;
-            d[pi+1] = (80 * mag) | 0;
-            d[pi+2] = (40 * mag) | 0;
+          const wx = ((px / RES) * 2 - 1) * asp / state.zoom - state.panX;
+          const wy = (1 - (py / RES) * 2) / state.zoom - state.panY;
+          let fx = 0, fy = 0;
+          for (const g of activeGravs) {
+            const dx = g.x - wx, dy = g.y - wy;
+            const distSq = dx*dx + dy*dy;
+            const factor = gravDistFactor(distSq);
+            const f = g.str * factor;
+            const dist = Math.sqrt(distSq + 1e-9);
+            fx += dx / dist * f;
+            fy += dy / dist * f;
           }
-          d[pi+3] = (mag * 120) | 0;
+          forces[(py * RES + px) * 2]     = fx;
+          forces[(py * RES + px) * 2 + 1] = fy;
         }
       }
-      const c2d = ef.canvas.getContext('2d');
-      c2d.putImageData(imgData, 0, 0);
+
+      // log-scale normalizacja — działa dla stałej, liniowej i kwadratowej
+      let maxLogF = 0.0001;
+      for (let i = 0; i < RES * RES; i++) {
+        const fx = forces[i*2], fy = forces[i*2+1];
+        const logMag = Math.log1p(Math.sqrt(fx*fx + fy*fy));
+        if (logMag > maxLogF) maxLogF = logMag;
+      }
+
+      for (let py = 0; py < RES; py++) {
+        for (let px = 0; px < RES; px++) {
+          const fx = forces[(py * RES + px) * 2];
+          const fy = forces[(py * RES + px) * 2 + 1];
+          const mag = Math.log1p(Math.sqrt(fx*fx + fy*fy)) / maxLogF;
+          if (mag < 0.01) continue;
+          // hue z kąta siły — pełne koło kierunków
+          const angle = Math.atan2(fy, fx); // -π..+π
+          const hue = ((angle / (2 * Math.PI)) * 360 + 360) % 360;
+          const h6  = hue / 60;
+          const c   = 0.7 * mag;
+          const x   = c * (1 - Math.abs(h6 % 2 - 1));
+          let r = 0, g = 0, b = 0;
+          if      (h6 < 1) { r=c; g=x; }
+          else if (h6 < 2) { r=x; g=c; }
+          else if (h6 < 3) { g=c; b=x; }
+          else if (h6 < 4) { g=x; b=c; }
+          else if (h6 < 5) { r=x; b=c; }
+          else              { r=c; b=x; }
+          const m2 = 0.15 * mag;
+          const pi = (py * RES + px) * 4;
+          d[pi]   = (r + m2) * 255 | 0;
+          d[pi+1] = (g + m2) * 255 | 0;
+          d[pi+2] = (b + m2) * 255 | 0;
+          d[pi+3] = mag * 0.45 * 255 | 0;
+        }
+      }
+
+      // blit przez tmp canvas — skaluj do pełnego overlay
+      egravTmpCanvas.getContext('2d').putImageData(imgData, 0, 0);
       ovCtx.save();
       ovCtx.globalAlpha = 1;
-      ovCtx.drawImage(ef.canvas, 0, 0, ov.width, ov.height);
+      ovCtx.drawImage(egravTmpCanvas, 0, 0, ov.width, ov.height);
       ovCtx.restore();
+
+      // label
       ovCtx.save();
       ovCtx.font = '10px Menlo,monospace';
       ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
-      ovCtx.fillText('elektrograw · pole ładunku', 6, ov.height - 18);
+      ovCtx.fillText('elektrograw · mapa siły', 6, ov.height - 18);
       ovCtx.restore();
     }
   }
-
 
   ecs.nodes.forEach((n, i) => {
     if (!n.active) return;
@@ -4301,17 +4098,23 @@ function getSelectedTpx() {
 }
 
 function getEffectiveGravStr(n) {
-  return getFieldChargeValue(n);
+  if (!n.props.gravAuto) return n.props.gravStr || 0;
+  const slot = state.tpxSlotMap?.[n.id] ?? -1;
+  return slot >= 0 ? engine.gravs[slot].str : 0;
 }
 
 function getPairInteraction(a, b, selected) {
   if (!a || !b || a === b) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
   if (!pairAllowedByGravMode(a, b, selected)) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
 
-  const gravA = Math.abs(getEffectiveGravStr(a));
-  const gravB = Math.abs(getEffectiveGravStr(b));
+  const gravA = getEffectiveGravStr(a);
+  const gravB = getEffectiveGravStr(b);
   if (gravA === 0 && gravB === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
-  const baseGrav = Math.max(gravA, gravB); // siła pary = silniejszy z dwóch
+
+  // ładunek: gravA * gravB — ten sam znak = przyciąganie, przeciwne = odpychanie
+  // jak w elektrodynamice: q1*q2 > 0 → attract, q1*q2 < 0 → repel
+  const chargeProduct = gravA * gravB;
+  const baseGrav = Math.abs(chargeProduct) > 0 ? Math.sqrt(Math.abs(chargeProduct)) : Math.max(Math.abs(gravA), Math.abs(gravB));
 
   const relRaw = getRawRelationValue(a, b.id);
   if (relRaw === 0) return { allowed:false, signedForce:0, strength01:0, cadenceFrames:TLX_PHYS.cadenceMaxFrames, dist:0, dx:0, dy:0 };
@@ -4322,9 +4125,10 @@ function getPairInteraction(a, b, selected) {
   const dist = Math.sqrt(distSq + 1e-9);
   const relSign = relRaw < 0 ? -1 : 1;
   const relMag = getRelationStrengthMagnitude(a, b.id);
+  const chargeSign = chargeProduct >= 0 ? 1 : -1; // ten sam ładunek = przyciąga, przeciwny = odpycha
   const baseStrength = baseGrav * relMag;
   const localFactor = gravDistFactor(distSq);
-  const signedForce = relSign * baseStrength * localFactor;
+  const signedForce = chargeSign * relSign * baseStrength * localFactor;
   const strength01 = clamp(Math.abs(signedForce), 0, 1);
   const cadenceDist = isLocalGravMode() ? Math.max(0.001, dist / TLX_PHYS.pairDistUnit) : 1;
   const cadenceFrames = clamp(Math.round((TLX_PHYS.pairDistUnitFrames * cadenceDist) / Math.max(1, baseStrength)), TLX_PHYS.cadenceMinFrames, TLX_PHYS.cadenceMaxFrames);
@@ -4341,36 +4145,46 @@ function applyAmandaStep(dt) {
   if (!nodes.length) return false;
 
   nodes.forEach(ensureNodeDyn);
-  rebuildElectroField();
 
+  const selected = getSelectedTpx();
   const mouseGrav = state.sim.mouseGrav || 0;
   const amandaEnabled = !!state.sim.amandaEnabled;
   const amandaG = state.sim.amandaG || 0;
   let changed = false;
 
   for (const n of nodes) {
-    const selfCharge = getFieldChargeValue(n);
-    const selfMass = getNodeMass(n);
+    const selfGrav = getEffectiveGravStr(n); // własna "masa" — ile przyciąga innych
+
     let ax = 0;
     let ay = 0;
 
-    if (amandaEnabled && amandaG !== 0 && n.props.reactToField !== false) {
-      const samp = sampleElectroFieldGradient(n.props.x, n.props.y, n);
-      const accelScale = (selfCharge / Math.max(1, selfMass)) * amandaG;
-      ax += samp.gx * accelScale;
-      ay += samp.gy * accelScale;
+    if (amandaEnabled && amandaG !== 0) {
+      for (const other of nodes) {
+        if (other === n) continue;
+        const pair = getPairInteraction(n, other, selected);
+        if (!pair.allowed || pair.signedForce === 0) continue;
+
+        const invR = 1 / Math.max(pair.dist, 1e-6);
+        const f = pair.signedForce * amandaG;
+
+        ax += pair.dx * invR * f;
+        ay += pair.dy * invR * f;
+      }
     }
 
-    if (mouseGrav !== 0 && n.props.reactToField !== false) {
-      const dx = state.sim.mouseWX - n.props.x;
-      const dy = state.sim.mouseWY - n.props.y;
-      const distSq = dx*dx + dy*dy;
-      const dist = Math.sqrt(distSq + 1e-9);
-      const invR = 1 / Math.max(dist, 1e-6);
-      const localFactor = gravDistFactor(distSq);
-      const f = mouseGrav * selfCharge / Math.max(1, selfMass) * localFactor;
-      ax += dx * invR * f;
-      ay += dy * invR * f;
+    if (mouseGrav !== 0) {
+      {
+        const dx = state.sim.mouseWX - n.props.x;
+        const dy = state.sim.mouseWY - n.props.y;
+        const distSq = dx*dx + dy*dy;
+        const dist = Math.sqrt(distSq + 1e-9);
+        const invR = 1 / Math.max(dist, 1e-6);
+        const localFactor = gravDistFactor(distSq);
+        const f = mouseGrav * selfGrav * localFactor;
+
+        ax += dx * invR * f;
+        ay += dy * invR * f;
+      }
     }
 
     n.dyn.vx = (n.dyn.vx + ax * dt) * state.sim.damping;
@@ -4389,7 +4203,6 @@ function applyAmandaStep(dt) {
     }
   }
 
-  if (changed && state.eField) state.eField.dirty = true;
   return changed;
 }
 
@@ -5315,8 +5128,7 @@ function loop() {
   }
 
   let simChanged = false;
-  updateAutoGravs(); // odśwież ładunki pola przed krokiem Amandy
-  if (state.eField?.dirty) rebuildElectroField();
+  updateAutoGravs(); // odśwież elektrograwitację przed krokiem Amandy
   while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
     state.sim.accMs -= state.sim.stepMs;
     state.sim.tick++;
