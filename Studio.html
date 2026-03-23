@@ -1843,6 +1843,10 @@ function tlxRegisterCoreParams() {
             if (key === 'bits' || key === 'seed' || key === 'words' || key === 'steps') {
               ctx.node._voltageCache = null; // inwaliduj cache voltage
             }
+            if (key === 'bits' || key === 'seed') {
+              const slot = state.tpxSlotMap?.[ctx.node.id] ?? -1;
+              if (slot >= 0) state.tpxMachines[slot] = null; // wymusi rebuild przy syncECS(true)
+            }
             syncECS(RECOMPUTE_PROPS.has(key));
           },
         },
@@ -3004,9 +3008,11 @@ function deleteNode(index) {
 
 function randomizeNode(n) {
   if (!n) return;
-  snapshot(); // obeys saveHistory toggle (unless user forced snapshot elsewhere)
+  snapshot();
   ensureNodeLocks(n);
-  n._voltageCache = null; // inwaliduj cache — props się zmienią
+  n._voltageCache = null;
+  const slot = state.tpxSlotMap?.[n.id] ?? -1;
+  if (slot >= 0) state.tpxMachines[slot] = null;
 
   if (n.type === 'tpx') {
     if (!isLocked(n,'bits'))     n.props.bits     = Math.floor(Math.random() * lists.bits.length);
@@ -3048,7 +3054,7 @@ function computeVoltageFromData(n, emIdx) {
   // TPX — running sum w maszynie, zawsze aktualne, bez cache
   if (bitsType === 3) {
     const machine = state.tpxMachines[emIdx];
-    if (!machine) return 0;
+    if (!machine || typeof machine.voltage !== 'function') return 0;
     return machine.voltage();
   }
 
