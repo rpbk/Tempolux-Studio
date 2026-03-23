@@ -3967,9 +3967,26 @@ function drawInspect() {
     if (!n.active) return;
     const isSel = i === ecs.listCursor;
     const isDrag = (draggingNode === n);
-    const col = isSel ? '#ef4444' : 'rgba(255,255,255,0.35)';
-    ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : 0.75;
+    const isHover = (hoveredNode === n && !isSel);
+    const col = isSel ? '#ef4444' : isHover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)';
+    ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : isHover ? 1.2 : 0.75;
     ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
+
+    // hover ring
+    if (isHover) {
+      const [hx, hy] = w2s(n.props.x, n.props.y);
+      ovCtx.save();
+      ovCtx.setLineDash([3, 3]);
+      ovCtx.lineWidth = 1.0;
+      ovCtx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ovCtx.beginPath(); ovCtx.arc(hx, hy, 16, 0, Math.PI * 2); ovCtx.stroke();
+      // nazwa noda jako tooltip
+      ovCtx.setLineDash([]);
+      ovCtx.font = '10px Menlo,monospace';
+      ovCtx.fillStyle = 'rgba(255,255,255,0.75)';
+      ovCtx.fillText(n.name || n.type, hx + 18, hy - 6);
+      ovCtx.restore();
+    }
 
     // subtle drag highlight (center halo)
     if (isDrag) {
@@ -4417,7 +4434,24 @@ hud.addEventListener('pointerdown', e => {
 
 // Canvas interaction
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0;
+let hoveredNode = null;
 const SNAP_STEP = 0.1;
+const PICK_RADIUS_PX = 18; // promień w pikselach do pickowania noda
+
+function pickNodeAtScreen(sx, sy) {
+  // szuka noda TPX najbliżej punktu ekranowego, w promieniu PICK_RADIUS_PX
+  const rect = canvas.getBoundingClientRect();
+  let best = null, bestDist = PICK_RADIUS_PX;
+  for (const n of ecs.nodes) {
+    if (n.type !== 'tpx' || !n.active) continue;
+    const asp = canvas.width / canvas.height;
+    const nx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * rect.width;
+    const ny = (1 - (n.props.y + state.panY) * state.zoom) / 2 * rect.height;
+    const dist = Math.sqrt((sx - rect.left - nx)**2 + (sy - rect.top - ny)**2);
+    if (dist < bestDist) { bestDist = dist; best = n; }
+  }
+  return best;
+}
 
 function clientToWorld(e) {
   const rect = canvas.getBoundingClientRect();
@@ -4445,20 +4479,29 @@ canvas.addEventListener("pointerdown", e => {
     return;
   }
 
-  // LMB: move + drag active node (focused layer)
   if (e.button === 0) {
+    const picked = pickNodeAtScreen(e.clientX, e.clientY);
     const selNode = ecs.nodes[ecs.listCursor];
+
+    if (picked && picked !== selNode) {
+      // kliknięto inny node — select bez przesuwania
+      ecs.listCursor = ecs.nodes.indexOf(picked);
+      renderUI();
+      drawInspect();
+      e.preventDefault();
+      return;
+    }
+
+    // drag aktywnego noda (dotychczasowe zachowanie)
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
       draggingNode = selNode;
       const { wx, wy } = clientToWorld(e);
-
-      snapshot(); // obeys saveHistory toggle (manual snap still works elsewhere)
+      snapshot();
       selNode.props.x = wx;
       selNode.props.y = wy;
-
       syncECS(true);
       renderUI();
-      drawInspect(); // immediate feedback (highlight + limits)
+      drawInspect();
       e.preventDefault();
       return;
     }
@@ -4479,7 +4522,6 @@ canvas.addEventListener("pointermove", e => {
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
     syncECS(false);
-    // overlay must follow camera during pan
     drawInspect();
     return;
   }
@@ -4491,6 +4533,14 @@ canvas.addEventListener("pointermove", e => {
     syncECS(true);
     renderUI();
     drawInspect();
+  } else {
+    // hover — zmień kursor i highlight
+    const picked = pickNodeAtScreen(e.clientX, e.clientY);
+    if (picked !== hoveredNode) {
+      hoveredNode = picked;
+      canvas.style.cursor = picked ? 'pointer' : 'crosshair';
+      drawInspect();
+    }
   }
 
   lastX = e.clientX; lastY = e.clientY;
