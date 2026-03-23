@@ -1368,7 +1368,7 @@ const NASWIETLISZA_N = 64;  // ostatnich 64 klatek historii
 const NAGRANIE_FPS   = 24;  // klatkaż wideo
 const lists = {
   hyper: ['Grid', 'Smear'],
-  grav:   ['Stała', 'Liniowa', 'Kwadratowa'],
+  grav:   ['Stała', 'Liniowa', 'Kwadratowa', 'Sześcienna', 'Pierwiastkowa', 'Gaussowska', 'Kapelusz', 'Rosnąca'],
   bits:   ['Rnd', 'Fibo', 'Meta', 'TPX', 'Zero', 'Jeden', 'Zebra', 'PI', 'Harm'],
   draw:   ['Linie', 'Punkty', 'Plusy', '0/1'],
   col:    ['Napięcie', 'Paleta', 'Szarość', 'Młotek', 'Zebra', 'Kwas', 'Kwant', 'Bit', 'BitInv', 'Hue', 'XYZ'],
@@ -4044,9 +4044,14 @@ function isLocalGravMode() {
 
 function gravDistFactor(distSq) {
   const dist = Math.sqrt(distSq + 1e-9);
-  if (state.gravMode === 1) return 1 / Math.max(dist, 1e-6);           // liniowa: 1/r
-  if (state.gravMode === 2) return 1 / (distSq + TLX_PHYS.localDistEps); // kwadratowa: 1/r²
-  return 1;                                                              // stała: bez wpływu odległości
+  if (state.gravMode === 1) return 1 / Math.max(dist, 1e-6);                        // liniowa: 1/r
+  if (state.gravMode === 2) return 1 / (distSq + TLX_PHYS.localDistEps);            // kwadratowa: 1/r²
+  if (state.gravMode === 3) return 1 / (distSq * dist + TLX_PHYS.localDistEps);     // sześcienna: 1/r³
+  if (state.gravMode === 4) return 1 / (Math.sqrt(dist) + 1e-6);                    // pierwiastkowa: 1/√r
+  if (state.gravMode === 5) return Math.exp(-distSq * 4);                            // gaussowska: e^(-4r²)
+  if (state.gravMode === 6) return distSq * Math.exp(-distSq * 4);                  // kapelusz: r²·e^(-4r²)
+  if (state.gravMode === 7) return dist;                                             // rosnąca: r
+  return 1;                                                                          // stała
 }
 
 function pairAllowedByGravMode(a, b, selected) {
@@ -4616,17 +4621,17 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         dif -= 6.2831853 * floor(dif / 6.2831853 + 0.5);
         
         let force = P.gr[j].w * rel;
-        
-        if (P.g4.y > 1.5) {
-          // KWADRATOWA (1/d^2) — softening 0.05 żeby nie wybuchło w centrum
-          head += dif * (force / (distSq + 0.05));
-        } else if (P.g4.y > 0.5) {
-          // LINIOWA (1/d)
-          head += dif * (force / (sqrt(distSq) + 0.05));
-        } else {
-          // STAŁA — bez wpływu odległości
-          head += dif * force;
-        }
+        let dist = sqrt(distSq) + 0.001;
+        var dfactor: f32 = 1.0;
+        let gm = u32(P.g4.y + 0.5);
+        if      (gm == 1u) { dfactor = 1.0 / dist; }
+        else if (gm == 2u) { dfactor = 1.0 / (distSq + 0.05); }
+        else if (gm == 3u) { dfactor = 1.0 / (distSq * dist + 0.05); }
+        else if (gm == 4u) { dfactor = 1.0 / (sqrt(dist) + 0.001); }
+        else if (gm == 5u) { dfactor = exp(-distSq * 4.0); }
+        else if (gm == 6u) { dfactor = distSq * exp(-distSq * 4.0); }
+        else if (gm == 7u) { dfactor = dist; }
+        head += dif * (force * dfactor);
       }
     }
     let fStr=P.g4.x;
