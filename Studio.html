@@ -3021,6 +3021,15 @@ function randomizeAll() {
 // ══════════════════════════════════════════════════════════════════════
 // ELEKTROGRAWITACJA — napięcie × masa
 // ══════════════════════════════════════════════════════════════════════
+// Globalny hash pomocniczy dla obliczeń CPU (musi być poza pojedynczą funkcją,
+// bo korzystają z niego zarówno auto-charge, jak i auto-voltage w UI).
+function uhash(x) {
+  x = x >>> 0;
+  x ^= x >>> 16; x = Math.imul(x, 0x7feb352d) >>> 0;
+  x ^= x >>> 15; x = Math.imul(x, 0x846ca68b) >>> 0;
+  x ^= x >>> 16;
+  return x >>> 0;
+}
 // Mirror dokładnie logikę shadera — liczy voltage z faktycznych bitów danego algo
 function computeVoltageFromData(n, emIdx) {
   const words = n.props.words, steps = n.props.steps, seed = n.props.seed >>> 0;
