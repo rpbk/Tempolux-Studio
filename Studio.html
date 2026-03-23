@@ -4603,6 +4603,8 @@ canvas.addEventListener("dblclick", e => {
   ecs.ui.cursor = 0;
   renderUI();
 });
+
+canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
