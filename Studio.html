@@ -2376,7 +2376,7 @@ function ensureNodeDyn(n) {
 }
 ecs.nodes.forEach(n => { ensureNodeDyn(n); ensureNodeRelations(n); });
 
-const FIELD_RES = 256; // gradient field grid resolution (NxN) — lżejsze CPU field v1
+const FIELD_RES = 192; // gradient field grid resolution (NxN) — lżejsze CPU field v1
 
 const state = {
   panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
@@ -3194,7 +3194,16 @@ function computeChargeFromData(n, emIdx) {
 
 function getAutoFieldCharge(n) {
   const slot = state.tpxSlotMap?.[n.id] ?? -1;
-  return slot >= 0 ? computeAutoGravStr(n, slot) : 0;
+  if (slot < 0) return 0;
+  const bitsType = n?.props?.bits | 0;
+  // TPX machine is live, so do not cache it aggressively.
+  if (bitsType === 3) return computeAutoGravStr(n, slot);
+  const sig = `${bitsType}|${n?.props?.seed>>>0}|${n?.props?.words|0}|${n?.props?.steps|0}`;
+  if (n._autoChargeSig === sig && Number.isFinite(n._autoChargeCache)) return n._autoChargeCache;
+  const q = computeAutoGravStr(n, slot);
+  n._autoChargeSig = sig;
+  n._autoChargeCache = q;
+  return q;
 }
 
 function getFieldMode(n) {
@@ -3279,20 +3288,21 @@ function rebuildElectroField() {
   ef.bounds = b;
   const dxWorld = (b.xMax - b.xMin) / Math.max(1, res - 1);
   const dyWorld = (b.yMax - b.yMin) / Math.max(1, res - 1);
-  const nodes = ecs.nodes.filter(n => n.type === 'tpx' && n.active && n.props.emitToField !== false);
+  const nodes = ecs.nodes
+    .filter(n => n.type === 'tpx' && n.active && n.props.emitToField !== false)
+    .map(n => ({ n, x:n.props.x, y:n.props.y, q:getFieldChargeValue(n) }))
+    .filter(o => o.q !== 0);
   if (!nodes.length) { ef.dirty = false; return; }
   for (let gy = 0; gy < res; gy++) {
     const wy = b.yMin + gy * dyWorld;
     for (let gx = 0; gx < res; gx++) {
       const wx = b.xMin + gx * dxWorld;
       let sum = 0;
-      for (const n of nodes) {
-        const q = getFieldChargeValue(n);
-        if (q === 0) continue;
-        const ddx = n.props.x - wx;
-        const ddy = n.props.y - wy;
+      for (const o of nodes) {
+        const ddx = o.x - wx;
+        const ddy = o.y - wy;
         const distSq = ddx * ddx + ddy * ddy;
-        sum += q * gravDistFactor(distSq);
+        sum += o.q * gravDistFactor(distSq);
       }
       vals[gy * res + gx] = sum;
     }
