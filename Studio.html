@@ -1221,6 +1221,73 @@ const bmpCanvas = document.getElementById("bmp");
 const bmpCtx    = bmpCanvas.getContext("2d");
 const _bitmapStore = {}; // nodeId → { canvas, wWorld, hWorld }
 
+const fieldAssetStore = _bitmapStore; // Iteracja 1: bitmapy są pierwszym typem FieldNode assetów
+
+function ensureFieldNodeProps(n) {
+  if (!n || n.type !== 'bmp') return;
+  if (!n.props) n.props = {};
+  if (n.visible === undefined) n.visible = true;     // render preview only
+  if (!n.sourceId) n.sourceId = n.id;                // stable runtime asset ref
+  if (!n.sampleMode) n.sampleMode = 'signedGray';    // black=-1, mid=0, white=+1
+  if (!n.effectMode) n.effectMode = 'bitmapMode';    // na razie deleguje do global bitmapMode
+  if (n.strength === undefined) n.strength = 1;
+  if (n.props.scale === undefined) n.props.scale = 1;
+  if (n.props.rotation === undefined) n.props.rotation = 0;
+  if (n.props.x === undefined) n.props.x = 0;
+  if (n.props.y === undefined) n.props.y = 0;
+}
+function getFieldNodes() {
+  return ecs.nodes.filter(n => n.type === 'bmp');
+}
+function getActiveFieldNodes() {
+  return getFieldNodes().filter(n => n.active);
+}
+function getRenderableFieldNodes() {
+  return getFieldNodes().filter(n => n.active && n.visible !== false);
+}
+function getFieldAsset(n) {
+  return n ? fieldAssetStore[n.sourceId || n.id] : null;
+}
+function signedGray01ToSigned(v01) {
+  return clamp(v01 * 2 - 1, -1, 1);
+}
+function sampleField(node, worldX, worldY) {
+  ensureFieldNodeProps(node);
+  const entry = getFieldAsset(node);
+  if (!entry || !entry.canvas) return null;
+
+  const sc = Math.max(0.000001, +(node.props.scale || 1));
+  const rot = -((node.props.rotation || 0) * Math.PI / 180); // world -> local
+  const dx = worldX - (node.props.x || 0);
+  const dy = worldY - (node.props.y || 0);
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const lx = (dx * cr - dy * sr) / sc;
+  const ly = (dx * sr + dy * cr) / sc;
+
+  const halfW = (entry.wWorld || 1) * 0.5;
+  const halfH = (entry.hWorld || 1) * 0.5;
+  if (lx < -halfW || lx > halfW || ly < -halfH || ly > halfH) return null;
+
+  const u = (lx + halfW) / Math.max(1e-9, halfW * 2);
+  const v = (ly + halfH) / Math.max(1e-9, halfH * 2);
+  const px = clamp(Math.floor(u * entry.canvas.width), 0, entry.canvas.width - 1);
+  const py = clamp(Math.floor(v * entry.canvas.height), 0, entry.canvas.height - 1);
+
+  if (!entry._sampleCtx) entry._sampleCtx = entry.canvas.getContext('2d', { willReadFrequently: true });
+  if (!entry._grayCache || entry._grayCacheW !== entry.canvas.width || entry._grayCacheH !== entry.canvas.height) {
+    const img = entry._sampleCtx.getImageData(0, 0, entry.canvas.width, entry.canvas.height).data;
+    const gray = new Float32Array(entry.canvas.width * entry.canvas.height);
+    for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = img[j] / 255;
+    entry._grayCache = gray;
+    entry._grayCacheW = entry.canvas.width;
+    entry._grayCacheH = entry.canvas.height;
+  }
+
+  const gray01 = entry._grayCache[py * entry.canvas.width + px];
+  const value = node.sampleMode === 'signedGray' ? signedGray01ToSigned(gray01) : gray01;
+  return { value, gray01, u, v, px, py };
+}
+
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
   canvas.width  = Math.floor(window.innerWidth  * dpr);
@@ -1522,7 +1589,7 @@ const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
 // Per-type badge letters & display IDs
 const TYPE_LETTER = { tpx:'T' };
-const TYPE_NAME   = { tpx:'Tempolux', bmp:'bitmapa' };
+const TYPE_NAME   = { tpx:'Tempolux', bmp:'pole' };
 
 function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
@@ -2290,15 +2357,18 @@ function tlxRegisterUiArchitecture() {
   tlxRegGroup({
     id:'node.bmp.props',
     scope: TLX_SCOPES.NODE,
-    label:'Bitmapa',
+    label:'Pole / bitmapa',
     order:100,
     buildRows: (ctx) => {
       const n = ctx.node;
       if (!n || n.type !== 'bmp') return [];
       const entry = _bitmapStore[n.id];
       const sizeStr = entry ? `${entry.canvas.width}×${entry.canvas.height}` : '?';
+      ensureFieldNodeProps(n);
       return [
         { type:'header', label:'rozmiar', value: sizeStr, _domCls:'stat-currently' },
+        { type:'toggle', key:'o', label:'aktywne', get:()=>n.active!==false, set:v=>{ snapshot(); n.active=!!v; markShapesDirty(); syncECS(true); drawBitmaps(); } },
+        { type:'toggle', key:'p', label:'pokaż', get:()=>n.visible!==false, set:v=>{ snapshot(); n.visible=!!v; drawBitmaps(); renderUI(); } },
         { type:'number', key:'x', key2:['c','v'], label:'poz X',
           get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;markShapesDirty();syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'number', key:'y', key2:['f','b'], label:'poz Y',
@@ -2308,6 +2378,10 @@ function tlxRegisterUiArchitecture() {
           format:v=>v.toFixed(1)+'°' },
         { type:'number', key:'s', label:'skala',
           get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);markShapesDirty();syncECS(false);drawBitmaps();}, step:0.01 },
+        { type:'list', key:'m', label:'sampling', opts:['signedGray'], get:()=>0, set:v=>{ snapshot(); n.sampleMode='signedGray'; renderUI(); } },
+        { type:'list', key:'e', label:'efekt', opts:['global bitmapMode'], get:()=>0, set:v=>{ snapshot(); n.effectMode='bitmapMode'; renderUI(); } },
+        { type:'number', key:'g', label:'siła pola',
+          get:()=>+(n.strength??1).toFixed(3), set:v=>{ n.strength=Math.max(0, v); markShapesDirty(); syncECS(true); renderUI(); }, step:0.01 },
         { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
       ];
     }
@@ -2451,7 +2525,7 @@ function ensureNodeDyn(n) {
   if (!n) return;
   if (!n.dyn) n.dyn = { vx: 0, vy: 0 };
 }
-ecs.nodes.forEach(n => { ensureNodeDyn(n); ensureNodeRelations(n); });
+ecs.nodes.forEach(n => { ensureNodeDyn(n); ensureNodeRelations(n); ensureFieldNodeProps(n); });
 
 const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
@@ -2475,7 +2549,8 @@ const state = {
     eksport:      { from:0, to:-1 },
     import:       { from:0, to:-1 },
   },
-  showGrid:true, presentDirty:true, flashMsg:null,
+  showGrid:true, showBitmaps:true, presentDirty:true, flashMsg:null,
+  fieldSystem:{ enabled:true, version:1, mode:'fieldNodes' },
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
   tpxSlotMap: {},
@@ -2574,7 +2649,7 @@ function captureFrameGPU(forceTransBg = false) {
         }
       }
       // composite bitmaps onto frame
-      const hasBitmaps = state.showBitmaps !== false && ecs.nodes.some(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]?.canvas);
+      const hasBitmaps = state.showBitmaps !== false && getRenderableFieldNodes().some(n => getFieldAsset(n)?.canvas);
       if (hasBitmaps) {
         const gpuBmp = await createImageBitmap(new ImageData(tight, w, h));
         const comp = new OffscreenCanvas(w, h);
@@ -2841,6 +2916,10 @@ function historySnap() {
     simEntropyEnabled: state.sim.entropyEnabled,
     simEntropyG: state.sim.entropyG,
     panX: state.panX, panY: state.panY, zoom: state.zoom,
+    fieldMeta: getFieldNodes().map(n => ({
+      id:n.id, sourceId:n.sourceId || n.id, visible:n.visible !== false,
+      sampleMode:n.sampleMode || 'signedGray', effectMode:n.effectMode || 'bitmapMode', strength:+(n.strength ?? 1)
+    })),
   };
 }
 
@@ -2862,7 +2941,7 @@ function applySnap(snap, newIdx) {
   historyLock = true;
   if (newIdx !== undefined) historyIdx = newIdx;
   ecs.nodes = JSON.parse(snap.nodes);
-  ecs.nodes.forEach(n=>{ ensureNodeLocks(n); ensureNodeDyn(n); ensureNodeRelations(n); });
+  ecs.nodes.forEach(n=>{ ensureNodeLocks(n); ensureNodeDyn(n); ensureNodeRelations(n); ensureFieldNodeProps(n); });
   ecs.nodes.filter(n => n.type === 'tpx').forEach(n => {
     if (!n.colors) n.colors = genPalColors(n.props.palSeed);
   });
@@ -2887,6 +2966,18 @@ function applySnap(snap, newIdx) {
   state.sim.entropyG = +(snap.simEntropyG ?? 1);
   state.sim.tick = 0;
   state.panX = snap.panX; state.panY = snap.panY; state.zoom = snap.zoom;
+  const fieldMeta = Array.isArray(snap.fieldMeta) ? new Map(snap.fieldMeta.map(m => [m.id, m])) : null;
+  if (fieldMeta) {
+    for (const n of getFieldNodes()) {
+      const meta = fieldMeta.get(n.id);
+      if (!meta) continue;
+      n.sourceId = meta.sourceId || n.id;
+      n.visible = meta.visible !== false;
+      n.sampleMode = meta.sampleMode || 'signedGray';
+      n.effectMode = meta.effectMode || 'bitmapMode';
+      n.strength = +(meta.strength ?? 1);
+    }
+  }
   syncECS(true); renderUI();
   historyLock = false;
 }
@@ -3109,12 +3200,13 @@ function addBitmap() {
       const id = newId();
       const count = ecs.nodes.filter(n => n.type === 'bmp').length + 1;
       const node = {
-        id, type:'bmp', active:true,
+        id, type:'bmp', active:true, visible:true,
+        sourceId:id, sampleMode:'signedGray', effectMode:'bitmapMode', strength:1,
         name: file.name.replace(/\.[^.]+$/, '') || ('bitmapa ' + count),
         props: { x: -state.panX, y: -state.panY, rotation:0, scale:1 },
         lock:{}, dyn:{ vx:0, vy:0 }
       };
-      _bitmapStore[id] = { canvas: bc, wWorld, hWorld };
+      fieldAssetStore[id] = { canvas: bc, wWorld, hWorld, sourceId:id, name:file.name };
       ecs.nodes.push(node);
       ecs.listCursor = ecs.nodes.length - 1;
       ecs.ui.stack = [];
@@ -3133,7 +3225,9 @@ function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
   snapshot();
   const deadId = ecs.nodes[index].id;
-  if (_bitmapStore[deadId]) delete _bitmapStore[deadId];
+  const deadNode = ecs.nodes[index];
+  const deadSourceId = deadNode?.sourceId || deadId;
+  if (fieldAssetStore[deadSourceId]) delete fieldAssetStore[deadSourceId];
   // remove from tpxRelations in other TPX nodes
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
@@ -3903,9 +3997,9 @@ function drawBitmaps() {
   const asp = canvas.width / canvas.height;
   const pxPerUnitX = state.zoom / asp * bmpCanvas.width / 2;
   const pxPerUnitY = state.zoom * bmpCanvas.height / 2;
-  for (const n of ecs.nodes) {
-    if (n.type !== 'bmp' || !n.active) continue;
-    const entry = _bitmapStore[n.id];
+  for (const n of getRenderableFieldNodes()) {
+    ensureFieldNodeProps(n);
+    const entry = getFieldAsset(n);
     if (!entry || !entry.canvas) continue;
     const sx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * bmpCanvas.width;
     const sy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * bmpCanvas.height;
@@ -4657,7 +4751,7 @@ hud.addEventListener('pointerdown', e => {
 });
 
 // Canvas interaction
-let draggingNode = null, isPanning = false, lastX = 0, lastY = 0;
+let draggingNode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
 let hoveredNode = null;
 const SNAP_STEP = 0.1;
 const PICK_RADIUS_PX = 18; // promień w pikselach do pickowania noda
@@ -4721,6 +4815,7 @@ canvas.addEventListener("pointerdown", e => {
       draggingNode = selNode;
       const { wx, wy } = clientToWorld(e);
       snapshot();
+      dragMoved = false;
       selNode.props.x = wx;
       selNode.props.y = wy;
       syncECS(true);
@@ -4733,7 +4828,9 @@ canvas.addEventListener("pointerdown", e => {
 });
 
 window.addEventListener("pointerup", e => {
+  if (draggingNode && dragMoved) snapshot();
   draggingNode = null;
+  dragMoved = false;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
   drawBitmaps(); drawInspect();
 });
@@ -4755,6 +4852,7 @@ canvas.addEventListener("pointermove", e => {
     const { wx, wy } = clientToWorld(e);
     draggingNode.props.x = wx;
     draggingNode.props.y = wy;
+    dragMoved = true;
     syncECS(true);
     if (draggingNode.type === 'bmp') markShapesDirty();
     renderUI();
@@ -4827,9 +4925,10 @@ function uploadShapeTex() {
   const asp = canvas.width / canvas.height;
   const pxPerUnitX = state.zoom / asp * SHAPE_RES / 2;
   const pxPerUnitY = state.zoom * SHAPE_RES / 2;
-  const activeBmps = ecs.nodes.filter(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
+  const activeBmps = getActiveFieldNodes().filter(n => getFieldAsset(n));
   for (const n of activeBmps) {
-    const entry = _bitmapStore[n.id];
+    ensureFieldNodeProps(n);
+    const entry = getFieldAsset(n);
     if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
     const tx = n.props.x || 0, ty = n.props.y || 0;
