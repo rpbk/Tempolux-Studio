@@ -1389,11 +1389,11 @@ const lists = {
   ltype:  ['Wolny', 'Ściana', 'Dziura'],
   bg:     ['Czarne', 'Białe', 'Trans', 'Losowe'],
   mirror: ['nie', 'X', 'XY', 'Kald'],
-  bmpMode:['Kierunek','Limit','Temperatura'],
   rama:   ['Wolny', 'Odbicie', 'Dziura'],
   expFps:    ['12', '24', '30', '60'],
   expFrames: ['16', '32', '64', '128'],
   relType:['Naturalna', 'Przeciwna', 'Brak'],
+  bitmapMode:['Kierunek', 'Limit', 'Temperatura', 'Krok', 'Kąt'],
 };
 
 const TLX_PHYS = {
@@ -1521,7 +1521,7 @@ const LIMIT_VALS   = [0.05, 0.10, 0.20, 0.35, 0.50, 0.75, 1.00];
 const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
 // Per-type badge letters & display IDs
-const TYPE_LETTER = { tpx:'T', bmp:'B' };
+const TYPE_LETTER = { tpx:'T' };
 const TYPE_NAME   = { tpx:'Tempolux', bmp:'bitmapa' };
 
 function getDisplayId(node) {
@@ -1748,7 +1748,7 @@ function tlxRegisterCoreParams() {
     },
     {
       id:'scene.bitmapMode', key:'bitmapMode', label:'bitmapy', valueType:'list',
-      group:'scene.render', order:153, options: lists.bmpMode,
+      group:'scene.render', order:153, options: lists.bitmapMode,
       read: ctx => ctx.scene.bitmapMode || 0,
       write: (ctx, v) => { ctx.scene.bitmapMode = v|0; syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
@@ -2293,14 +2293,14 @@ function tlxRegisterUiArchitecture() {
       return [
         { type:'header', label:'rozmiar', value: sizeStr, _domCls:'stat-currently' },
         { type:'number', key:'x', key2:['c','v'], label:'poz X',
-          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;syncECS(false);drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;markShapesDirty();syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'number', key:'y', key2:['f','b'], label:'poz Y',
-          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;syncECS(false);drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;markShapesDirty();syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'number', key:'r', label:'obrót',
-          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;syncECS(false);drawBitmaps();}, step:1,
+          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;markShapesDirty();syncECS(false);drawBitmaps();}, step:1,
           format:v=>v.toFixed(1)+'°' },
         { type:'number', key:'s', label:'skala',
-          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);syncECS(false);drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);markShapesDirty();syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
       ];
     }
@@ -2455,7 +2455,7 @@ const state = {
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
   shapeStr:0.5,           // bitmap/shape field strength
-  bitmapMode:1,          // 0=heading 1=limit 2=temperature
+  bitmapMode:1,         // 0=kierunek 1=limit 2=temperatura 3=krok 4=kąt
   showElectrogravMap:false, // elektrograwitacja heatmap overlay
   voltStepScale:0.0,      // wpływ napięcia na długość kroku [-1..+1]
   voltAngleScale:0.0,     // wpływ napięcia na kąt skrętu [-1..+1]
@@ -2823,7 +2823,7 @@ function historySnap() {
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
     shapeStr:    state.shapeStr,
-    bitmapMode:  state.bitmapMode ?? 1,
+    bitmapMode:  state.bitmapMode,
     gravMode:    state.gravMode,
     voltStepScale:  state.voltStepScale,
     voltAngleScale: state.voltAngleScale,
@@ -3891,15 +3891,16 @@ function escHtml(s) {
 function drawBitmaps() {
   bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
   const asp = canvas.width / canvas.height;
+  const pxPerUnitX = state.zoom / asp * bmpCanvas.width / 2;
+  const pxPerUnitY = state.zoom * bmpCanvas.height / 2;
   for (const n of ecs.nodes) {
     if (n.type !== 'bmp' || !n.active) continue;
     const entry = _bitmapStore[n.id];
     if (!entry || !entry.canvas) continue;
     const sx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * bmpCanvas.width;
     const sy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * bmpCanvas.height;
-    const pxPerUnit = state.zoom * bmpCanvas.width / 2;
-    const w = entry.wWorld * (n.props.scale || 1) * pxPerUnit;
-    const h = entry.hWorld * (n.props.scale || 1) * pxPerUnit;
+    const w = entry.wWorld * (n.props.scale || 1) * pxPerUnitX;
+    const h = entry.hWorld * (n.props.scale || 1) * pxPerUnitY;
     const rot = (n.props.rotation || 0) * Math.PI / 180;
     bmpCtx.save();
     bmpCtx.translate(sx, sy);
@@ -4813,21 +4814,25 @@ function worldToTex(wx, wy) {
 function uploadShapeTex() {
   if (!shapeTex) return;
   shapeCtx.clearRect(0, 0, SHAPE_RES, SHAPE_RES);
+  const asp = canvas.width / canvas.height;
+  const pxPerUnitX = state.zoom / asp * SHAPE_RES / 2;
+  const pxPerUnitY = state.zoom * SHAPE_RES / 2;
   const activeBmps = ecs.nodes.filter(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
   for (const n of activeBmps) {
     const entry = _bitmapStore[n.id];
     if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
     const tx = n.props.x || 0, ty = n.props.y || 0;
-    const hw = entry.wWorld * sc * 0.5;
-    const hh = entry.hWorld * sc * 0.5;
-    // prosta AABB projekcja jak w 1-4 — top-left i bottom-right
-    const [bx, by]   = worldToTex(tx - hw, ty + hh);
-    const [bx2, by2] = worldToTex(tx + hw, ty - hh);
-    const bw = bx2 - bx, bh = by2 - by;
-    if (bw > 0 && bh > 0) {
-      shapeCtx.drawImage(entry.canvas, bx, by, bw, bh);
-    }
+    const [cx, cy] = worldToTex(tx, ty);
+    const w = entry.wWorld * sc * pxPerUnitX;
+    const h = entry.hWorld * sc * pxPerUnitY;
+    if (w <= 0 || h <= 0) continue;
+    const rot = (n.props.rotation || 0) * Math.PI / 180;
+    shapeCtx.save();
+    shapeCtx.translate(cx, cy);
+    shapeCtx.rotate(rot);
+    shapeCtx.drawImage(entry.canvas, -w/2, -h/2, w, h);
+    shapeCtx.restore();
   }
   const imgData = shapeCtx.getImageData(0, 0, SHAPE_RES, SHAPE_RES);
   const r8 = new Uint8Array(SHAPE_RES * SHAPE_RES);
@@ -4910,7 +4915,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
 @group(0) @binding(3) var<storage,read> gradField:array<vec2<f32>>;
 @group(0) @binding(4) var<storage,read> shapeGradField:array<vec2<f32>>;
-@group(0) @binding(5) var shapeTexSample:texture_2d<f32>;
+@group(0) @binding(5) var shapeTexIn:texture_2d<f32>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
   let tIdx=id.y;let localWord=id.x;if(tIdx>=${MAX_CH}u){return;}
   let T=P.tr[tIdx];if(T.g.w<0.5){return;}
@@ -4923,7 +4928,6 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
   var l=uhash(seed^(word*0x9e3779b9u))|1u;var g=uhash(seed^(word*0x85ebca6bu)^0xA5A5A5A5u)|1u;
   let base=tIdx*${MP}u+start_idx;pos[base]=vec4<f32>(p,0.0,0.0);
   var volt=0.0; var spin=0.0;
-  let bmpMode=u32(P.g2.z + 0.5);
   for(var i=1u;i<steps;i++){
     var bit=0.0;
     if(u32(T.s.x)==0u){bit=rnd(word,i,seed);}
@@ -4939,12 +4943,28 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     let baseTurn = select(-T.g.x, T.g.x, bit>0.5);
     let turn = baseTurn + P.g4.w * volt; // volt rośnie akumulacyjnie przez słowo
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
-    let bmpPu=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
-    let bmpPv=clamp(0.5-(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
-    let bmpIx=min(u32(bmpPu*f32(${SHAPE_RES}u)), ${SHAPE_RES}u-1u);
-    let bmpIy=min(u32(bmpPv*f32(${SHAPE_RES}u)), ${SHAPE_RES}u-1u);
-    let bmpBright=textureLoad(shapeTexSample, vec2<i32>(i32(bmpIx), i32(bmpIy)), 0).r;
-    let bmpTempMul = select(1.0, max(0.0, 1.0 + (bmpBright - 0.5) * 2.0 * P.g2.y), bmpMode==2u && P.g2.y>0.0001);
+    let sStr=P.g2.y;
+    let bmpMode=u32(P.g2.z + 0.5);
+    var bmpBright=1.0;
+    if(sStr>0.0001){
+      let pu2=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
+      let pv2=clamp(0.5-(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
+      let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
+      let sgxi=min(sgx,${SHAPE_RES}u-1u);let sgyi=min(sgy,${SHAPE_RES}u-1u);
+      let sv=shapeGradField[sgyi*${SHAPE_RES}u+sgxi];
+      let sb=textureLoad(shapeTexIn, vec2<i32>(i32(sgxi), i32(sgyi)), 0).r;
+      bmpBright=sb;
+      if(bmpMode==0u){
+        let slen=length(sv);
+        if(slen>0.001){
+          var sAngle=atan2(sv.y,sv.x);
+          var sdif=sAngle-head;sdif-=6.2831853*floor(sdif/6.2831853+0.5);
+          head+=sdif*sStr;
+        }
+      } else if(bmpMode==4u){
+        head += (sb - 0.5) * 2.0 * sStr;
+      }
+    }
     for(var j=0u;j<${MAX_CH}u;j++){
       if(P.gr[j].z<0.5){continue;}
       let rel = T.rels[j / 4u][j % 4u];
@@ -4957,7 +4977,8 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         var dif = atan2(d.y, d.x) - head;
         dif -= 6.2831853 * floor(dif / 6.2831853 + 0.5);
         
-        let force = P.gr[j].w * rel;
+        var force = P.gr[j].w * rel;
+        if(sStr>0.0001 && bmpMode==2u){ force *= max(0.0, 1.0 + (bmpBright - 0.5) * 2.0 * sStr); }
         let dist = sqrt(distSq) + 0.001;
         var dfactor: f32 = 1.0;
         let gm = u32(P.g4.y + 0.5);
@@ -4968,7 +4989,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         else if (gm == 5u) { dfactor = exp(-distSq * 4.0); }
         else if (gm == 6u) { dfactor = distSq * exp(-distSq * 4.0); }
         else if (gm == 7u) { dfactor = dist; }
-        head += dif * (force * dfactor * bmpTempMul);
+        head += dif * (force * dfactor);
       }
     }
     let fStr=P.g4.x;
@@ -4987,9 +5008,9 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     }
     let old_p=p;
     var effStep = T.g.y + P.g4.z * volt; // volt rośnie akumulacyjnie przez słowo
-    if(bmpMode==1u && P.g2.y>0.0001){
-      let lim = clamp(mix(1.0, bmpBright, clamp(P.g2.y, 0.0, 1.0)), 0.0, 1.0);
-      effStep *= lim;
+    if(sStr>0.0001){
+      if(bmpMode==1u){ effStep *= clamp(bmpBright, 0.0, 1.0); }
+      else if(bmpMode==3u){ effStep *= max(0.0, 1.0 + (bmpBright - 0.5) * 2.0 * sStr); }
     }
     p+=vec2<f32>(cos(head),sin(head))*max(0.0, effStep);
     // lm[0..MAX_CH-1]=TPX innate, lm[MAX_CH*2-1]=Rama
@@ -5023,21 +5044,6 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
         }
       }
       if(hit){if(typ==2u){p=center;}else{p=center+new_rel;}}
-    }
-    // ── Shape/bitmap modes ─────────────────────────────────────────
-    let sStr=P.g2.y;
-    if(sStr>0.0001 && bmpMode==0u){
-      let pu2=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
-      let pv2=clamp(0.5-(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
-      let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
-      let sgxi=min(sgx,${SHAPE_RES}u-1u);let sgyi=min(sgy,${SHAPE_RES}u-1u);
-      let sv=shapeGradField[sgyi*${SHAPE_RES}u+sgxi];
-      let slen=length(sv);
-      if(slen>0.001){
-        var sAngle=atan2(sv.y,sv.x);
-        var sdif=sAngle-head;sdif-=6.2831853*floor(sdif/6.2831853+0.5);
-        head+=sdif*sStr;
-      }
     }
     pos[base+i]=vec4<f32>(p,bit,volt);
   }
