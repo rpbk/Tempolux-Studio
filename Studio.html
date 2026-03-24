@@ -2586,6 +2586,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
   try {
     for (let i = startIdx; i <= endIdx; i++) {
       historyRestore(i);
+      drawBitmaps(); // odśwież bitmapCanvas dla tej klatki historii
       await awaitNextIdle();
       frames.push(await captureFrameGPU(forceTransBg));
       if (onProgress) onProgress(frames.length, total);
