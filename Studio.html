@@ -1723,7 +1723,7 @@ function tlxRegisterCoreParams() {
       group:'scene.render', order:125,
       read: ctx => ctx.scene.showBitmaps !== false,
       write: (ctx, v) => { ctx.scene.showBitmaps = !!v; drawBitmaps(); renderUI(); },
-      behavior:{ snapHistory:false, recompute:'soft' }
+      behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.ramaMode', key:'ramaMode', label:'rama', valueType:'list',
@@ -2457,7 +2457,6 @@ const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
   panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
-  showBitmaps:true,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -2827,12 +2826,12 @@ function historySnap() {
     bgCol:       [...state.bgCol],
     mirror:      state.mirror,
     sceneRot:    state.sceneRot,
+    showBitmaps: state.showBitmaps,
     accumulate:  state.accumulate,
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
     shapeStr:    state.shapeStr,
     bitmapMode:  state.bitmapMode,
-    showBitmaps: state.showBitmaps !== false,
     gravMode:    state.gravMode,
     voltStepScale:  state.voltStepScale,
     voltAngleScale: state.voltAngleScale,
@@ -2872,12 +2871,12 @@ function applySnap(snap, newIdx) {
   state.bgCol     = [...snap.bgCol];
   state.mirror    = snap.mirror;
   state.sceneRot  = snap.sceneRot;
+  state.showBitmaps = snap.showBitmaps !== false;
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
   state.shapeStr  = snap.shapeStr ?? 0.5;
   state.bitmapMode = snap.bitmapMode ?? 1;
-  state.showBitmaps = snap.showBitmaps ?? true;
   state.gravMode  = snap.gravMode ?? 0;
   state.voltStepScale  = snap.voltStepScale ?? 0;
   state.voltAngleScale = snap.voltAngleScale ?? 0;
@@ -3899,8 +3898,8 @@ function escHtml(s) {
 
 
 function drawBitmaps() {
+  bmpCanvas.style.opacity = (state.showBitmaps !== false) ? '1' : '0';
   bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
-  if (state.showBitmaps === false) return;
   const asp = canvas.width / canvas.height;
   const pxPerUnitX = state.zoom / asp * bmpCanvas.width / 2;
   const pxPerUnitY = state.zoom * bmpCanvas.height / 2;
