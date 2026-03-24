@@ -1719,6 +1719,13 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
+      id:'scene.showBitmaps', key:'showBitmaps', label:'pokaż bitmapy', valueType:'bool',
+      group:'scene.render', order:125,
+      read: ctx => ctx.scene.showBitmaps !== false,
+      write: (ctx, v) => { ctx.scene.showBitmaps = !!v; drawBitmaps(); renderUI(); },
+      behavior:{ snapHistory:false, recompute:'soft' }
+    },
+    {
       id:'scene.ramaMode', key:'ramaMode', label:'rama', valueType:'list',
       hotkeys:{ key:'n' }, group:'scene.render', order:130, options: lists.rama,
       read: ctx => ctx.scene.ramaMode,
@@ -1900,7 +1907,7 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -2450,6 +2457,7 @@ const FIELD_RES = 512; // gradient field grid resolution (NxN)
 
 const state = {
   panX:0.2000, panY:-0.0000, zoom:1.2370, sceneRot:0, bgMode:0, bgCol:[0,0,0], mirror:0, gravMode: 0,
+  showBitmaps:true,
   accumulate:false, accClear:true, computing:true, computeProgress:0,
   redrawAll:false,
   mulMode:1,
@@ -2567,7 +2575,7 @@ function captureFrameGPU(forceTransBg = false) {
         }
       }
       // composite bitmaps onto frame
-      const hasBitmaps = ecs.nodes.some(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]?.canvas);
+      const hasBitmaps = state.showBitmaps !== false && ecs.nodes.some(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]?.canvas);
       if (hasBitmaps) {
         const gpuBmp = await createImageBitmap(new ImageData(tight, w, h));
         const comp = new OffscreenCanvas(w, h);
@@ -2824,6 +2832,7 @@ function historySnap() {
     fieldStr:    state.fieldStr,
     shapeStr:    state.shapeStr,
     bitmapMode:  state.bitmapMode,
+    showBitmaps: state.showBitmaps !== false,
     gravMode:    state.gravMode,
     voltStepScale:  state.voltStepScale,
     voltAngleScale: state.voltAngleScale,
@@ -2868,6 +2877,7 @@ function applySnap(snap, newIdx) {
   state.fieldStr  = snap.fieldStr ?? 0;
   state.shapeStr  = snap.shapeStr ?? 0.5;
   state.bitmapMode = snap.bitmapMode ?? 1;
+  state.showBitmaps = snap.showBitmaps ?? true;
   state.gravMode  = snap.gravMode ?? 0;
   state.voltStepScale  = snap.voltStepScale ?? 0;
   state.voltAngleScale = snap.voltAngleScale ?? 0;
@@ -3890,6 +3900,7 @@ function escHtml(s) {
 
 function drawBitmaps() {
   bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
+  if (state.showBitmaps === false) return;
   const asp = canvas.width / canvas.height;
   const pxPerUnitX = state.zoom / asp * bmpCanvas.width / 2;
   const pxPerUnitY = state.zoom * bmpCanvas.height / 2;
