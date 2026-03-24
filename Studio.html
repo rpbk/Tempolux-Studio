@@ -1371,7 +1371,6 @@ const PTS_PRESETS = [262144, 524288, 1048576, 2097152, 8388608];
 const PTS_LABELS  = ['256k', '512k', '1M', '2M', '8M'];
 let MAX_PTS = 1048576; // default 1M — safe for most machines
 const MAX_CH = 32;         // max channels (TPX nodes) — controls GPU slot arrays
-const MAX_BMP = 8;         // max bitmap nodes używanych jako limit/pole
 let GPU_INITIALIZED = false;
 
 // ── Eksport: stałe ────────────────────────────────────────────────────
@@ -1740,7 +1739,12 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
-      id:'scene.voltStepScale', key:'voltStepScale', label:'napięcie → krok', valueType:'number',
+      id:'scene.shapeStr', key:'shapeStr', label:'pole bitmap', valueType:'number',
+      group:'scene.render', order:152, min:0, max:2, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
+      read: ctx => ctx.scene.shapeStr,
+      write: (ctx, v) => { ctx.scene.shapeStr = +v.toFixed(3); syncECS(false); },
+      behavior:{ snapHistory:true, recompute:'soft' }
+    },
       group:'scene.render', order:155, min:-0.5, max:0.5, step:0.001, format:v=>v.toFixed(3),
       read: ctx => ctx.scene.voltStepScale || 0,
       write: (ctx, v) => { ctx.scene.voltStepScale = +v.toFixed(4); syncECS(true); },
@@ -1886,7 +1890,7 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -2279,14 +2283,14 @@ function tlxRegisterUiArchitecture() {
       return [
         { type:'header', label:'rozmiar', value: sizeStr, _domCls:'stat-currently' },
         { type:'number', key:'x', key2:['c','v'], label:'poz X',
-          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;syncECS(false);syncBitmapGPU();drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'number', key:'y', key2:['f','b'], label:'poz Y',
-          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;syncECS(false);syncBitmapGPU();drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'number', key:'r', label:'obrót',
-          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;syncECS(false);syncBitmapGPU();drawBitmaps();}, step:1,
+          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;syncECS(false);drawBitmaps();}, step:1,
           format:v=>v.toFixed(1)+'°' },
         { type:'number', key:'s', label:'skala',
-          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);syncECS(false);syncBitmapGPU();drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
       ];
     }
@@ -2336,7 +2340,7 @@ function tlxRegisterUiArchitecture() {
     buildRows: () => [
       { type:'number', key2:['-','='], label:'zoom', snapH:true,
         get: () => state.zoom,
-        set: v  => { state.zoom = v; syncECS(false); },
+        set: v  => { state.zoom = v; markShapesDirty(); syncECS(false); },
         step:0.1, min:0.01, max:20000,
         fmt: v  => v.toFixed(3) },
       { type:'number', key2:['c','v'], label:'x kamery', snapH:true,
@@ -2440,6 +2444,7 @@ const state = {
   redrawAll:false,
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
+  shapeStr:0.5,           // bitmap/shape field strength
   showElectrogravMap:false, // elektrograwitacja heatmap overlay
   voltStepScale:0.0,      // wpływ napięcia na długość kroku [-1..+1]
   voltAngleScale:0.0,     // wpływ napięcia na kąt skrętu [-1..+1]
@@ -2806,6 +2811,7 @@ function historySnap() {
     accumulate:  state.accumulate,
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
+    shapeStr:    state.shapeStr,
     gravMode:    state.gravMode,
     voltStepScale:  state.voltStepScale,
     voltAngleScale: state.voltAngleScale,
@@ -2848,6 +2854,7 @@ function applySnap(snap, newIdx) {
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
+  state.shapeStr  = snap.shapeStr ?? 0.5;
   state.gravMode  = snap.gravMode ?? 0;
   state.voltStepScale  = snap.voltStepScale ?? 0;
   state.voltAngleScale = snap.voltAngleScale ?? 0;
@@ -3074,7 +3081,7 @@ function addBitmap() {
       ecs.ui.stack = [];
       ecs.ui.cursor = 0;
       syncECS(false);
-      syncBitmapGPU();
+      markShapesDirty();
       drawBitmaps();
       renderUI();
     };
@@ -4697,6 +4704,7 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
+    markShapesDirty();
     syncECS(false);
     drawBitmaps(); drawInspect();
     return;
@@ -4707,7 +4715,7 @@ canvas.addEventListener("pointermove", e => {
     draggingNode.props.x = wx;
     draggingNode.props.y = wy;
     syncECS(true);
-    if (draggingNode.type === 'bmp') syncBitmapGPU();
+    if (draggingNode.type === 'bmp') markShapesDirty();
     renderUI();
     drawBitmaps(); drawInspect();
   } else {
@@ -4740,6 +4748,7 @@ canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
+  markShapesDirty();
   syncECS(false); renderUI();
 }, { passive:false });
 
@@ -4750,14 +4759,77 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
-let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field pass
-let bmpTex = null, bmpSampler = null;          // bitmap limit texture array
-let bmpUniBuf = null;                           // bitmap uniform storage buffer
-let gradCpuData = null; // last readback Float32Array (FIELD_RES*FIELD_RES*2)
-const gradTmpCanvas = document.createElement('canvas'); // reused for ImageData blit
+let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field (temperatura) pass
+let shapeTex = null, shapeGradBuf = null, shapeGradPipe = null, shapeGradBG = null;
+let shapeDirty = true;
+let gradCpuData = null;
+const gradTmpCanvas = document.createElement('canvas');
 gradTmpCanvas.width = gradTmpCanvas.height = FIELD_RES;
-const egravTmpCanvas = document.createElement('canvas'); // reused for electrograv heatmap
+const egravTmpCanvas = document.createElement('canvas');
 egravTmpCanvas.width = egravTmpCanvas.height = 128;
+
+const SHAPE_RES = 512;
+const shapeCanvas = document.createElement('canvas');
+shapeCanvas.width = shapeCanvas.height = SHAPE_RES;
+const shapeCtx = shapeCanvas.getContext('2d');
+
+function worldToTex(wx, wy) {
+  const asp = canvas.width / canvas.height;
+  const u = clamp((wx + state.panX) * state.zoom / asp * 0.5 + 0.5, 0, 1);
+  const v = clamp(0.5 - (wy + state.panY) * state.zoom * 0.5, 0, 1);
+  return [u * SHAPE_RES, v * SHAPE_RES];
+}
+
+function uploadShapeTex() {
+  if (!shapeTex) return;
+  shapeCtx.clearRect(0, 0, SHAPE_RES, SHAPE_RES);
+  const activeBmps = ecs.nodes.filter(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
+  for (const n of activeBmps) {
+    const img = _bitmapStore[n.id];
+    const rot = (n.props.rotation || 0) * Math.PI / 180;
+    const sc = n.props.scale || 1;
+    const tx = n.props.x || 0, ty = n.props.y || 0;
+    // aspect ratio: obraz ma wymiary (naturalWidth/naturalHeight) w world units przy scale=1
+    const ar = img.naturalWidth / img.naturalHeight;
+    const hw = sc * ar * 0.5, hh = sc * 0.5;
+    // rogi w world space (z obrotem)
+    const cos_ = Math.cos(rot), sin_ = Math.sin(rot);
+    function rotPt(lx, ly) {
+      return [tx + cos_*lx - sin_*ly, ty + sin_*lx + cos_*ly];
+    }
+    const [tlx,tly] = rotPt(-hw,  hh);
+    const [trx,try_] = rotPt( hw,  hh);
+    const [brx,bry] = rotPt( hw, -hh);
+    const [blx,bly] = rotPt(-hw, -hh);
+    const [stlx,stly] = worldToTex(tlx, tly);
+    const [strx,stry] = worldToTex(trx, try_);
+    const [sbrx,sbry] = worldToTex(brx, bry);
+    const [sblx,sbly] = worldToTex(blx, bly);
+    // rysuj z transformacją
+    shapeCtx.save();
+    shapeCtx.setTransform(
+      strx - stlx, stry - stly,  // x axis vector
+      sblx - stlx, sbly - stly,  // y axis vector
+      stlx, stly                  // origin
+    );
+    shapeCtx.drawImage(img, 0, 0, 1, 1);
+    shapeCtx.restore();
+  }
+  const imgData = shapeCtx.getImageData(0, 0, SHAPE_RES, SHAPE_RES);
+  const r8 = new Uint8Array(SHAPE_RES * SHAPE_RES);
+  for (let i = 0; i < r8.length; i++) r8[i] = imgData.data[i * 4];
+  device.queue.writeTexture({ texture: shapeTex }, r8, { bytesPerRow: SHAPE_RES }, { width: SHAPE_RES, height: SHAPE_RES });
+  buildShapeBindGroup();
+  shapeDirty = false;
+}
+
+function buildShapeBindGroup() {
+  if (!shapeGradPipe || !shapeTex || !shapeGradBuf) return;
+  shapeGradBG = device.createBindGroup({layout: shapeGradPipe.getBindGroupLayout(0),
+    entries:[{binding:0,resource:shapeTex.createView()},{binding:1,resource:{buffer:shapeGradBuf}}]});
+}
+
+function markShapesDirty() { shapeDirty = true; }
 let rPipeL_Alpha, rPipeL_Add, rPipeP_Alpha, rPipeP_Add, pPipe;
 let rPipePlus_Alpha, rPipePlus_Add, rPipeZO_Alpha, rPipeZO_Add;
 // Multiply, Screen, Min, Max pipelines per draw mode (indexed [drawMode][blendIdx 2..5])
@@ -4823,13 +4895,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
 @group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>;
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
 @group(0) @binding(3) var<storage,read> gradField:array<vec2<f32>>;
-@group(0) @binding(4) var bmpSamp:sampler;
-@group(0) @binding(5) var bmpTex:texture_2d_array<f32>;
-@group(0) @binding(6) var<storage,read> bmpUni:array<vec4<f32>>;
-// bmpUni layout per bitmapa (2 vec4 = 8 floats):
-//   [0]: x, y, cosR, sinR
-//   [1]: scale, nImgW/BMP_TEX_SIZE, active(0/1), 0
-// bmpUni[MAX_BMP*2].x = count aktywnych bitmap
+@group(0) @binding(4) var<storage,read> shapeGradField:array<vec2<f32>>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
   let tIdx=id.y;let localWord=id.x;if(tIdx>=${MAX_CH}u){return;}
   let T=P.tr[tIdx];if(T.g.w<0.5){return;}
@@ -4932,50 +4998,19 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       }
       if(hit){if(typ==2u){p=center;}else{p=center+new_rel;}}
     }
-    // ── Bitmap limits ────────────────────────────────────────────────
-    let nBmps = u32(bmpUni[${MAX_BMP}u*2u].x + 0.5);
-    for(var bi=0u; bi < nBmps; bi++) {
-      let b0 = bmpUni[bi*2u];       // x, y, cosR, sinR
-      let b1 = bmpUni[bi*2u + 1u];  // scale, _, active, _
-      if(b1.z < 0.5) { continue; }
-      // transformuj p do przestrzeni lokalnej bitmapy
-      let dp = p - b0.xy;
-      let lx = (dp.x * b0.z + dp.y * b0.w) / max(0.0001, b1.x); // rotate + scale
-      let ly = (-dp.x * b0.w + dp.y * b0.z) / max(0.0001, b1.x);
-      // UV: centrum bitmapy = (0,0), rozmiar = 1×1 w przestrzeni świata * scale
-      let u = lx + 0.5;
-      let v = 0.5 - ly; // flip y
-      if(u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) { continue; }
-      let uv = vec2<f32>(u, v);
-      let col = textureSampleLevel(bmpTex, bmpSamp, uv, i32(bi), 0.0);
-      let lum = dot(col.rgb, vec3<f32>(0.299, 0.587, 0.114));
-      // czarne (lum≈0) = brak wpływu, szare (lum=0.5) = neutralne, białe (lum=1) = pełne odbicie
-      let strength = clamp((lum - 0.05) / 0.95, 0.0, 1.0); // 0 poniżej 5%, 1 przy bieli
-      if(strength > 0.01) {
-        // odbij głowę proporcjonalnie do jasności
-        let old_p2 = p;
-        // estymuj normalną: gradient luminancji (Sobel uproszczony)
-        let eps = 0.01;
-        let lR = dot(textureSampleLevel(bmpTex, bmpSamp, vec2<f32>(u+eps, v), i32(bi), 0.0).rgb, vec3<f32>(0.299,0.587,0.114));
-        let lL = dot(textureSampleLevel(bmpTex, bmpSamp, vec2<f32>(u-eps, v), i32(bi), 0.0).rgb, vec3<f32>(0.299,0.587,0.114));
-        let lU = dot(textureSampleLevel(bmpTex, bmpSamp, vec2<f32>(u, v-eps), i32(bi), 0.0).rgb, vec3<f32>(0.299,0.587,0.114));
-        let lD = dot(textureSampleLevel(bmpTex, bmpSamp, vec2<f32>(u, v+eps), i32(bi), 0.0).rgb, vec3<f32>(0.299,0.587,0.114));
-        var nx = (lR - lL) * 0.5;
-        var ny = (lD - lU) * 0.5; // flip y z powrotem
-        let nlen = length(vec2<f32>(nx, ny));
-        if(nlen > 0.001) {
-          nx /= nlen; ny /= nlen;
-          // obróć normalną z powrotem do world space
-          let wnx = nx * b0.z - ny * b0.w;
-          let wny = nx * b0.w + ny * b0.z;
-          // odbij kierunek ruchu
-          let dir = vec2<f32>(cos(head), sin(head));
-          let dot2 = dir.x * wnx + dir.y * wny;
-          let reflected = dir - 2.0 * dot2 * vec2<f32>(wnx, wny);
-          head = atan2(reflected.y, reflected.x);
-          // pchnij punkt poza bitmapę proporcjonalnie do siły
-          p = old_p + reflected * T.g.y * strength;
-        }
+    // ── Shape/bitmap gradient field ──────────────────────────────────
+    let sStr=P.g2.y;
+    if(sStr>0.0001){
+      let pu2=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
+      let pv2=clamp(0.5-(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
+      let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
+      let sgxi=min(sgx,${SHAPE_RES}u-1u);let sgyi=min(sgy,${SHAPE_RES}u-1u);
+      let sv=shapeGradField[sgyi*${SHAPE_RES}u+sgxi];
+      let slen=length(sv);
+      if(slen>0.001){
+        var sAngle=atan2(sv.y,sv.x);
+        var sdif=sAngle-head;sdif-=6.2831853*floor(sdif/6.2831853+0.5);
+        head+=sdif*sStr;
       }
     }
     pos[base+i]=vec4<f32>(p,bit,volt);
@@ -5097,7 +5132,26 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
 }`;
   fGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:fGrad}),entryPoint:'main'}});
 
-  // blendDesc(blendIdx) → {color, alpha} blend descriptors
+  // shapeGradPipe — Sobel na shapeTex (r8unorm) → shapeGradBuf
+  const sGrad = `
+@group(0) @binding(0) var shp:texture_2d<f32>;
+@group(0) @binding(1) var<storage,read_write> grad:array<vec2<f32>>;
+fn smp2(px:i32,py:i32,dim:vec2<i32>)->f32{
+  return textureLoad(shp,vec2<i32>(clamp(px,0,dim.x-1),clamp(py,0,dim.y-1)),0).r;
+}
+@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){
+  let gx=id.x;let gy=id.y;
+  if(gx>=${SHAPE_RES}u||gy>=${SHAPE_RES}u){return;}
+  let dim=vec2<i32>(textureDimensions(shp));
+  let cx=i32(gx)*dim.x/i32(${SHAPE_RES});let cy=i32(gy)*dim.y/i32(${SHAPE_RES});
+  let p00=smp2(cx-1,cy-1,dim);let p10=smp2(cx,cy-1,dim);let p20=smp2(cx+1,cy-1,dim);
+  let p01=smp2(cx-1,cy,  dim);                            let p21=smp2(cx+1,cy,  dim);
+  let p02=smp2(cx-1,cy+1,dim);let p12=smp2(cx,cy+1,dim); let p22=smp2(cx+1,cy+1,dim);
+  let gvx= -p00+p20 + (-2.0*p01+2.0*p21) + -p02+p22;
+  let gvy= -p00-2.0*p10-p20 + p02+2.0*p12+p22;
+  grad[gy*${SHAPE_RES}u+gx]=vec2<f32>(gvx,gvy);
+}`;
+  shapeGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:sGrad}),entryPoint:'main'}});
   function blendDesc(bi) {
     switch(bi) {
       case 0: return { // Alfa
@@ -5157,92 +5211,25 @@ function buildBuffers() {
   posBuf     = device.createBuffer({size:MAX_CH*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
   cpuBitsBuf = device.createBuffer({size:MAX_CH*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
-  gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}); // vec2f per cell
+  gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
   if (gradReadBuf) gradReadBuf.destroy();
   gradReadBuf = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
-  // bmpUniBuf: (MAX_BMP*2 + 1) vec4 = (MAX_BMP*2+1)*16 bytes
-  if (bmpUniBuf) bmpUniBuf.destroy();
-  bmpUniBuf = device.createBuffer({size:(MAX_BMP*2+1)*16, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
-}
-
-const BMP_TEX_SIZE = 512;
-
-function uploadBitmapTextures() {
-  const activeBmps = ecs.nodes.filter(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]).slice(0, MAX_BMP);
-  if (!bmpSampler) bmpSampler = device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'clamp-to-edge',addressModeV:'clamp-to-edge'});
-
-  // (re)create texture array
-  if (bmpTex) { bmpTex.destroy(); bmpTex = null; }
-  const layers = Math.max(1, activeBmps.length);
-  bmpTex = device.createTexture({
-    size: [BMP_TEX_SIZE, BMP_TEX_SIZE, layers],
-    format: 'rgba8unorm',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-  });
-
-  const tmp = new OffscreenCanvas(BMP_TEX_SIZE, BMP_TEX_SIZE);
-  const ctx2 = tmp.getContext('2d');
-  activeBmps.forEach((n, layer) => {
-    ctx2.clearRect(0, 0, BMP_TEX_SIZE, BMP_TEX_SIZE);
-    const img = _bitmapStore[n.id];
-    // rysuj bitmapę wycentrowaną w kwadracie 512×512 z zachowaniem aspect
-    const ar = img.naturalWidth / img.naturalHeight;
-    let dw = BMP_TEX_SIZE, dh = BMP_TEX_SIZE;
-    if (ar > 1) dh = BMP_TEX_SIZE / ar; else dw = BMP_TEX_SIZE * ar;
-    ctx2.drawImage(img, (BMP_TEX_SIZE-dw)/2, (BMP_TEX_SIZE-dh)/2, dw, dh);
-    const imgData = ctx2.getImageData(0, 0, BMP_TEX_SIZE, BMP_TEX_SIZE);
-    device.queue.writeTexture(
-      { texture: bmpTex, origin: { x:0, y:0, z:layer } },
-      imgData.data,
-      { bytesPerRow: BMP_TEX_SIZE * 4, rowsPerImage: BMP_TEX_SIZE },
-      { width: BMP_TEX_SIZE, height: BMP_TEX_SIZE, depthOrArrayLayers: 1 }
-    );
-  });
-
-  // zapisz parametry do bmpUniBuf
-  // layout: MAX_BMP * 2 vec4 + 1 vec4 dla count
-  // [bi*2+0]: x, y, cosR, sinR
-  // [bi*2+1]: scale, aspectW(dw/BMP_TEX_SIZE), active, 0
-  // [MAX_BMP*2]: count, 0, 0, 0
-  const bmpData = new Float32Array((MAX_BMP * 2 + 1) * 4);
-  activeBmps.forEach((n, i) => {
-    const rot = (n.props.rotation || 0) * Math.PI / 180;
-    const scale = n.props.scale || 1;
-    const img = _bitmapStore[n.id];
-    const ar = img.naturalWidth / img.naturalHeight;
-    // scale w world-space: bitmapa ma wymiary scale × scale (kwadrat)
-    bmpData[i*8+0] = n.props.x || 0;
-    bmpData[i*8+1] = n.props.y || 0;
-    bmpData[i*8+2] = Math.cos(rot);
-    bmpData[i*8+3] = Math.sin(rot);
-    bmpData[i*8+4] = scale;
-    bmpData[i*8+5] = ar; // aspect ratio do korekcji UV
-    bmpData[i*8+6] = 1.0; // active
-    bmpData[i*8+7] = 0.0;
-  });
-  bmpData[MAX_BMP*8] = activeBmps.length;
-  if (bmpUniBuf) device.queue.writeBuffer(bmpUniBuf, 0, bmpData);
-}
-
-function syncBitmapGPU() {
-  if (!cPipe) return;
-  uploadBitmapTextures();
-  buildBindGroups();
+  if (shapeGradBuf) shapeGradBuf.destroy();
+  shapeGradBuf = device.createBuffer({size:SHAPE_RES*SHAPE_RES*8, usage:GPUBufferUsage.STORAGE});
+  if (shapeTex) { shapeTex.destroy(); shapeTex = null; }
+  shapeTex = device.createTexture({size:[SHAPE_RES, SHAPE_RES, 1], format:'r8unorm',
+    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+  shapeDirty = true;
 }
 
 function buildBindGroups() {
-  if (!bmpSampler) bmpSampler = device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'clamp-to-edge',addressModeV:'clamp-to-edge'});
-  if (!bmpTex) return; // syncBitmapGPU musi być wywołane przed
   cBG = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[
     {binding:0,resource:{buffer:uniBuf}},
     {binding:1,resource:{buffer:posBuf}},
     {binding:2,resource:{buffer:cpuBitsBuf}},
     {binding:3,resource:{buffer:gradBuf}},
-    {binding:4,resource:bmpSampler},
-    {binding:5,resource:bmpTex.createView({dimension:'2d-array'})},
-    {binding:6,resource:{buffer:bmpUniBuf}},
+    {binding:4,resource:{buffer:shapeGradBuf}},
   ]});
-  const rendEntries = p => [{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}].map(e=>({...e}));
   const mkBG = pipe => device.createBindGroup({layout:pipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGL_Alpha    = mkBG(rPipeL_Alpha);
   rBGL_Add      = mkBG(rPipeL_Add);
@@ -5267,7 +5254,7 @@ function reinitGPU(newMaxPts) {
   ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
   buildShaderPipelines();
   buildBuffers();
-  syncBitmapGPU(); // tworzy bmpTex przed buildBindGroups
+   // tworzy bmpTex przed buildBindGroups
   buildBindGroups();
   recreateAcc();
   buildFieldBindGroup();
@@ -5282,7 +5269,7 @@ function reinitGPU(newMaxPts) {
 // ══════════════════════════════════════════════════════════════════════
 function updateUniforms(baseWord) {
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
-  uArr[4]=state.bgMode; uArr[5]=0; uArr[6]=0; uArr[7]=baseWord;
+  uArr[4]=state.bgMode; uArr[5]=state.shapeStr||0; uArr[6]=0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
   uArr[12]=state.fieldStr||0;       // g4.x — gradient field strength
   uArr[13]=state.gravMode||0;       // g4.y — tryb grawitacji
@@ -5527,6 +5514,12 @@ function loop() {
       if (doCompute) {
         updateAutoGravs();
         updateUniforms(state.computeProgress);
+        // shape/bitmap field pass — uploaduje shapeTex gdy dirty, liczy Sobel → shapeGradBuf
+        if (shapeDirty) uploadShapeTex();
+        if (state.shapeStr > 0 && shapeGradBG) {
+          const sp=enc.beginComputePass(); sp.setPipeline(shapeGradPipe); sp.setBindGroup(0,shapeGradBG);
+          sp.dispatchWorkgroups(SHAPE_RES/8, SHAPE_RES/8); sp.end();
+        }
         // gradient field pass — reads accTex (previous frame), writes gradBuf
         if (state.fieldStr > 0 && fGradBG) {
           const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
