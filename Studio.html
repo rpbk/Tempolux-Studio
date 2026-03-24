@@ -3481,6 +3481,9 @@ function tlxNormalizeRows(rows) {
 function tlxRowsFromGroup(groupId, ctxOverrides = {}) {
   const group = TLX_REGISTRY.groups[groupId];
   if (!group) return [];
+  // guard: node.tpx.* tylko dla tpx, node.bmp.* tylko dla bmp itd.
+  const nodeTypeMatch = groupId.match(/^node\.([^.]+)\./);
+  if (nodeTypeMatch && ctxOverrides.node && ctxOverrides.node.type !== nodeTypeMatch[1]) return [];
   const ctx = tlxParamCtx(ctxOverrides);
   if (typeof group.buildRows === 'function') {
     return tlxNormalizeRows(group.buildRows(ctx) || []);
