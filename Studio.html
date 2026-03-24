@@ -5225,9 +5225,8 @@ function uploadBitmapTextures() {
 }
 
 function syncBitmapGPU() {
-  // zawsze: upload tekstur → rebuild cBG żeby view był aktualny
-  if (!cPipe) return; // GPU nie gotowe
-  syncBitmapGPU();
+  if (!cPipe) return;
+  uploadBitmapTextures();
   buildBindGroups();
 }
 
