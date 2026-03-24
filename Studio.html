@@ -3004,6 +3004,16 @@ function applySnap(snap, newIdx) {
     }
   }
   syncECS(true); renderUI();
+  try {
+    markShapesDirty();
+    drawBitmaps();
+    if (typeof uploadShapeTex === 'function') uploadShapeTex();
+    if (typeof drawInspect === 'function') drawInspect();
+    state.presentDirty = true;
+    state.redrawAll = true;
+  } catch (e) {
+    console.warn('field restore error', e);
+  }
   historyLock = false;
 }
 
