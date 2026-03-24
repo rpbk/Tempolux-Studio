@@ -2878,8 +2878,11 @@ async function exportNagranie(cfg) {
     let frameNum = 0;
     for (let i = startIdx; i <= endIdx; i++) {
       historyRestore(i);
+      drawBitmaps();
       await awaitNextIdle();
-      outCtx.drawImage(canvas, 0, 0, W, H);
+      const frameBmp = await captureFrameGPU(false);
+      outCtx.drawImage(frameBmp, 0, 0, W, H);
+      frameBmp.close();
       await sleep(frameMs);
       frameNum++;
       setExportStatus(`${frameNum}/${totalFrames}`);
@@ -4774,6 +4777,7 @@ hud.addEventListener('pointerdown', e => {
 
 // Canvas interaction
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
+let dragHistoryLastTs = 0, dragHistoryMinMs = 80, dragHistoryLastX = null, dragHistoryLastY = null;
 let hoveredNode = null;
 const SNAP_STEP = 0.1;
 const PICK_RADIUS_PX = 18; // promień w pikselach do pickowania noda
@@ -4838,6 +4842,9 @@ canvas.addEventListener("pointerdown", e => {
       const { wx, wy } = clientToWorld(e);
       snapshot();
       dragMoved = false;
+      dragHistoryLastTs = performance.now();
+      dragHistoryLastX = wx;
+      dragHistoryLastY = wy;
       selNode.props.x = wx;
       selNode.props.y = wy;
       syncECS(true);
@@ -4853,6 +4860,9 @@ window.addEventListener("pointerup", e => {
   if (draggingNode && dragMoved) snapshot();
   draggingNode = null;
   dragMoved = false;
+  dragHistoryLastTs = 0;
+  dragHistoryLastX = null;
+  dragHistoryLastY = null;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
   drawBitmaps(); drawInspect();
 });
@@ -4875,6 +4885,15 @@ canvas.addEventListener("pointermove", e => {
     draggingNode.props.x = wx;
     draggingNode.props.y = wy;
     dragMoved = true;
+    const now = performance.now();
+    const dxh = dragHistoryLastX == null ? 999 : Math.abs(wx - dragHistoryLastX);
+    const dyh = dragHistoryLastY == null ? 999 : Math.abs(wy - dragHistoryLastY);
+    if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && (dxh > 0.0005 || dyh > 0.0005)) {
+      snapshot();
+      dragHistoryLastTs = now;
+      dragHistoryLastX = wx;
+      dragHistoryLastY = wy;
+    }
     syncECS(true);
     if (draggingNode.type === 'bmp') markShapesDirty();
     renderUI();
