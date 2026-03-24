@@ -1219,7 +1219,7 @@ const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
 const bmpCanvas = document.getElementById("bmp");
 const bmpCtx    = bmpCanvas.getContext("2d");
-const _bitmapStore = {}; // nodeId → HTMLImageElement
+const _bitmapStore = {}; // nodeId → { canvas, wWorld, hWorld }
 
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -2280,8 +2280,8 @@ function tlxRegisterUiArchitecture() {
     buildRows: (ctx) => {
       const n = ctx.node;
       if (!n || n.type !== 'bmp') return [];
-      const img = _bitmapStore[n.id];
-      const sizeStr = img ? `${img.naturalWidth}×${img.naturalHeight}` : '?';
+      const entry = _bitmapStore[n.id];
+      const sizeStr = entry ? `${entry.canvas.width}×${entry.canvas.height}` : '?';
       return [
         { type:'header', label:'rozmiar', value: sizeStr, _domCls:'stat-currently' },
         { type:'number', key:'x', key2:['c','v'], label:'poz X',
@@ -2558,7 +2558,7 @@ function captureFrameGPU(forceTransBg = false) {
         }
       }
       // composite bitmaps onto frame
-      const hasBitmaps = ecs.nodes.some(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
+      const hasBitmaps = ecs.nodes.some(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]?.canvas);
       if (hasBitmaps) {
         const gpuBmp = await createImageBitmap(new ImageData(tight, w, h));
         const comp = new OffscreenCanvas(w, h);
@@ -3068,16 +3068,33 @@ function addBitmap() {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
+      // konwertuj do skali szarości
+      const bw = img.naturalWidth, bh = img.naturalHeight;
+      const bc = document.createElement('canvas');
+      bc.width = bw; bc.height = bh;
+      const bctx = bc.getContext('2d');
+      bctx.drawImage(img, 0, 0);
+      const idata = bctx.getImageData(0, 0, bw, bh);
+      const d = idata.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const g = Math.round(d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114);
+        d[i] = d[i+1] = d[i+2] = g;
+      }
+      bctx.putImageData(idata, 0, 0);
+      const aspect = bw / bh;
+      const wWorld = aspect >= 1 ? 1 : aspect;
+      const hWorld = aspect >= 1 ? 1/aspect : 1;
+
       snapshot();
       const id = newId();
       const count = ecs.nodes.filter(n => n.type === 'bmp').length + 1;
       const node = {
         id, type:'bmp', active:true,
         name: file.name.replace(/\.[^.]+$/, '') || ('bitmapa ' + count),
-        props: { x:0, y:0, rotation:0, scale:1 },
+        props: { x: -state.panX, y: -state.panY, rotation:0, scale:1 },
         lock:{}, dyn:{ vx:0, vy:0 }
       };
-      _bitmapStore[id] = img;
+      _bitmapStore[id] = { canvas: bc, wWorld, hWorld };
       ecs.nodes.push(node);
       ecs.listCursor = ecs.nodes.length - 1;
       ecs.ui.stack = [];
@@ -3865,18 +3882,18 @@ function drawBitmaps() {
   const asp = canvas.width / canvas.height;
   for (const n of ecs.nodes) {
     if (n.type !== 'bmp' || !n.active) continue;
-    const img = _bitmapStore[n.id];
-    if (!img) continue;
+    const entry = _bitmapStore[n.id];
+    if (!entry || !entry.canvas) continue;
     const sx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * bmpCanvas.width;
     const sy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * bmpCanvas.height;
-    const scale = (n.props.scale || 1) * state.zoom;
+    const pxPerUnit = state.zoom * bmpCanvas.width / 2;
+    const w = entry.wWorld * (n.props.scale || 1) * pxPerUnit;
+    const h = entry.hWorld * (n.props.scale || 1) * pxPerUnit;
     const rot = (n.props.rotation || 0) * Math.PI / 180;
-    const w = img.naturalWidth * scale;
-    const h = img.naturalHeight * scale;
     bmpCtx.save();
     bmpCtx.translate(sx, sy);
     bmpCtx.rotate(rot);
-    bmpCtx.drawImage(img, -w/2, -h/2, w, h);
+    bmpCtx.drawImage(entry.canvas, -w/2, -h/2, w, h);
     bmpCtx.restore();
   }
 }
@@ -4787,35 +4804,27 @@ function uploadShapeTex() {
   shapeCtx.clearRect(0, 0, SHAPE_RES, SHAPE_RES);
   const activeBmps = ecs.nodes.filter(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
   for (const n of activeBmps) {
-    const img = _bitmapStore[n.id];
-    const rot = (n.props.rotation || 0) * Math.PI / 180;
+    const entry = _bitmapStore[n.id]; // { canvas, wWorld, hWorld }
+    if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
     const tx = n.props.x || 0, ty = n.props.y || 0;
-    // aspect ratio: obraz ma wymiary (naturalWidth/naturalHeight) w world units przy scale=1
-    const ar = img.naturalWidth / img.naturalHeight;
-    const hw = sc * ar * 0.5, hh = sc * 0.5;
-    // rogi w world space (z obrotem)
+    const hw = entry.wWorld * sc * 0.5;
+    const hh = entry.hWorld * sc * 0.5;
+    // oblicz rogi z obrotem
+    const rot = (n.props.rotation || 0) * Math.PI / 180;
     const cos_ = Math.cos(rot), sin_ = Math.sin(rot);
-    function rotPt(lx, ly) {
-      return [tx + cos_*lx - sin_*ly, ty + sin_*lx + cos_*ly];
-    }
-    const [tlx,tly] = rotPt(-hw,  hh);
-    const [trx,try_] = rotPt( hw,  hh);
-    const [brx,bry] = rotPt( hw, -hh);
-    const [blx,bly] = rotPt(-hw, -hh);
+    function rpt(lx, ly) { return [tx + cos_*lx - sin_*ly, ty + sin_*lx + cos_*ly]; }
+    const [tlx,tly] = rpt(-hw,  hh);
+    const [trx,try_] = rpt( hw,  hh);
+    const [blx,bly] = rpt(-hw, -hh);
+    // projekcja na tex-space
     const [stlx,stly] = worldToTex(tlx, tly);
     const [strx,stry] = worldToTex(trx, try_);
-    const [sbrx,sbry] = worldToTex(brx, bry);
     const [sblx,sbly] = worldToTex(blx, bly);
-    // rysuj z transformacją
+    // setTransform: x-axis = (strx-stlx, stry-stly), y-axis = (sblx-stlx, sbly-stly), origin = (stlx, stly)
     shapeCtx.save();
-    shapeCtx.globalCompositeOperation = 'screen'; // czarne piksele = neutralne
-    shapeCtx.setTransform(
-      strx - stlx, stry - stly,
-      sblx - stlx, sbly - stly,
-      stlx, stly
-    );
-    shapeCtx.drawImage(img, 0, 0, 1, 1);
+    shapeCtx.setTransform(strx-stlx, stry-stly, sblx-stlx, sbly-stly, stlx, stly);
+    shapeCtx.drawImage(entry.canvas, 0, 0, 1, 1);
     shapeCtx.restore();
   }
   const imgData = shapeCtx.getImageData(0, 0, SHAPE_RES, SHAPE_RES);
