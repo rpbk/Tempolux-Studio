@@ -1207,6 +1207,7 @@ canvas {
 </head>
 <body>
 <canvas id="c"></canvas>
+<canvas id="bmp" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;"></canvas>
 <div class="hud" id="hud"></div>
 
@@ -1216,6 +1217,9 @@ const canvas = document.getElementById("c");
 const hud    = document.getElementById("hud");
 const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
+const bmpCanvas = document.getElementById("bmp");
+const bmpCtx    = bmpCanvas.getContext("2d");
+const _bitmapStore = {}; // nodeId → HTMLImageElement
 
 function resize() {
   const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
@@ -1223,6 +1227,8 @@ function resize() {
   canvas.height = Math.floor(window.innerHeight * dpr);
   ov.width  = window.innerWidth;
   ov.height = window.innerHeight;
+  bmpCanvas.width  = window.innerWidth;
+  bmpCanvas.height = window.innerHeight;
 }
 resize();
 window.addEventListener("resize", resize);
@@ -1515,7 +1521,7 @@ const LIMIT_LABELS = LIMIT_VALS.map(v => v.toFixed(2));
 
 // Per-type badge letters & display IDs
 const TYPE_LETTER = { tpx:'T' };
-const TYPE_NAME   = { tpx:'Tempolux' };
+const TYPE_NAME   = { tpx:'Tempolux', bmp:'bitmapa' };
 
 function getDisplayId(node) {
   const idx = ecs.nodes.filter(n => n.type === node.type).indexOf(node) + 1;
@@ -1615,6 +1621,7 @@ const NODE_PROPS = {
     '_sep_mat', 'drawMode','colMode','palSeed','blend','alpha','lod',
     '_sep_pos', 'x','y','head','iShape','iLtype','iLimitA',
   ],
+  bmp: ['x','y','rotation','scale'],
 };
 
 const NODE_GROUP_META = {
@@ -2080,8 +2087,11 @@ function tlxRegisterUiArchitecture() {
     label:'Nodes',
     order:20,
     buildRows: (ctx) => {
-      const rows = [{ type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' }];
-      for (const t of ['tpx']) {
+      const rows = [
+        { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' },
+        { type:'action', key:'2', info:{char:'▣',color:'#aaa'}, label:'bitmapa', value:String(ecs.nodes.filter(n=>n.type==='bmp').length), noLR:true, act:'addBitmap' },
+      ];
+      for (const t of ['tpx', 'bmp']) {
         const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
         if (!idxs.length) continue;
         rows.push(...idxs.map(ni => {
@@ -2256,6 +2266,31 @@ function tlxRegisterUiArchitecture() {
     }
   });
   tlxRegGroup({
+    id:'node.bmp.props',
+    scope: TLX_SCOPES.NODE,
+    label:'Bitmapa',
+    order:100,
+    buildRows: (ctx) => {
+      const n = ctx.node;
+      if (!n || n.type !== 'bmp') return [];
+      const img = _bitmapStore[n.id];
+      const sizeStr = img ? `${img.naturalWidth}×${img.naturalHeight}` : '?';
+      return [
+        { type:'header', label:'rozmiar', value: sizeStr, _domCls:'stat-currently' },
+        { type:'number', key:'x', key2:['c','v'], label:'poz X',
+          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;syncECS(false);drawBitmaps();}, step:0.01 },
+        { type:'number', key:'y', key2:['f','b'], label:'poz Y',
+          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;syncECS(false);drawBitmaps();}, step:0.01 },
+        { type:'number', key:'r', label:'obrót',
+          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;syncECS(false);drawBitmaps();}, step:1,
+          format:v=>v.toFixed(1)+'°' },
+        { type:'number', key:'s', label:'skala',
+          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);syncECS(false);drawBitmaps();}, step:0.01 },
+        { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
+      ];
+    }
+  });
+  tlxRegGroup({
     id:'ui.export.current',
     scope: TLX_SCOPES.EXPORT,
     label:'Export current',
@@ -2329,7 +2364,7 @@ function tlxRegisterUiArchitecture() {
   });
 
   tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','ui.stat.camera'] });
-  tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','node.tpx.raf','node.tpx.mat','node.tpx.pos','node.tpx.relations'] });
+  tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','node.tpx.raf','node.tpx.mat','node.tpx.pos','node.tpx.relations','node.bmp.props'] });
   tlxRegView({ id:'base.exportConfig', type:'base', layout:'rows', groups:['ui.export.shell','ui.export.current'] });
   tlxRegView({ id:'base.eksportyList', type:'base', layout:'rows', groups:['ui.export.shell','ui.eksporty'] });
   tlxRegView({ id:'base.ustawieniaSystem', type:'base', layout:'rows', groups:['ui.ustawienia.shell','system.gpu','system.logic','ui.stat.system'] });
@@ -2500,7 +2535,7 @@ function captureFrameGPU(forceTransBg = false) {
 
     if (forceTransBg) { pArr[0] = savedBg; device.queue.writeBuffer(presUniBuf, 0, pArr); }
 
-    buf.mapAsync(GPUMapMode.READ).then(() => {
+    buf.mapAsync(GPUMapMode.READ).then(async () => {
       const mapped = new Uint8Array(buf.getMappedRange());
       const tight  = new Uint8ClampedArray(w * h * 4);
       const isBGRA = (format === 'bgra8unorm');
@@ -2514,8 +2549,26 @@ function captureFrameGPU(forceTransBg = false) {
           tight[d+3] = mapped[s+3];                         // A
         }
       }
-      buf.unmap(); buf.destroy();
-      resolve(createImageBitmap(new ImageData(tight, w, h)));
+      // composite bitmaps onto frame
+      const hasBitmaps = ecs.nodes.some(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
+      if (hasBitmaps) {
+        const gpuBmp = await createImageBitmap(new ImageData(tight, w, h));
+        const comp = new OffscreenCanvas(w, h);
+        const cCtx = comp.getContext('2d');
+        cCtx.drawImage(gpuBmp, 0, 0);
+        // scale bitmapCanvas coords to GPU canvas resolution
+        const scaleX = w / bmpCanvas.width, scaleY = h / bmpCanvas.height;
+        cCtx.save();
+        cCtx.scale(scaleX, scaleY);
+        cCtx.drawImage(bmpCanvas, 0, 0);
+        cCtx.restore();
+        gpuBmp.close();
+        buf.unmap(); buf.destroy();
+        resolve(await createImageBitmap(comp));
+      } else {
+        buf.unmap(); buf.destroy();
+        resolve(createImageBitmap(new ImageData(tight, w, h)));
+      }
     }).catch(err => { buf.destroy(); reject(err); });
   });
 }
@@ -2991,10 +3044,42 @@ function addNode(type) {
   syncECS(true); renderUI();
 }
 
+function addBitmap() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      snapshot();
+      const id = newId();
+      const count = ecs.nodes.filter(n => n.type === 'bmp').length + 1;
+      const node = {
+        id, type:'bmp', active:true,
+        name: file.name.replace(/\.[^.]+$/, '') || ('bitmapa ' + count),
+        props: { x:0, y:0, rotation:0, scale:1 },
+        lock:{}, dyn:{ vx:0, vy:0 }
+      };
+      _bitmapStore[id] = img;
+      ecs.nodes.push(node);
+      ecs.listCursor = ecs.nodes.length - 1;
+      ecs.ui.stack = [];
+      ecs.ui.cursor = 0;
+      syncECS(false);
+      drawBitmaps();
+      renderUI();
+    };
+    img.src = url;
+  };
+}
 function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
   snapshot();
   const deadId = ecs.nodes[index].id;
+  if (_bitmapStore[deadId]) delete _bitmapStore[deadId];
   // remove from tpxRelations in other TPX nodes
   ecs.nodes.forEach(n => {
     if (n.type !== 'tpx') return;
@@ -3510,6 +3595,8 @@ const ACTIONS = {
   rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
   noop:        ()  => {},
   addNode:     (r) => addNode(r.nodeType),
+  addBitmap:   ()  => addBitmap(),
+  deleteCurrentNode: () => { const idx = ecs.listCursor; deleteNode(idx); },
   loadDiskette:()  => loadDiskette(),
   ejectDiskette:() => ejectDiskette(),
   actionParam: (r) => {
@@ -3719,7 +3806,7 @@ function performRenderUI() {
   }
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div></div>`;
-  drawInspect();
+  drawBitmaps(); drawInspect();
 }
 
 
@@ -3752,6 +3839,27 @@ function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+
+function drawBitmaps() {
+  bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
+  const asp = canvas.width / canvas.height;
+  for (const n of ecs.nodes) {
+    if (n.type !== 'bmp' || !n.active) continue;
+    const img = _bitmapStore[n.id];
+    if (!img) continue;
+    const sx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * bmpCanvas.width;
+    const sy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * bmpCanvas.height;
+    const scale = (n.props.scale || 1) * state.zoom;
+    const rot = (n.props.rotation || 0) * Math.PI / 180;
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    bmpCtx.save();
+    bmpCtx.translate(sx, sy);
+    bmpCtx.rotate(rot);
+    bmpCtx.drawImage(img, -w/2, -h/2, w, h);
+    bmpCtx.restore();
+  }
+}
 
 function drawInspect() {
   ovCtx.clearRect(0, 0, ov.width, ov.height);
@@ -4544,7 +4652,7 @@ canvas.addEventListener("pointerdown", e => {
       // kliknięto inny node — select bez przesuwania
       ecs.listCursor = ecs.nodes.indexOf(picked);
       renderUI();
-      drawInspect();
+      drawBitmaps(); drawInspect();
       e.preventDefault();
       return;
     }
@@ -4558,7 +4666,7 @@ canvas.addEventListener("pointerdown", e => {
       selNode.props.y = wy;
       syncECS(true);
       renderUI();
-      drawInspect();
+      drawBitmaps(); drawInspect();
       e.preventDefault();
       return;
     }
@@ -4568,7 +4676,7 @@ canvas.addEventListener("pointerdown", e => {
 window.addEventListener("pointerup", e => {
   draggingNode = null;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
-  drawInspect();
+  drawBitmaps(); drawInspect();
 });
 
 canvas.addEventListener("pointermove", e => {
@@ -4579,7 +4687,7 @@ canvas.addEventListener("pointermove", e => {
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
     syncECS(false);
-    drawInspect();
+    drawBitmaps(); drawInspect();
     return;
   }
 
@@ -4589,14 +4697,14 @@ canvas.addEventListener("pointermove", e => {
     draggingNode.props.y = wy;
     syncECS(true);
     renderUI();
-    drawInspect();
+    drawBitmaps(); drawInspect();
   } else {
     // hover — zmień kursor i highlight
     const picked = pickNodeAtScreen(e.clientX, e.clientY);
     if (picked !== hoveredNode) {
       hoveredNode = picked;
       canvas.style.cursor = picked ? 'pointer' : 'crosshair';
-      drawInspect();
+      drawBitmaps(); drawInspect();
     }
   }
 
@@ -5206,7 +5314,7 @@ function loop() {
   if (simChanged) {
     syncECS(true);
     renderUI();
-    drawInspect();
+    drawBitmaps(); drawInspect();
   }
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
@@ -5318,7 +5426,7 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
       gradReadBuf.mapAsync(GPUMapMode.READ).then(() => {
         gradCpuData = new Float32Array(gradReadBuf.getMappedRange().slice(0));
         gradReadBuf.unmap();
-        if (state.showGrid) drawInspect();
+        if (state.showGrid) drawBitmaps(); drawInspect();
       });
     }
 
