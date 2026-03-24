@@ -2279,14 +2279,14 @@ function tlxRegisterUiArchitecture() {
       return [
         { type:'header', label:'rozmiar', value: sizeStr, _domCls:'stat-currently' },
         { type:'number', key:'x', key2:['c','v'], label:'poz X',
-          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;syncECS(false);uploadBitmapTextures();drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.x||0).toFixed(3), set:v=>{n.props.x=v;syncECS(false);syncBitmapGPU();drawBitmaps();}, step:0.01 },
         { type:'number', key:'y', key2:['f','b'], label:'poz Y',
-          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;syncECS(false);uploadBitmapTextures();drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.y||0).toFixed(3), set:v=>{n.props.y=v;syncECS(false);syncBitmapGPU();drawBitmaps();}, step:0.01 },
         { type:'number', key:'r', label:'obrót',
-          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;syncECS(false);uploadBitmapTextures();drawBitmaps();}, step:1,
+          get:()=>+(n.props.rotation||0).toFixed(1), set:v=>{n.props.rotation=v;syncECS(false);syncBitmapGPU();drawBitmaps();}, step:1,
           format:v=>v.toFixed(1)+'°' },
         { type:'number', key:'s', label:'skala',
-          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);syncECS(false);uploadBitmapTextures();drawBitmaps();}, step:0.01 },
+          get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);syncECS(false);syncBitmapGPU();drawBitmaps();}, step:0.01 },
         { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
       ];
     }
@@ -3074,8 +3074,7 @@ function addBitmap() {
       ecs.ui.stack = [];
       ecs.ui.cursor = 0;
       syncECS(false);
-      uploadBitmapTextures();
-      buildBindGroups(); // rebuild z nową teksturą
+      syncBitmapGPU();
       drawBitmaps();
       renderUI();
     };
@@ -4708,7 +4707,7 @@ canvas.addEventListener("pointermove", e => {
     draggingNode.props.x = wx;
     draggingNode.props.y = wy;
     syncECS(true);
-    if (draggingNode.type === 'bmp') uploadBitmapTextures();
+    if (draggingNode.type === 'bmp') syncBitmapGPU();
     renderUI();
     drawBitmaps(); drawInspect();
   } else {
@@ -5225,9 +5224,16 @@ function uploadBitmapTextures() {
   if (bmpUniBuf) device.queue.writeBuffer(bmpUniBuf, 0, bmpData);
 }
 
+function syncBitmapGPU() {
+  // zawsze: upload tekstur → rebuild cBG żeby view był aktualny
+  if (!cPipe) return; // GPU nie gotowe
+  syncBitmapGPU();
+  buildBindGroups();
+}
+
 function buildBindGroups() {
   if (!bmpSampler) bmpSampler = device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'clamp-to-edge',addressModeV:'clamp-to-edge'});
-  if (!bmpTex) uploadBitmapTextures(); // ensure texture exists
+  if (!bmpTex) return; // syncBitmapGPU musi być wywołane przed
   cBG = device.createBindGroup({layout:cPipe.getBindGroupLayout(0), entries:[
     {binding:0,resource:{buffer:uniBuf}},
     {binding:1,resource:{buffer:posBuf}},
@@ -5262,9 +5268,10 @@ function reinitGPU(newMaxPts) {
   ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
   buildShaderPipelines();
   buildBuffers();
+  syncBitmapGPU(); // tworzy bmpTex przed buildBindGroups
   buildBindGroups();
   recreateAcc();
-  buildFieldBindGroup(); // needs accView + gradBuf, both ready here
+  buildFieldBindGroup();
   updatePres();
   GPU_INITIALIZED = true;
   syncECS(true);
