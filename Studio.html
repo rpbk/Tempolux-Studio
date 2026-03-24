@@ -2089,7 +2089,7 @@ function tlxRegisterUiArchitecture() {
     buildRows: (ctx) => {
       const rows = [
         { type:'action', key:'1', info:{char:'✻',color:'var(--col-tpx)'}, label:'tpx', value:String(ecs.nodes.filter(n=>n.type==='tpx').length), noLR:true, act:'addNode', nodeType:'tpx' },
-        { type:'action', key:'2', info:{char:'▣',color:'#aaa'}, label:'bitmapa', value:String(ecs.nodes.filter(n=>n.type==='bmp').length), noLR:true, act:'addBitmap' },
+        { type:'action', key:'2', info:{char:'▣',color:'#aaa'}, label:'bitmapa', value:String(ecs.nodes.filter(n=>n.type==='bmp').length), noLR:true, act:'addBitmap', _isButton:true },
       ];
       for (const t of ['tpx', 'bmp']) {
         const idxs = ecs.nodes.map((n,i) => n.type===t ? i : -1).filter(i=>i>=0);
@@ -3048,8 +3048,11 @@ function addBitmap() {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
+  input.style.display = 'none';
+  document.body.appendChild(input);
   input.onchange = e => {
     const file = e.target.files[0];
+    document.body.removeChild(input);
     if (!file) return;
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -3074,6 +3077,8 @@ function addBitmap() {
     };
     img.src = url;
   };
+  input.oncancel = () => { try { document.body.removeChild(input); } catch(e){} };
+  input.click();
 }
 function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
