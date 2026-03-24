@@ -1461,6 +1461,7 @@ const lists = {
   expFrames: ['16', '32', '64', '128'],
   relType:['Naturalna', 'Przeciwna', 'Brak'],
   bitmapMode:['Kierunek', 'Limit', 'Temperatura', 'Krok', 'Kąt'],
+  fieldResMode:['Kamera', 'Świat'],
 };
 
 const TLX_PHYS = {
@@ -1828,6 +1829,20 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
+      id:'scene.fieldResMode', key:'fieldResMode', label:'rozdz. pola', valueType:'list',
+      group:'scene.render', order:154, options: lists.fieldResMode,
+      read: ctx => ctx.scene.fieldResMode || 0,
+      write: (ctx, v) => { ctx.scene.fieldResMode = v|0; markShapesDirty(); syncECS(true); drawBitmaps(); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
+      id:'scene.fieldWorldSpan', key:'fieldWorldSpan', label:'zakres pola', valueType:'number',
+      group:'scene.render', order:154.5, min:0.25, max:64, step:0.01, format:v=>v.toFixed(2)+' wu',
+      read: ctx => +(ctx.scene.fieldWorldSpan ?? 2),
+      write: (ctx, v) => { ctx.scene.fieldWorldSpan = Math.max(0.25, +v.toFixed(3)); markShapesDirty(); syncECS(true); drawBitmaps(); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
       id:'scene.voltStepScale', key:'voltStepScale', label:'napięcie → krok', valueType:'number',
       group:'scene.render', order:155, min:-0.5, max:0.5, step:0.001, format:v=>v.toFixed(3),
       read: ctx => ctx.scene.voltStepScale || 0,
@@ -1974,7 +1989,7 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.fieldResMode','scene.fieldWorldSpan','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -2362,7 +2377,7 @@ function tlxRegisterUiArchitecture() {
     buildRows: (ctx) => {
       const n = ctx.node;
       if (!n || n.type !== 'bmp') return [];
-      const entry = _bitmapStore[n.id];
+      const entry = getFieldAsset(n);
       const sizeStr = entry ? `${entry.canvas.width}×${entry.canvas.height}` : '?';
       ensureFieldNodeProps(n);
       return [
@@ -2380,6 +2395,7 @@ function tlxRegisterUiArchitecture() {
           get:()=>+(n.props.scale||1).toFixed(3), set:v=>{n.props.scale=Math.max(0.001,v);markShapesDirty();syncECS(false);drawBitmaps();}, step:0.01 },
         { type:'list', key:'m', label:'sampling', opts:['signedGray'], get:()=>0, set:v=>{ snapshot(); n.sampleMode='signedGray'; renderUI(); } },
         { type:'list', key:'e', label:'efekt', opts:['global bitmapMode'], get:()=>0, set:v=>{ snapshot(); n.effectMode='bitmapMode'; renderUI(); } },
+        { type:'header', label:'próbkowanie', value:()=> (state.fieldResMode===0 ? 'kamera' : `świat ${(+state.fieldWorldSpan).toFixed(2)}wu`) },
         { type:'number', key:'g', label:'siła pola',
           get:()=>+(n.strength??1).toFixed(3), set:v=>{ n.strength=Math.max(0, v); markShapesDirty(); syncECS(true); renderUI(); }, step:0.01 },
         { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
@@ -2537,6 +2553,8 @@ const state = {
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
   shapeStr:0.5,           // bitmap/shape field strength
   bitmapMode:1,         // 0=kierunek 1=limit 2=temperatura 3=krok 4=kąt
+  fieldResMode:0,       // 0=kamera-driven 1=world-stable
+  fieldWorldSpan:2.0,   // world-stable: vertical world span covered by shape texture
   showElectrogravMap:false, // elektrograwitacja heatmap overlay
   voltStepScale:0.0,      // wpływ napięcia na długość kroku [-1..+1]
   voltAngleScale:0.0,     // wpływ napięcia na kąt skrętu [-1..+1]
@@ -2907,6 +2925,8 @@ function historySnap() {
     fieldStr:    state.fieldStr,
     shapeStr:    state.shapeStr,
     bitmapMode:  state.bitmapMode,
+    fieldResMode: state.fieldResMode ?? 0,
+    fieldWorldSpan: +(state.fieldWorldSpan ?? 2),
     gravMode:    state.gravMode,
     voltStepScale:  state.voltStepScale,
     voltAngleScale: state.voltAngleScale,
@@ -2956,6 +2976,8 @@ function applySnap(snap, newIdx) {
   state.fieldStr  = snap.fieldStr ?? 0;
   state.shapeStr  = snap.shapeStr ?? 0.5;
   state.bitmapMode = snap.bitmapMode ?? 1;
+  state.fieldResMode = snap.fieldResMode ?? 0;
+  state.fieldWorldSpan = +(snap.fieldWorldSpan ?? 2);
   state.gravMode  = snap.gravMode ?? 0;
   state.voltStepScale  = snap.voltStepScale ?? 0;
   state.voltAngleScale = snap.voltAngleScale ?? 0;
@@ -4912,19 +4934,33 @@ const shapeCanvas = document.createElement('canvas');
 shapeCanvas.width = shapeCanvas.height = SHAPE_RES;
 const shapeCtx = shapeCanvas.getContext('2d', { willReadFrequently: true });
 
-function worldToTex(wx, wy) {
-  const asp = canvas.width / canvas.height;
-  const u = clamp((wx + state.panX) * state.zoom / asp * 0.5 + 0.5, 0, 1);
-  const v = clamp(0.5 - (wy + state.panY) * state.zoom * 0.5, 0, 1);
+function getFieldSampleMapping() {
+  const asp = canvas.width / Math.max(1, canvas.height);
+  if ((state.fieldResMode|0) === 1) {
+    const spanY = Math.max(0.25, +(state.fieldWorldSpan || 2));
+    const zoom = 2 / spanY;
+    return { mode:1, panX:0, panY:0, zoom, asp, spanY, spanX: spanY * asp };
+  }
+  return { mode:0, panX:state.panX, panY:state.panY, zoom:state.zoom, asp, spanY: 2 / Math.max(1e-6, state.zoom), spanX: 2 * asp / Math.max(1e-6, state.zoom) };
+}
+
+function fieldWorldToTex(wx, wy) {
+  const map = getFieldSampleMapping();
+  const u = clamp((wx + map.panX) * map.zoom / map.asp * 0.5 + 0.5, 0, 1);
+  const v = clamp(0.5 - (wy + map.panY) * map.zoom * 0.5, 0, 1);
   return [u * SHAPE_RES, v * SHAPE_RES];
+}
+
+function worldToTex(wx, wy) {
+  return fieldWorldToTex(wx, wy);
 }
 
 function uploadShapeTex() {
   if (!shapeTex) return;
   shapeCtx.clearRect(0, 0, SHAPE_RES, SHAPE_RES);
-  const asp = canvas.width / canvas.height;
-  const pxPerUnitX = state.zoom / asp * SHAPE_RES / 2;
-  const pxPerUnitY = state.zoom * SHAPE_RES / 2;
+  const map = getFieldSampleMapping();
+  const pxPerUnitX = map.zoom / map.asp * SHAPE_RES / 2;
+  const pxPerUnitY = map.zoom * SHAPE_RES / 2;
   const activeBmps = getActiveFieldNodes().filter(n => getFieldAsset(n));
   for (const n of activeBmps) {
     ensureFieldNodeProps(n);
@@ -4996,7 +5032,7 @@ function buildShaderPipelines() {
   const structs = `
 struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>,rels:array<vec4<f32>,${R_VECS}>};
 struct Limit{d0:vec4<f32>,d1:vec4<f32>};
-struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,gr:array<vec4<f32>,${MAX_CH}>,lm:array<Limit,${MAX_CH * 2}>,tr:array<Trk,${MAX_CH}>};
+struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,g5:vec4<f32>,gr:array<vec4<f32>,${MAX_CH}>,lm:array<Limit,${MAX_CH * 2}>,tr:array<Trk,${MAX_CH}>};
 fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
 fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}
 fn ngon_sdf(p:vec2<f32>,n:u32,r:f32)->f32{
@@ -5056,8 +5092,8 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     let bmpMode=u32(P.g2.z + 0.5);
     var bmpBright=1.0;
     if(sStr>0.0001){
-      let pu2=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
-      let pv2=clamp(0.5-(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
+      let pu2=clamp((p.x+P.g5.x)*P.g5.z/P.g5.w*0.5+0.5,0.0,1.0);
+      let pv2=clamp(0.5-(p.y+P.g5.y)*P.g5.z*0.5,0.0,1.0);
       let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
       let sgxi=min(sgx,${SHAPE_RES}u-1u);let sgyi=min(sgy,${SHAPE_RES}u-1u);
       let sv=shapeGradField[sgyi*${SHAPE_RES}u+sgxi];
@@ -5103,7 +5139,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     }
     let fStr=P.g4.x;
     if(fStr>0.0001){
-      let pu=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
+      let pu=clamp((p.x+P.g5.x)*P.g5.z/P.g5.w*0.5+0.5,0.0,1.0);
       let pv=clamp(0.5+(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
       let gx=u32(pu*f32(${FIELD_RES}u));let gy=u32(pv*f32(${FIELD_RES}u));
       let gxi=min(gx,${FIELD_RES}u-1u);let gyi=min(gy,${FIELD_RES}u-1u);
@@ -5417,17 +5453,19 @@ function updateUniforms(baseWord) {
   uArr[13]=state.gravMode||0;       // g4.y — tryb grawitacji
   uArr[14]=state.voltStepScale||0;  // g4.z — napięcie → krok
   uArr[15]=state.voltAngleScale||0; // g4.w — napięcie → kąt (radiany/V)
+  const fieldMap = getFieldSampleMapping();
+  uArr[16]=fieldMap.panX; uArr[17]=fieldMap.panY; uArr[18]=fieldMap.zoom; uArr[19]=fieldMap.asp;
   for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
-    uArr[16+i*4]=g.x||0; uArr[17+i*4]=g.y||0; uArr[18+i*4]=g.active?1:0; uArr[19+i*4]=g.str||0;
+    uArr[20+i*4]=g.x||0; uArr[21+i*4]=g.y||0; uArr[22+i*4]=g.active?1:0; uArr[23+i*4]=g.str||0;
   }
-  const lmOff = (4 + MAX_CH) * 4;
+  const lmOff = (5 + MAX_CH) * 4;
   for (let i=0;i<MAX_CH*2;i++) {
     const l=engine.limits[i], o=lmOff+i*8;
     uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0;
     uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
   }
-  const trOff = (4 + MAX_CH * 5) * 4; // float start of tr[] (after g1-g4, gr[N], lm[2N])
+  const trOff = (5 + MAX_CH * 5) * 4; // float start of tr[] (after g1-g5, gr[N], lm[2N])
   const R_VECS = Math.ceil(MAX_CH / 4);
   const TRK = (9 + R_VECS) * 4; // dynamiczny rozmiar Trk w floatach
   for (let i=0;i<MAX_CH;i++) {
