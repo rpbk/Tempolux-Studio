@@ -1745,6 +1745,8 @@ function tlxRegisterCoreParams() {
       write: (ctx, v) => { ctx.scene.shapeStr = +v.toFixed(3); syncECS(false); },
       behavior:{ snapHistory:true, recompute:'soft' }
     },
+    {
+      id:'scene.voltStepScale', key:'voltStepScale', label:'napięcie → krok', valueType:'number',
       group:'scene.render', order:155, min:-0.5, max:0.5, step:0.001, format:v=>v.toFixed(3),
       read: ctx => ctx.scene.voltStepScale || 0,
       write: (ctx, v) => { ctx.scene.voltStepScale = +v.toFixed(4); syncECS(true); },
