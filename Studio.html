@@ -4790,7 +4790,7 @@ egravTmpCanvas.width = egravTmpCanvas.height = 128;
 const SHAPE_RES = 512;
 const shapeCanvas = document.createElement('canvas');
 shapeCanvas.width = shapeCanvas.height = SHAPE_RES;
-const shapeCtx = shapeCanvas.getContext('2d');
+const shapeCtx = shapeCanvas.getContext('2d', { willReadFrequently: true });
 
 function worldToTex(wx, wy) {
   const asp = canvas.width / canvas.height;
@@ -4804,28 +4804,19 @@ function uploadShapeTex() {
   shapeCtx.clearRect(0, 0, SHAPE_RES, SHAPE_RES);
   const activeBmps = ecs.nodes.filter(n => n.type === 'bmp' && n.active && _bitmapStore[n.id]);
   for (const n of activeBmps) {
-    const entry = _bitmapStore[n.id]; // { canvas, wWorld, hWorld }
+    const entry = _bitmapStore[n.id];
     if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
     const tx = n.props.x || 0, ty = n.props.y || 0;
     const hw = entry.wWorld * sc * 0.5;
     const hh = entry.hWorld * sc * 0.5;
-    // oblicz rogi z obrotem
-    const rot = (n.props.rotation || 0) * Math.PI / 180;
-    const cos_ = Math.cos(rot), sin_ = Math.sin(rot);
-    function rpt(lx, ly) { return [tx + cos_*lx - sin_*ly, ty + sin_*lx + cos_*ly]; }
-    const [tlx,tly] = rpt(-hw,  hh);
-    const [trx,try_] = rpt( hw,  hh);
-    const [blx,bly] = rpt(-hw, -hh);
-    // projekcja na tex-space
-    const [stlx,stly] = worldToTex(tlx, tly);
-    const [strx,stry] = worldToTex(trx, try_);
-    const [sblx,sbly] = worldToTex(blx, bly);
-    // setTransform: x-axis = (strx-stlx, stry-stly), y-axis = (sblx-stlx, sbly-stly), origin = (stlx, stly)
-    shapeCtx.save();
-    shapeCtx.setTransform(strx-stlx, stry-stly, sblx-stlx, sbly-stly, stlx, stly);
-    shapeCtx.drawImage(entry.canvas, 0, 0, 1, 1);
-    shapeCtx.restore();
+    // prosta AABB projekcja jak w 1-4 — top-left i bottom-right
+    const [bx, by]   = worldToTex(tx - hw, ty + hh);
+    const [bx2, by2] = worldToTex(tx + hw, ty - hh);
+    const bw = bx2 - bx, bh = by2 - by;
+    if (bw > 0 && bh > 0) {
+      shapeCtx.drawImage(entry.canvas, bx, by, bw, bh);
+    }
   }
   const imgData = shapeCtx.getImageData(0, 0, SHAPE_RES, SHAPE_RES);
   const r8 = new Uint8Array(SHAPE_RES * SHAPE_RES);
