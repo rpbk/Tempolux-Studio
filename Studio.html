@@ -4809,10 +4809,11 @@ function uploadShapeTex() {
     const [sblx,sbly] = worldToTex(blx, bly);
     // rysuj z transformacją
     shapeCtx.save();
+    shapeCtx.globalCompositeOperation = 'screen'; // czarne piksele = neutralne
     shapeCtx.setTransform(
-      strx - stlx, stry - stly,  // x axis vector
-      sblx - stlx, sbly - stly,  // y axis vector
-      stlx, stly                  // origin
+      strx - stlx, stry - stly,
+      sblx - stlx, sbly - stly,
+      stlx, stly
     );
     shapeCtx.drawImage(img, 0, 0, 1, 1);
     shapeCtx.restore();
