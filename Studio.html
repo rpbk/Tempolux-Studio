@@ -4148,6 +4148,68 @@ function drawInspect() {
     ];
   }
   function w2sr(r) { return r * state.zoom / (canvas.width/canvas.height) * ov.width / 2; }
+  function getFieldScreenGeom(n) {
+    ensureFieldNodeProps(n);
+    const entry = getFieldAsset(n);
+    if (!entry || !entry.canvas) return null;
+    const asp = canvas.width / canvas.height;
+    const pxPerUnitX = state.zoom / asp * ov.width / 2;
+    const pxPerUnitY = state.zoom * ov.height / 2;
+    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * ov.width;
+    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * ov.height;
+    const w = entry.wWorld * (n.props.scale || 1) * pxPerUnitX;
+    const h = entry.hWorld * (n.props.scale || 1) * pxPerUnitY;
+    const rot = (n.props.rotation || 0) * Math.PI / 180;
+    return { cx, cy, w, h, rot };
+  }
+  function drawFieldHelpers() {
+    const selNode = ecs.nodes[ecs.listCursor] || null;
+    const fields = getFieldNodes();
+    if (!fields.length) return;
+    ovCtx.save();
+    ovCtx.font = '12px Menlo,monospace';
+    ovCtx.textBaseline = 'bottom';
+    for (const n of fields) {
+      const g = getFieldScreenGeom(n);
+      if (!g) continue;
+      const isSel = selNode === n;
+      const isHover = hoveredNode === n;
+      const shown = n.visible !== false;
+      ovCtx.save();
+      ovCtx.translate(g.cx, g.cy);
+      ovCtx.rotate(g.rot);
+      ovCtx.strokeStyle = isSel ? 'rgba(255,210,80,0.95)' : (isHover ? 'rgba(120,220,255,0.95)' : 'rgba(255,255,255,0.45)');
+      ovCtx.lineWidth = isSel ? 2 : 1;
+      ovCtx.setLineDash(isSel ? [8,4] : [6,4]);
+      ovCtx.strokeRect(-g.w/2, -g.h/2, g.w, g.h);
+      ovCtx.setLineDash([]);
+      ovCtx.strokeStyle = shown ? 'rgba(255,255,255,0.35)' : 'rgba(255,80,80,0.35)';
+      ovCtx.beginPath();
+      ovCtx.moveTo(-10, 0); ovCtx.lineTo(10, 0);
+      ovCtx.moveTo(0, -10); ovCtx.lineTo(0, 10);
+      ovCtx.stroke();
+      const hs = Math.max(4, Math.min(8, Math.min(g.w, g.h) * 0.04));
+      ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.9)' : 'rgba(255,255,255,0.7)';
+      for (const [hx, hy] of [[-g.w/2,-g.h/2],[g.w/2,-g.h/2],[g.w/2,g.h/2],[-g.w/2,g.h/2]]) {
+        ovCtx.fillRect(hx-hs/2, hy-hs/2, hs, hs);
+      }
+      ovCtx.restore();
+      if (isSel || isHover) {
+        const name = n.name || ('bitmapa ' + ((getFieldNodes().indexOf(n)+1)||''));
+        const mode = n.fieldResMode === 'world' ? 'świat' : 'kamera';
+        const txt = `${name}  ${shown ? '' : '[ukryta] '} ${mode}`.trim();
+        const pad = 6;
+        const tw = ovCtx.measureText(txt).width;
+        ovCtx.fillStyle = 'rgba(0,0,0,0.75)';
+        ovCtx.fillRect(g.cx - tw/2 - pad, g.cy - g.h/2 - 24, tw + pad*2, 18);
+        ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.95)' : 'rgba(180,235,255,0.95)';
+        ovCtx.fillText(txt, g.cx - tw/2, g.cy - g.h/2 - 8);
+      }
+    }
+    ovCtx.restore();
+  }
+
+  drawFieldHelpers();
 
   // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
   {
@@ -4871,15 +4933,37 @@ const SNAP_STEP = 0.1;
 const PICK_RADIUS_PX = 18; // promień w pikselach do pickowania noda
 
 function pickNodeAtScreen(sx, sy) {
-  // szuka noda TPX najbliżej punktu ekranowego, w promieniu PICK_RADIUS_PX
   const rect = canvas.getBoundingClientRect();
+  const lx = sx - rect.left;
+  const ly = sy - rect.top;
+  const asp = canvas.width / canvas.height;
+
+  // najpierw fieldy / bitmapy — klik w obrębie helpera/obrazka
+  for (let i = ecs.nodes.length - 1; i >= 0; i--) {
+    const n = ecs.nodes[i];
+    if (n.type !== 'bmp' || !n.active) continue;
+    ensureFieldNodeProps(n);
+    const entry = getFieldAsset(n);
+    if (!entry || !entry.canvas) continue;
+    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * rect.width;
+    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * rect.height;
+    const w = entry.wWorld * (n.props.scale || 1) * (state.zoom / asp * rect.width / 2);
+    const h = entry.hWorld * (n.props.scale || 1) * (state.zoom * rect.height / 2);
+    const rot = -(n.props.rotation || 0) * Math.PI / 180;
+    const dx = lx - cx, dy = ly - cy;
+    const rx = dx * Math.cos(rot) - dy * Math.sin(rot);
+    const ry = dx * Math.sin(rot) + dy * Math.cos(rot);
+    const pad = 12;
+    if (Math.abs(rx) <= w/2 + pad && Math.abs(ry) <= h/2 + pad) return n;
+  }
+
+  // potem TPX najbliżej punktu ekranowego, w promieniu PICK_RADIUS_PX
   let best = null, bestDist = PICK_RADIUS_PX;
   for (const n of ecs.nodes) {
     if (n.type !== 'tpx' || !n.active) continue;
-    const asp = canvas.width / canvas.height;
     const nx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * rect.width;
     const ny = (1 - (n.props.y + state.panY) * state.zoom) / 2 * rect.height;
-    const dist = Math.sqrt((sx - rect.left - nx)**2 + (sy - rect.top - ny)**2);
+    const dist = Math.sqrt((lx - nx)**2 + (ly - ny)**2);
     if (dist < bestDist) { bestDist = dist; best = n; }
   }
   return best;
