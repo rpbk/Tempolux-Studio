@@ -161,6 +161,15 @@ EKSPORTY:
   Film .webm       → historia zakres from..to, fps preset
   Plik .tpx        → JSON; import czyta RAW sekcję
 
+OV — OVERLAY SYSTEM:
+  OV.w2s(wx, wy)              → [sx, sy]  transformacja świat → piksele ekranu
+  OV.w2sr(r)                  → px        promień świat → piksele
+  OV.bmpGeom(n, w?, h?)       → {cx,cy,w,h,rot} | null  — geometria BMP na ekranie
+  OV.nodeVisuals(n)           → {isSel,isHover,isDrag,col,lw}  — stan wizualny węzła
+  OV.registerDrawer(type, fn) → dyskietka rejestruje rysownik fn(ctx2d, n, vis)
+  OV.redraw()                 → drawBitmaps() + drawInspect() — jeden punkt wejścia
+  TLX_API.OV                  → publiczny dostęp dla dyskietek
+
 NIEZMIENNIKI:
   max MAX_CH TPX na scenę (guard w addNode)
   clampWords() chroni GPU przed overflow MAX_PTS
@@ -1222,6 +1231,80 @@ const bmpCtx    = bmpCanvas.getContext("2d");
 const _bitmapStore = {}; // nodeId → { canvas, wWorld, hWorld }
 
 const fieldAssetStore = _bitmapStore; // Iteracja 1: bitmapy są pierwszym typem FieldNode assetów
+
+// ══════════════════════════════════════════════════════════════════════
+// OV — Overlay System
+// Jeden punkt wejścia do rysowania, pickowania i transformacji canvas.
+//
+// API:
+//   OV.w2s(wx, wy)              → [sx, sy]  współrzędne świat → ekran
+//   OV.w2sr(r)                  → px        promień świat → piksele
+//   OV.bmpGeom(n, w?, h?)       → {cx,cy,w,h,rot} | null
+//   OV.nodeVisuals(n)           → {isSel,isHover,isDrag,col,lw}
+//   OV.registerDrawer(type, fn) → dyskietka rejestruje własny rysownik
+//   OV.redraw()                 → drawBitmaps() + drawInspect()
+// ══════════════════════════════════════════════════════════════════════
+const OV = (() => {
+
+  // ── Transformacje współrzędnych ──────────────────────────────────────
+  function w2s(wx, wy) {
+    const asp = canvas.width / canvas.height;
+    return [
+      ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width,
+      (1 - (wy + state.panY) * state.zoom) / 2 * ov.height,
+    ];
+  }
+  function w2sr(r) {
+    return r * state.zoom / (canvas.width / canvas.height) * ov.width / 2;
+  }
+
+  // ── Geometria ekranowa BMP — jedno źródło prawdy ─────────────────────
+  // targetW/targetH domyślnie = ov.width/ov.height;
+  // pickNodeAtScreen podaje rect.width/rect.height, uploadShapeTex — SHAPE_RES.
+  function bmpGeom(n, targetW, targetH) {
+    targetW = targetW ?? ov.width;
+    targetH = targetH ?? ov.height;
+    ensureFieldNodeProps(n);
+    const entry = getFieldAsset(n);
+    if (!entry?.canvas) return null;
+    const asp = canvas.width / canvas.height;
+    const pxX = state.zoom / asp * targetW / 2;
+    const pxY = state.zoom * targetH / 2;
+    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * targetW;
+    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * targetH;
+    return {
+      cx, cy,
+      w:   entry.wWorld * (n.props.scale || 1) * pxX,
+      h:   entry.hWorld * (n.props.scale || 1) * pxY,
+      rot: (n.props.rotation || 0) * Math.PI / 180,
+    };
+  }
+
+  // ── Stan wizualny węzła (zaznaczenie / hover / drag) ─────────────────
+  function nodeVisuals(n) {
+    const isSel   = ecs.nodes[ecs.listCursor] === n;
+    const isHover = hoveredNode === n && !isSel;
+    const isDrag  = draggingNode === n;
+    return {
+      isSel, isHover, isDrag,
+      col: isSel ? '#ef4444' : isHover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)',
+      lw:  isSel ? 1.5 : isHover ? 1.2 : 0.75,
+    };
+  }
+
+  // ── Rejestr rysowników per typ (dla dyskietek) ───────────────────────
+  const _drawers = new Map(); // type → fn(ctx2d, n, vis)
+  function registerDrawer(type, fn) { _drawers.set(type, fn); }
+  function getDrawers() { return _drawers; }
+
+  // ── Jeden redraw — zawsze para ────────────────────────────────────────
+  function redraw() {
+    drawBitmaps();
+    drawInspect();
+  }
+
+  return { w2s, w2sr, bmpGeom, nodeVisuals, registerDrawer, getDrawers, redraw };
+})();
 
 function ensureFieldNodeProps(n) {
   if (!n || n.type !== 'bmp') return;
@@ -3129,9 +3212,8 @@ function applySnap(snap, newIdx) {
   syncECS(true); renderUI();
   try {
     markShapesDirty();
-    drawBitmaps();
     if (typeof uploadShapeTex === 'function') uploadShapeTex();
-    if (typeof drawInspect === 'function') drawInspect();
+    OV.redraw();
     state.presentDirty = true;
     state.redrawAll = true;
   } catch (e) {
@@ -4070,7 +4152,7 @@ function performRenderUI() {
   }
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div></div>`;
-  drawBitmaps(); drawInspect();
+  OV.redraw();
 }
 
 
@@ -4107,22 +4189,14 @@ function escHtml(s) {
 function drawBitmaps() {
   bmpCanvas.style.opacity = (state.showBitmaps !== false) ? '1' : '0';
   bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
-  const asp = canvas.width / canvas.height;
-  const pxPerUnitX = state.zoom / asp * bmpCanvas.width / 2;
-  const pxPerUnitY = state.zoom * bmpCanvas.height / 2;
   for (const n of getRenderableFieldNodes()) {
-    ensureFieldNodeProps(n);
+    const g = OV.bmpGeom(n, bmpCanvas.width, bmpCanvas.height);
+    if (!g) continue;
     const entry = getFieldAsset(n);
-    if (!entry || !entry.canvas) continue;
-    const sx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * bmpCanvas.width;
-    const sy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * bmpCanvas.height;
-    const w = entry.wWorld * (n.props.scale || 1) * pxPerUnitX;
-    const h = entry.hWorld * (n.props.scale || 1) * pxPerUnitY;
-    const rot = (n.props.rotation || 0) * Math.PI / 180;
     bmpCtx.save();
-    bmpCtx.translate(sx, sy);
-    bmpCtx.rotate(rot);
-    bmpCtx.drawImage(entry.canvas, -w/2, -h/2, w, h);
+    bmpCtx.translate(g.cx, g.cy);
+    bmpCtx.rotate(g.rot);
+    bmpCtx.drawImage(entry.canvas, -g.w/2, -g.h/2, g.w, g.h);
     bmpCtx.restore();
   }
 }
@@ -4140,28 +4214,7 @@ function drawInspect() {
     ovCtx.translate(-ov.width/2, -ov.height/2);
   }
 
-  function w2s(wx, wy) {
-    const asp = canvas.width / canvas.height;
-    return [
-      ((wx + state.panX) * state.zoom / asp + 1) / 2 * ov.width,
-      (1 - (wy + state.panY) * state.zoom) / 2 * ov.height
-    ];
-  }
-  function w2sr(r) { return r * state.zoom / (canvas.width/canvas.height) * ov.width / 2; }
-  function getFieldScreenGeom(n) {
-    ensureFieldNodeProps(n);
-    const entry = getFieldAsset(n);
-    if (!entry || !entry.canvas) return null;
-    const asp = canvas.width / canvas.height;
-    const pxPerUnitX = state.zoom / asp * ov.width / 2;
-    const pxPerUnitY = state.zoom * ov.height / 2;
-    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * ov.width;
-    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * ov.height;
-    const w = entry.wWorld * (n.props.scale || 1) * pxPerUnitX;
-    const h = entry.hWorld * (n.props.scale || 1) * pxPerUnitY;
-    const rot = (n.props.rotation || 0) * Math.PI / 180;
-    return { cx, cy, w, h, rot };
-  }
+  // ── Helpery BMP (ramki zaznaczenia, uchwyty narożne, etykiety) ─────
   function drawFieldHelpers() {
     const selNode = ecs.nodes[ecs.listCursor] || null;
     const fields = getFieldNodes();
@@ -4170,9 +4223,9 @@ function drawInspect() {
     ovCtx.font = '12px Menlo,monospace';
     ovCtx.textBaseline = 'bottom';
     for (const n of fields) {
-      const g = getFieldScreenGeom(n);
+      const g = OV.bmpGeom(n);
       if (!g) continue;
-      const isSel = selNode === n;
+      const isSel   = selNode === n;
       const isHover = hoveredNode === n;
       const shown = n.visible !== false;
       ovCtx.save();
@@ -4183,20 +4236,14 @@ function drawInspect() {
       ovCtx.setLineDash(isSel ? [8,4] : [6,4]);
       ovCtx.strokeRect(-g.w/2, -g.h/2, g.w, g.h);
       ovCtx.setLineDash([]);
-      const isHot = activeFieldHit && activeFieldHit.node === n;
       ovCtx.strokeStyle = shown ? 'rgba(255,255,255,0.35)' : 'rgba(255,80,80,0.35)';
       ovCtx.beginPath();
       ovCtx.moveTo(-10, 0); ovCtx.lineTo(10, 0);
       ovCtx.moveTo(0, -10); ovCtx.lineTo(0, 10);
       ovCtx.stroke();
-      ovCtx.beginPath();
-      ovCtx.arc(0, 0, Math.max(10, Math.min(g.w, g.h) * 0.06), 0, Math.PI*2);
-      ovCtx.strokeStyle = isHot && activeFieldHit.part === 'center' ? 'rgba(255,120,120,0.95)' : (isSel ? 'rgba(255,210,80,0.95)' : 'rgba(255,255,255,0.6)');
-      ovCtx.lineWidth = isSel ? 2 : 1;
-      ovCtx.stroke();
       const hs = Math.max(4, Math.min(8, Math.min(g.w, g.h) * 0.04));
-      for (const [name,hx,hy] of [['nw',-g.w/2,-g.h/2],['ne',g.w/2,-g.h/2],['se',g.w/2,g.h/2],['sw',-g.w/2,g.h/2]]) {
-        ovCtx.fillStyle = (isHot && activeFieldHit.handle === name) ? 'rgba(255,120,120,0.95)' : (isSel ? 'rgba(255,210,80,0.9)' : 'rgba(255,255,255,0.7)');
+      ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.9)' : 'rgba(255,255,255,0.7)';
+      for (const [hx, hy] of [[-g.w/2,-g.h/2],[g.w/2,-g.h/2],[g.w/2,g.h/2],[-g.w/2,g.h/2]]) {
         ovCtx.fillRect(hx-hs/2, hy-hs/2, hs, hs);
       }
       ovCtx.restore();
@@ -4241,13 +4288,13 @@ function drawInspect() {
       const x0m = Math.floor(xMin / MINOR) * MINOR;
       for (let xw = x0m; xw <= xMax + MINOR; xw += MINOR) {
         if (Math.abs(Math.round(xw / MAJOR) * MAJOR - xw) < MINOR * 0.01) continue;
-        const [sx] = w2s(xw, 0);
+        const [sx] = OV.w2s(xw, 0);
         ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
       }
       const y0m = Math.floor(yMin / MINOR) * MINOR;
       for (let yw = y0m; yw <= yMax + MINOR; yw += MINOR) {
         if (Math.abs(Math.round(yw / MAJOR) * MAJOR - yw) < MINOR * 0.01) continue;
-        const [, sy] = w2s(0, yw);
+        const [, sy] = OV.w2s(0, yw);
         ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
       }
     }
@@ -4258,18 +4305,18 @@ function drawInspect() {
     const x0M = Math.floor(xMin / MAJOR) * MAJOR;
     for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
       if (Math.abs(xw) < MAJOR * 0.01) continue;
-      const [sx] = w2s(xw, 0);
+      const [sx] = OV.w2s(xw, 0);
       ovCtx.beginPath(); ovCtx.moveTo(sx, 0); ovCtx.lineTo(sx, ov.height); ovCtx.stroke();
     }
     const y0M = Math.floor(yMin / MAJOR) * MAJOR;
     for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) {
       if (Math.abs(yw) < MAJOR * 0.01) continue;
-      const [, sy] = w2s(0, yw);
+      const [, sy] = OV.w2s(0, yw);
       ovCtx.beginPath(); ovCtx.moveTo(0, sy); ovCtx.lineTo(ov.width, sy); ovCtx.stroke();
     }
 
     // Axes
-    const [ox, oy] = w2s(0, 0);
+    const [ox, oy] = OV.w2s(0, 0);
     ovCtx.lineWidth = 1;
     // X axis (horizontal) — blue
     ovCtx.strokeStyle = 'rgba(80,140,255,0.55)';
@@ -4291,13 +4338,13 @@ function drawInspect() {
       ovCtx.textAlign = 'center';
       for (let xw = x0M; xw <= xMax + MAJOR; xw += MAJOR) {
         if (Math.abs(xw) < MAJOR * 0.01) continue;
-        const [sx] = w2s(xw, 0);
+        const [sx] = OV.w2s(xw, 0);
         ovCtx.fillText(fmt(xw), sx, Math.min(ov.height - 3, Math.max(11, oy - 3)));
       }
       ovCtx.textAlign = 'left';
       for (let yw = y0M; yw <= yMax + MAJOR; yw += MAJOR) {
         if (Math.abs(yw) < MAJOR * 0.01) continue;
-        const [, sy] = w2s(0, yw);
+        const [, sy] = OV.w2s(0, yw);
         ovCtx.fillText(fmt(yw), Math.min(ov.width - 20, Math.max(2, ox + 3)), sy + 9);
       }
     }
@@ -4459,16 +4506,13 @@ function drawInspect() {
 
   ecs.nodes.forEach((n, i) => {
     if (!n.active) return;
-    const isSel = i === ecs.listCursor;
-    const isDrag = (draggingNode === n);
-    const isHover = (hoveredNode === n && !isSel);
-    const col = isSel ? '#ef4444' : isHover ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)';
-    ovCtx.strokeStyle = col; ovCtx.lineWidth = isSel ? 1.5 : isHover ? 1.2 : 0.75;
-    ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = col;
+    const vis = OV.nodeVisuals(n);
+    ovCtx.strokeStyle = vis.col; ovCtx.lineWidth = vis.lw;
+    ovCtx.font = '10px Menlo,monospace'; ovCtx.fillStyle = vis.col;
 
     // hover ring
-    if (isHover) {
-      const [hx, hy] = w2s(n.props.x, n.props.y);
+    if (vis.isHover) {
+      const [hx, hy] = OV.w2s(n.props.x, n.props.y);
       ovCtx.save();
       ovCtx.setLineDash([3, 3]);
       ovCtx.lineWidth = 1.0;
@@ -4483,8 +4527,8 @@ function drawInspect() {
     }
 
     // subtle drag highlight (center halo)
-    if (isDrag) {
-      const [hx, hy] = w2s(n.props.x, n.props.y);
+    if (vis.isDrag) {
+      const [hx, hy] = OV.w2s(n.props.x, n.props.y);
       ovCtx.save();
       ovCtx.setLineDash([]);
       ovCtx.lineWidth = 1.0;
@@ -4496,8 +4540,8 @@ function drawInspect() {
 
     // innate limit N-gon overlay (TPX)
     if (n.type === 'tpx' && (n.props.iShape||0) > 0) {
-      const [cx, cy] = w2s(n.props.x, n.props.y);
-      const r = w2sr(n.props.iLimitA || 0.5);
+      const [cx, cy] = OV.w2s(n.props.x, n.props.y);
+      const r = OV.w2sr(n.props.iLimitA || 0.5);
       const shape = n.props.iShape;
       ovCtx.setLineDash([4, 4]);
       ovCtx.beginPath();
@@ -4518,13 +4562,17 @@ function drawInspect() {
     }
 
     if (n.type === 'tpx') {
-      const [ex,ey] = w2s(n.props.x, n.props.y);
-      const sz = isSel ? 8 : 5;
+      const [ex,ey] = OV.w2s(n.props.x, n.props.y);
+      const sz = vis.isSel ? 8 : 5;
       ovCtx.beginPath(); ovCtx.moveTo(ex-sz,ey-sz); ovCtx.lineTo(ex+sz,ey+sz); ovCtx.moveTo(ex+sz,ey-sz); ovCtx.lineTo(ex-sz,ey+sz); ovCtx.stroke();
       const hRad = n.props.head * Math.PI/180;
       ovCtx.beginPath(); ovCtx.moveTo(ex,ey); ovCtx.lineTo(ex+Math.cos(hRad)*20, ey-Math.sin(hRad)*20); ovCtx.stroke();
-      if (isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, ex+10, ey-8);
+      if (vis.isSel) ovCtx.fillText(getDisplayId(n)+' '+n.name, ex+10, ey-8);
     }
+
+    // ── Hooki dyskietek: własne rysowniki per typ ──────────────────
+    const drawerFn = OV.getDrawers().get(n.type);
+    if (drawerFn) drawerFn(ovCtx, n, vis);
   });
   if (scR !== 0) ovCtx.restore();
 }
@@ -4944,6 +4992,21 @@ function pickNodeAtScreen(sx, sy) {
   const ly = sy - rect.top;
   const asp = canvas.width / canvas.height;
 
+  // najpierw fieldy / bitmapy — klik w obrębie helpera/obrazka
+  for (let i = ecs.nodes.length - 1; i >= 0; i--) {
+    const n = ecs.nodes[i];
+    if (n.type !== 'bmp' || !n.active) continue;
+    const g = OV.bmpGeom(n, rect.width, rect.height);
+    if (!g) continue;
+    const rot = -g.rot; // odwrotna rotacja: ekran → lokalny układ BMP
+    const dx = lx - g.cx, dy = ly - g.cy;
+    const rx = dx * Math.cos(rot) - dy * Math.sin(rot);
+    const ry = dx * Math.sin(rot) + dy * Math.cos(rot);
+    const pad = 12;
+    if (Math.abs(rx) <= g.w/2 + pad && Math.abs(ry) <= g.h/2 + pad) return n;
+  }
+
+  // potem TPX najbliżej punktu ekranowego, w promieniu PICK_RADIUS_PX
   let best = null, bestDist = PICK_RADIUS_PX;
   for (const n of ecs.nodes) {
     if (n.type !== 'tpx' || !n.active) continue;
@@ -4952,10 +5015,7 @@ function pickNodeAtScreen(sx, sy) {
     const dist = Math.sqrt((lx - nx)**2 + (ly - ny)**2);
     if (dist < bestDist) { bestDist = dist; best = n; }
   }
-  if (best) return best;
-
-  const hit = getFieldHitAtScreen(sx, sy);
-  return hit ? hit.node : null;
+  return best;
 }
 
 function clientToWorld(e) {
@@ -4977,7 +5037,7 @@ canvas.addEventListener("pointerdown", e => {
   updateMouseWorldFromEvent(e);
   lastX = e.clientX; lastY = e.clientY;
 
-  if (e.button === 1) {
+  if (e.button === 1) { // middle mouse → pan
     isPanning = true;
     canvas.style.cursor = 'grab';
     e.preventDefault();
@@ -4985,52 +5045,21 @@ canvas.addEventListener("pointerdown", e => {
   }
 
   if (e.button === 0) {
-    const fieldHit = getFieldHitAtScreen(e.clientX, e.clientY);
-    activeFieldHit = fieldHit;
     const picked = pickNodeAtScreen(e.clientX, e.clientY);
     const selNode = ecs.nodes[ecs.listCursor];
 
     if (picked && picked !== selNode) {
+      // kliknięto inny node — select bez przesuwania
       ecs.listCursor = ecs.nodes.indexOf(picked);
       renderUI();
-      drawBitmaps(); drawInspect();
+      OV.redraw();
       e.preventDefault();
       return;
     }
 
-    if (selNode?.type === 'bmp' && fieldHit && fieldHit.node === selNode) {
-      draggingNode = selNode;
-      dragMode = fieldHit.part === 'corner' ? 'resize' : 'move';
-      dragHandle = fieldHit.handle || null;
-      snapshot();
-      dragMoved = false;
-      dragHistoryLastTs = performance.now();
-      if (dragMode === 'move') {
-        const { wx, wy } = clientToWorld(e);
-        dragHistoryLastX = wx;
-        dragHistoryLastY = wy;
-        selNode.props.x = wx;
-        selNode.props.y = wy;
-      } else {
-        const rect = canvas.getBoundingClientRect();
-        const g = getFieldScreenGeomForHit(selNode, rect.width, rect.height);
-        dragStartScale = selNode.props.scale || 1;
-        dragStartRadius = g ? Math.max(1, Math.hypot(fieldHit.rx, fieldHit.ry)) : 1;
-        dragHistoryLastX = dragStartScale;
-        dragHistoryLastY = 0;
-      }
-      markShapesDirty();
-      syncECS(true);
-      renderUI();
-      drawBitmaps(); drawInspect();
-      e.preventDefault();
-      return;
-    }
-
+    // drag aktywnego noda (dotychczasowe zachowanie)
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
       draggingNode = selNode;
-      dragMode = 'move';
-      dragHandle = null;
       const { wx, wy } = clientToWorld(e);
       snapshot();
       dragMoved = false;
@@ -5039,10 +5068,9 @@ canvas.addEventListener("pointerdown", e => {
       dragHistoryLastY = wy;
       selNode.props.x = wx;
       selNode.props.y = wy;
-      if (selNode.type === 'bmp') markShapesDirty();
       syncECS(true);
       renderUI();
-      drawBitmaps(); drawInspect();
+      OV.redraw();
       e.preventDefault();
       return;
     }
@@ -5052,19 +5080,16 @@ canvas.addEventListener("pointerdown", e => {
 window.addEventListener("pointerup", e => {
   if (draggingNode && dragMoved) snapshot();
   draggingNode = null;
-  dragMode = null;
-  dragHandle = null;
   dragMoved = false;
   dragHistoryLastTs = 0;
   dragHistoryLastX = null;
   dragHistoryLastY = null;
   if (isPanning) { isPanning=false; canvas.style.cursor='crosshair'; }
-  drawBitmaps(); drawInspect();
+  OV.redraw();
 });
 
 canvas.addEventListener("pointermove", e => {
   updateMouseWorldFromEvent(e);
-  activeFieldHit = getFieldHitAtScreen(e.clientX, e.clientY);
   if (isPanning) {
     const asp = canvas.width / canvas.height;
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
@@ -5072,54 +5097,36 @@ canvas.addEventListener("pointermove", e => {
     lastX = e.clientX; lastY = e.clientY;
     markShapesDirty();
     syncECS(false);
-    drawBitmaps(); drawInspect();
+    OV.redraw();
     return;
   }
 
   if (draggingNode && (e.buttons & 1)) {
+    const { wx, wy } = clientToWorld(e);
+    draggingNode.props.x = wx;
+    draggingNode.props.y = wy;
     dragMoved = true;
     const now = performance.now();
-    if (dragMode === 'resize' && draggingNode.type === 'bmp') {
-      const rect = canvas.getBoundingClientRect();
-      const g = getFieldScreenGeomForHit(draggingNode, rect.width, rect.height);
-      if (g) {
-        const lx = e.clientX - rect.left - g.cx;
-        const ly = e.clientY - rect.top - g.cy;
-        const rx = lx * Math.cos(g.rot) - ly * Math.sin(g.rot);
-        const ry = lx * Math.sin(g.rot) + ly * Math.cos(g.rot);
-        const r = Math.max(1, Math.hypot(rx, ry));
-        const newScale = Math.max(0.02, dragStartScale * (r / Math.max(1, dragStartRadius)));
-        draggingNode.props.scale = newScale;
-        if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && Math.abs(newScale - (dragHistoryLastX ?? newScale)) > 0.002) {
-          snapshot();
-          dragHistoryLastTs = now;
-          dragHistoryLastX = newScale;
-        }
-      }
-    } else {
-      const { wx, wy } = clientToWorld(e);
-      draggingNode.props.x = wx;
-      draggingNode.props.y = wy;
-      const dxh = dragHistoryLastX == null ? 999 : Math.abs(wx - dragHistoryLastX);
-      const dyh = dragHistoryLastY == null ? 999 : Math.abs(wy - dragHistoryLastY);
-      if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && (dxh > 0.0005 || dyh > 0.0005)) {
-        snapshot();
-        dragHistoryLastTs = now;
-        dragHistoryLastX = wx;
-        dragHistoryLastY = wy;
-      }
+    const dxh = dragHistoryLastX == null ? 999 : Math.abs(wx - dragHistoryLastX);
+    const dyh = dragHistoryLastY == null ? 999 : Math.abs(wy - dragHistoryLastY);
+    if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && (dxh > 0.0005 || dyh > 0.0005)) {
+      snapshot();
+      dragHistoryLastTs = now;
+      dragHistoryLastX = wx;
+      dragHistoryLastY = wy;
     }
     syncECS(true);
     if (draggingNode.type === 'bmp') markShapesDirty();
     renderUI();
-    drawBitmaps(); drawInspect();
+    OV.redraw();
   } else {
+    // hover — zmień kursor i highlight
     const picked = pickNodeAtScreen(e.clientX, e.clientY);
-    if (picked !== hoveredNode) hoveredNode = picked;
-    if (activeFieldHit?.part === 'corner') canvas.style.cursor = 'nwse-resize';
-    else if (activeFieldHit?.part === 'center' || picked) canvas.style.cursor = 'pointer';
-    else canvas.style.cursor = 'crosshair';
-    drawBitmaps(); drawInspect();
+    if (picked !== hoveredNode) {
+      hoveredNode = picked;
+      canvas.style.cursor = picked ? 'pointer' : 'crosshair';
+      OV.redraw();
+    }
   }
 
   lastX = e.clientX; lastY = e.clientY;
@@ -5869,7 +5876,7 @@ function loop() {
   if (simChanged) {
     syncECS(true);
     renderUI();
-    drawBitmaps(); drawInspect();
+    OV.redraw();
   }
 
   if (canvas.width !== accTex.width || canvas.height !== accTex.height) { recreateAcc(); updatePres(); state.redrawAll=true; }
@@ -5987,7 +5994,7 @@ pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
       gradReadBuf.mapAsync(GPUMapMode.READ).then(() => {
         gradCpuData = new Float32Array(gradReadBuf.getMappedRange().slice(0));
         gradReadBuf.unmap();
-        if (state.showGrid) drawBitmaps(); drawInspect();
+        if (state.showGrid) OV.redraw();
       });
     }
 
@@ -6007,6 +6014,9 @@ window.TLX_API = {
   // DOM
   get canvas() { return canvas; },
   get ov()     { return ov; },
+
+  // Overlay system — dyskietki mogą rysować własne helpery i używać transformacji
+  get OV()     { return OV; },
 
   // Live references (nie kopie)
   get ecs()      { return ecs; },
