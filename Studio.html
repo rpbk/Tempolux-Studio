@@ -1248,6 +1248,128 @@ function getRenderableFieldNodes() {
 function getFieldAsset(n) {
   return n ? fieldAssetStore[n.sourceId || n.id] : null;
 }
+function hasActiveFieldMaps() {
+  return getActiveFieldNodes().some(n => {
+    const entry = getFieldAsset(n);
+    return !!(entry && entry.canvas);
+  });
+}
+function invalidateFieldAsset(sourceId, opts = {}) {
+  const entry = fieldAssetStore[sourceId];
+  if (entry) {
+    entry._grayCache = null;
+    entry._grayCacheW = 0;
+    entry._grayCacheH = 0;
+    entry._sampleCtx = null;
+  }
+  if (opts.redraw !== false) {
+    markShapesDirty();
+    drawBitmaps();
+    syncECS(true);
+    renderUI();
+  }
+}
+function makeGrayCanvasFromImage(img) {
+  const bw = img.naturalWidth || img.width;
+  const bh = img.naturalHeight || img.height;
+  const bc = document.createElement('canvas');
+  bc.width = bw; bc.height = bh;
+  const bctx = bc.getContext('2d', { willReadFrequently: true });
+  bctx.drawImage(img, 0, 0);
+  const idata = bctx.getImageData(0, 0, bw, bh);
+  const d = idata.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = Math.round(d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114);
+    d[i] = d[i+1] = d[i+2] = g;
+  }
+  bctx.putImageData(idata, 0, 0);
+  return bc;
+}
+function setFieldAssetCanvas(nodeOrSourceId, canvasLike, meta = {}) {
+  const sourceId = typeof nodeOrSourceId === 'string' ? nodeOrSourceId : (nodeOrSourceId?.sourceId || nodeOrSourceId?.id);
+  const node = typeof nodeOrSourceId === 'string' ? ecs.nodes.find(n => (n.sourceId || n.id) === sourceId) : nodeOrSourceId;
+  if (!sourceId || !canvasLike) return null;
+  const bc = (canvasLike instanceof HTMLCanvasElement) ? canvasLike : makeGrayCanvasFromImage(canvasLike);
+  const aspect = bc.width / Math.max(1, bc.height);
+  const wWorld = meta.wWorld ?? (aspect >= 1 ? 1 : aspect);
+  const hWorld = meta.hWorld ?? (aspect >= 1 ? 1/aspect : 1);
+  const prev = fieldAssetStore[sourceId] || {};
+  fieldAssetStore[sourceId] = {
+    ...prev,
+    canvas: bc,
+    wWorld,
+    hWorld,
+    sourceId,
+    name: meta.name ?? prev.name ?? node?.name ?? sourceId,
+    fileName: meta.fileName ?? prev.fileName ?? meta.name ?? null,
+    _grayCache: null,
+    _grayCacheW: 0,
+    _grayCacheH: 0,
+    _sampleCtx: null,
+  };
+  invalidateFieldAsset(sourceId, { redraw:false });
+  return fieldAssetStore[sourceId];
+}
+function chooseImageFile(onFile) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.onchange = e => {
+    const file = e.target.files && e.target.files[0];
+    document.body.removeChild(input);
+    if (file) onFile(file);
+  };
+  input.click();
+}
+function loadBitmapFileIntoNode(file, node = null) {
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const bc = makeGrayCanvasFromImage(img);
+      if (node) {
+        snapshot();
+        ensureFieldNodeProps(node);
+        setFieldAssetCanvas(node, bc, { name:file.name, fileName:file.name });
+        if (!node.name || /^bitmapa\s+\d+$/i.test(node.name)) node.name = file.name.replace(/\.[^.]+$/, '') || node.name;
+      } else {
+        snapshot();
+        const id = newId();
+        const count = ecs.nodes.filter(n => n.type === 'bmp').length + 1;
+        const newNode = {
+          id, type:'bmp', active:true, visible:true,
+          sourceId:id, sampleMode:'signedGray', effectMode:'bitmapMode', strength:1,
+          name: file.name.replace(/\.[^.]+$/, '') || ('bitmapa ' + count),
+          props: { x: -state.panX, y: -state.panY, rotation:0, scale:1 },
+          lock:{}, dyn:{ vx:0, vy:0 }
+        };
+        ecs.nodes.push(newNode);
+        ecs.listCursor = ecs.nodes.length - 1;
+        ecs.ui.stack = [];
+        ecs.ui.cursor = 0;
+        setFieldAssetCanvas(newNode, bc, { name:file.name, fileName:file.name });
+      }
+      markShapesDirty();
+      drawBitmaps();
+      syncECS(true);
+      renderUI();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    alert('Nie udało się wczytać bitmapy.');
+  };
+  img.src = url;
+}
+function reloadBitmapForNode(node) {
+  if (!node || node.type !== 'bmp') return;
+  chooseImageFile(file => loadBitmapFileIntoNode(file, node));
+}
 function signedGray01ToSigned(v01) {
   return clamp(v01 * 2 - 1, -1, 1);
 }
@@ -2398,6 +2520,7 @@ function tlxRegisterUiArchitecture() {
         { type:'header', label:'próbkowanie', value:()=> (state.fieldResMode===0 ? 'kamera' : `świat ${(+state.fieldWorldSpan).toFixed(2)}wu`) },
         { type:'number', key:'g', label:'siła pola',
           get:()=>+(n.strength??1).toFixed(3), set:v=>{ n.strength=Math.max(0, v); markShapesDirty(); syncECS(true); renderUI(); }, step:0.01 },
+        { type:'action', key:'/', label:'PRZEŁADUJ obraz', value:(entry && entry.fileName) ? entry.fileName : '', noLR:true, act:'reloadCurrentBitmap', _isButton:true },
         { type:'action', key:'Delete', label:'USUŃ bitmapę', value:'', noLR:true, act:'deleteCurrentNode', _isButton:true },
       ];
     }
@@ -3130,8 +3253,13 @@ function importTpx(cfg) {
         const iTo   = (ic.to < 0) ? iMax : Math.min(ic.to, iMax);
         const slice = payload.history.slice(Math.min(iFrom,iTo), Math.max(iFrom,iTo) + 1);
         history.length = 0;
+        Object.keys(fieldAssetStore).forEach(k => delete fieldAssetStore[k]);
         slice.forEach(s => history.push(s));
         historyRestore(slice.length - 1);
+        const restoredBmps = ecs.nodes.filter(n => n.type === 'bmp').length;
+        if (restoredBmps > 0) {
+          alert(`Zaimportowano scenę. Pola/bitmapy: ${restoredBmps}. Obrazy trzeba podpiąć ponownie przez „PRZEŁADUJ obraz” na każdym fieldzie.`);
+        }
       } catch(err) { alert('Błąd importu: ' + err.message); }
     };
     reader.readAsText(file);
@@ -3202,60 +3330,9 @@ function addNode(type) {
 }
 
 function addBitmap() {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'image/*';
-  input.style.display = 'none';
-  document.body.appendChild(input);
-  input.onchange = e => {
-    const file = e.target.files[0];
-    document.body.removeChild(input);
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      // konwertuj do skali szarości
-      const bw = img.naturalWidth, bh = img.naturalHeight;
-      const bc = document.createElement('canvas');
-      bc.width = bw; bc.height = bh;
-      const bctx = bc.getContext('2d');
-      bctx.drawImage(img, 0, 0);
-      const idata = bctx.getImageData(0, 0, bw, bh);
-      const d = idata.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const g = Math.round(d[i]*0.299 + d[i+1]*0.587 + d[i+2]*0.114);
-        d[i] = d[i+1] = d[i+2] = g;
-      }
-      bctx.putImageData(idata, 0, 0);
-      const aspect = bw / bh;
-      const wWorld = aspect >= 1 ? 1 : aspect;
-      const hWorld = aspect >= 1 ? 1/aspect : 1;
-
-      snapshot();
-      const id = newId();
-      const count = ecs.nodes.filter(n => n.type === 'bmp').length + 1;
-      const node = {
-        id, type:'bmp', active:true, visible:true,
-        sourceId:id, sampleMode:'signedGray', effectMode:'bitmapMode', strength:1,
-        name: file.name.replace(/\.[^.]+$/, '') || ('bitmapa ' + count),
-        props: { x: -state.panX, y: -state.panY, rotation:0, scale:1 },
-        lock:{}, dyn:{ vx:0, vy:0 }
-      };
-      fieldAssetStore[id] = { canvas: bc, wWorld, hWorld, sourceId:id, name:file.name };
-      ecs.nodes.push(node);
-      ecs.listCursor = ecs.nodes.length - 1;
-      ecs.ui.stack = [];
-      ecs.ui.cursor = 0;
-      syncECS(false);
-      markShapesDirty();
-      drawBitmaps();
-      renderUI();
-    };
-    img.src = url;
-  };
-  input.oncancel = () => { try { document.body.removeChild(input); } catch(e){} };
-  input.click();
+  chooseImageFile(file => loadBitmapFileIntoNode(file, null));
 }
+
 function deleteNode(index) {
   if (index < 0 || index >= ecs.nodes.length) return;
   snapshot();
@@ -3782,6 +3859,7 @@ const ACTIONS = {
   noop:        ()  => {},
   addNode:     (r) => addNode(r.nodeType),
   addBitmap:   ()  => addBitmap(),
+  reloadCurrentBitmap: () => { const n = ecs.nodes[ecs.listCursor]; if (n?.type === 'bmp') reloadBitmapForNode(n); },
   deleteCurrentNode: () => { const idx = ecs.listCursor; deleteNode(idx); },
   loadDiskette:()  => loadDiskette(),
   ejectDiskette:() => ejectDiskette(),
@@ -4990,7 +5068,14 @@ function uploadShapeTex() {
   const map = getFieldSampleMapping();
   const pxPerUnitX = map.zoom / map.asp * SHAPE_RES / 2;
   const pxPerUnitY = map.zoom * SHAPE_RES / 2;
-  const activeBmps = getActiveFieldNodes().filter(n => getFieldAsset(n));
+  const activeBmps = getActiveFieldNodes().filter(n => {
+    const entry = getFieldAsset(n);
+    return !!(entry && entry.canvas);
+  });
+  if (!activeBmps.length) {
+    shapeCtx.fillStyle = 'rgb(128,128,128)';
+    shapeCtx.fillRect(0, 0, SHAPE_RES, SHAPE_RES);
+  }
   for (const n of activeBmps) {
     ensureFieldNodeProps(n);
     const entry = getFieldAsset(n);
@@ -5475,8 +5560,10 @@ function reinitGPU(newMaxPts) {
 // UNIFORMS
 // ══════════════════════════════════════════════════════════════════════
 function updateUniforms(baseWord) {
+  const hasBmpMaps = hasActiveFieldMaps();
+  const effectiveShapeStr = hasBmpMaps ? (state.shapeStr||0) : 0;
   uArr[0]=state.panX; uArr[1]=state.panY; uArr[2]=state.zoom; uArr[3]=canvas.width/canvas.height;
-  uArr[4]=state.bgMode; uArr[5]=state.shapeStr||0; uArr[6]=state.bitmapMode||0; uArr[7]=baseWord;
+  uArr[4]=state.bgMode; uArr[5]=effectiveShapeStr; uArr[6]=state.bitmapMode||0; uArr[7]=baseWord;
   uArr[8]=state.bgCol[0]; uArr[9]=state.bgCol[1]; uArr[10]=state.bgCol[2]; uArr[11]=state.sceneRot*Math.PI/180;
   uArr[12]=state.fieldStr||0;       // g4.x — gradient field strength
   uArr[13]=state.gravMode||0;       // g4.y — tryb grawitacji
