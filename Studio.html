@@ -1669,7 +1669,7 @@ const lists = {
   expFps:    ['12', '24', '30', '60'],
   expFrames: ['16', '32', '64', '128'],
   relType:['Naturalna', 'Przeciwna', 'Brak'],
-  bitmapMode:['Kierunek', 'Limit', 'Temperatura', 'Krok', 'Kąt'],
+  bitmapMode:['Kierunek', 'Gęstość', 'Elektrograw', 'Krok', 'Kąt', 'Odbicie'],
   fieldResMode:['Kamera', 'Świat'],
 };
 
@@ -2017,7 +2017,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
-      id:'scene.fieldStr', key:'fieldStr', label:'temperatura', valueType:'number',
+      id:'scene.fieldStr', key:'fieldStr', label:'elektrograw', valueType:'number',
       hotkeys:{ key2:['[',']'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
       read: ctx => ctx.scene.fieldStr,
       write: (ctx, v) => { ctx.scene.fieldStr = +v.toFixed(3); syncECS(true); },
@@ -4423,7 +4423,7 @@ function drawInspect() {
     ovCtx.save();
     ovCtx.font = '10px Menlo,monospace';
     ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
-    ovCtx.fillText(`temperatura · pole ${state.fieldStr.toFixed(2)}`, 6, ov.height - 6);
+    ovCtx.fillText(`elektrograw · pole ${state.fieldStr.toFixed(2)}`, 6, ov.height - 6);
     ovCtx.restore();
   }
 
@@ -5353,6 +5353,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       let sb=textureLoad(shapeTexIn, vec2<i32>(i32(sgxi), i32(sgyi)), 0).r;
       bmpBright=sb;
       if(bmpMode==0u){
+        // Kierunek: gradient jasności obraca głowicę w stronę "stoku"
         let slen=length(sv);
         if(slen>0.001){
           // B2 FIX: neguj sv.y — Sobel liczy w tex-space (Y w dół), świat ma Y w górę
@@ -5361,7 +5362,19 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
           head+=sdif*sStr;
         }
       } else if(bmpMode==4u){
+        // Kąt: jasność dodaje się bezpośrednio do kąta głowicy
         head += (sb - 0.5) * 2.0 * sStr;
+      } else if(bmpMode==5u){
+        // Odbicie: jasność = % odbicia (białe=100% jak ściana n-gona, czarne=free)
+        // gradient daje normalną powierzchni; blend kąta bez potrzeby sb_prev
+        let slen=length(sv);
+        if(slen>0.001){
+          let normalAngle=atan2(-sv.y,sv.x);
+          let reflectedHead=2.0*normalAngle-head;
+          var hDif=reflectedHead-head;
+          hDif-=6.2831853*floor(hDif/6.2831853+0.5);
+          head+=hDif*clamp(bmpBright*sStr,0.0,1.0);
+        }
       }
     }
     for(var j=0u;j<${MAX_CH}u;j++){
