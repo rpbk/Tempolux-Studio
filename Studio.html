@@ -1267,17 +1267,24 @@ const OV = (() => {
     ensureFieldNodeProps(n);
     const entry = getFieldAsset(n);
     if (!entry?.canvas) return null;
-    // Overlay zawsze w przestrzeni kamery (screen coords).
-    // KAMERA: x/y to offset od srodka ekranu — bitmapa przylepiona do widoku.
-    // SWIAT: x/y to absolutne koordynaty — rzutujemy przez kamere jak kazdy inny node.
+    // KAMERA: bitmapa przylepiona do ekranu — pozycja i rozmiar zoom-niezalezne.
+    //   x/y w jednostkach swiata przy zoom=1, bezposrednio w space ekranu.
+    // SWIAT: standardowe rzutowanie przez kamere.
     const asp = canvas.width / canvas.height;
-    const pxX = state.zoom / asp * targetW / 2;
-    const pxY = state.zoom * targetH / 2;
     const isKamera = (state.fieldResMode|0) === 0;
-    const wx = isKamera ? (-state.panX + (n.props.x || 0)) : (n.props.x || 0);
-    const wy = isKamera ? (-state.panY + (n.props.y || 0)) : (n.props.y || 0);
-    const cx = ((wx + state.panX) * state.zoom / asp + 1) / 2 * targetW;
-    const cy = (1 - (wy + state.panY) * state.zoom) / 2 * targetH;
+    let cx, cy, pxX, pxY;
+    if (isKamera) {
+      // screen-fixed: zoom=1 dla pozycji i rozmiaru
+      pxX = targetW / asp / 2;
+      pxY = targetH / 2;
+      cx = ((n.props.x || 0) / asp * 0.5 + 0.5) * targetW;
+      cy = (0.5 - (n.props.y || 0) * 0.5) * targetH;
+    } else {
+      pxX = state.zoom / asp * targetW / 2;
+      pxY = state.zoom * targetH / 2;
+      cx = ((( n.props.x || 0) + state.panX) * state.zoom / asp + 1) / 2 * targetW;
+      cy = (1 - ((n.props.y || 0) + state.panY) * state.zoom) / 2 * targetH;
+    }
     return {
       cx, cy,
       w:   entry.wWorld * (n.props.scale || 1) * pxX,
@@ -5238,14 +5245,24 @@ function uploadShapeTex() {
     const entry = getFieldAsset(n);
     if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
-    // KAMERA: x/y to offset od srodka widoku — bitmapa przyklejona do kamery.
-    // SWIAT: x/y to absolutne koordynaty w swiecie.
     const rawX = n.props.x || 0, rawY = n.props.y || 0;
-    const tx = (map.mode === 0) ? (-map.panX + rawX) : rawX;
-    const ty = (map.mode === 0) ? (-map.panY + rawY) : rawY;
-    const [cx, cy] = worldToTex(tx, ty);
-    const w = entry.wWorld * sc * pxPerUnitX;
-    const h = entry.hWorld * sc * pxPerUnitY;
+    let bx, by, bw, bh;
+    if (map.mode === 0) {
+      // KAMERA: pozycja i rozmiar zoom-niezalezne — bitmapa przylepiona do ekranu.
+      // x/y w jednostkach swiata przy zoom=1 (1 unit = polowa wysokosci ekranu).
+      // Obliczamy bezposrednio w tex-space zeby zoom nie mnozylo offsetu.
+      bx = (rawX / map.asp * 0.5 + 0.5) * SHAPE_RES;
+      by = (0.5 - rawY * 0.5) * SHAPE_RES;
+      bw = entry.wWorld * sc * (SHAPE_RES / map.asp / 2);
+      bh = entry.hWorld * sc * (SHAPE_RES / 2);
+    } else {
+      // SWIAT: normalne rzutowanie przez mape pola
+      const coords = worldToTex(rawX, rawY);
+      bx = coords[0]; by = coords[1];
+      bw = entry.wWorld * sc * pxPerUnitX;
+      bh = entry.hWorld * sc * pxPerUnitY;
+    }
+    const cx = bx, cy = by, w = bw, h = bh;
     if (w <= 0 || h <= 0) continue;
     const rot = (n.props.rotation || 0) * Math.PI / 180;
     shapeCtx.save();
