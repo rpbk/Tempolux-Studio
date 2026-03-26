@@ -1267,13 +1267,14 @@ const OV = (() => {
     ensureFieldNodeProps(n);
     const entry = getFieldAsset(n);
     if (!entry?.canvas) return null;
-    // B1 FIX: use getFieldSampleMapping() — spójne z uploadShapeTex i GPU shaderem
-    // Bez tego, przy fieldResMode=1 overlay i GPU-field wskazywały różne miejsca w świecie.
-    const map = getFieldSampleMapping();
-    const pxX = map.zoom / map.asp * targetW / 2;
-    const pxY = map.zoom * targetH / 2;
-    const cx = ((n.props.x + map.panX) * map.zoom / map.asp + 1) / 2 * targetW;
-    const cy = (1 - (n.props.y + map.panY) * map.zoom) / 2 * targetH;
+    // Overlay używa ZAWSZE kamery — pokazuje gdzie bitmapa jest widoczna na ekranie.
+    // GPU-field (uploadShapeTex + shader) używa getFieldSampleMapping() niezależnie.
+    // To dwa różne układy i celowo — nie muszą mieć tego samego zooma.
+    const asp = canvas.width / canvas.height;
+    const pxX = state.zoom / asp * targetW / 2;
+    const pxY = state.zoom * targetH / 2;
+    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * targetW;
+    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * targetH;
     return {
       cx, cy,
       w:   entry.wWorld * (n.props.scale || 1) * pxX,
@@ -2038,7 +2039,7 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
-      id:'scene.fieldResMode', key:'fieldResMode', label:'rozdz. pola', valueType:'list',
+      id:'scene.fieldResMode', key:'fieldResMode', label:'zakotwienie', valueType:'list',
       group:'scene.render', order:154, options: lists.fieldResMode,
       read: ctx => ctx.scene.fieldResMode || 0,
       write: (ctx, v) => { ctx.scene.fieldResMode = v|0; markShapesDirty(); syncECS(true); drawBitmaps(); },
@@ -5099,7 +5100,8 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
-    markShapesDirty();
+    // Świat (mode 1): pole nie zależy od kamery — markShapesDirty tylko w trybie Kamera
+    if ((state.fieldResMode|0) === 0) markShapesDirty();
     syncECS(false);
     OV.redraw();
     return;
@@ -5153,7 +5155,8 @@ canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
-  markShapesDirty();
+  // Świat (mode 1): pole nie zależy od zooma kamery
+  if ((state.fieldResMode|0) === 0) markShapesDirty();
   syncECS(false); renderUI();
 }, { passive:false });
 
