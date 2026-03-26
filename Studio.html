@@ -5184,10 +5184,22 @@ const shapeCtx = shapeCanvas.getContext('2d', { willReadFrequently: true });
 function getFieldSampleMapping() {
   const asp = canvas.width / Math.max(1, canvas.height);
   if ((state.fieldResMode|0) === 1) {
+    // SWIAT: staly rozmiar okna pola w jednostkach swiata, wysrodkowany na centroidzie
+    // aktywnych bitmap. panX=-cx zeby u=(wx+panX)*...+0.5 dalo u=0.5 przy wx=cx.
+    // Bez tego okno bylo zawsze przy (0,0) — czasteczki z ujemnych x wypadaly poza
+    // pole i dostawaly wartosc z krawedzi tekstury (clamp edge artefakt).
     const spanY = Math.max(0.25, +(state.fieldWorldSpan || 2));
     const zoom = 2 / spanY;
-    return { mode:1, panX:0, panY:0, zoom, asp, spanY, spanX: spanY * asp };
+    let cx = 0, cy = 0;
+    const active = getActiveFieldNodes().filter(n => getFieldAsset(n) && getFieldAsset(n).canvas);
+    if (active.length > 0) {
+      for (const n of active) { cx += n.props.x || 0; cy += n.props.y || 0; }
+      cx /= active.length; cy /= active.length;
+    }
+    return { mode:1, panX:-cx, panY:-cy, zoom, asp, spanY, spanX: spanY * asp };
   }
+  // KAMERA: okno pola = dokladnie to co widzi kamera. Bitmapa w pozycji swiata
+  // jest w tym samym miejscu co na ekranie.
   return { mode:0, panX:state.panX, panY:state.panY, zoom:state.zoom, asp, spanY: 2 / Math.max(1e-6, state.zoom), spanX: 2 * asp / Math.max(1e-6, state.zoom) };
 }
 
