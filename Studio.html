@@ -1267,11 +1267,13 @@ const OV = (() => {
     ensureFieldNodeProps(n);
     const entry = getFieldAsset(n);
     if (!entry?.canvas) return null;
-    const asp = canvas.width / canvas.height;
-    const pxX = state.zoom / asp * targetW / 2;
-    const pxY = state.zoom * targetH / 2;
-    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * targetW;
-    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * targetH;
+    // B1 FIX: use getFieldSampleMapping() — spójne z uploadShapeTex i GPU shaderem
+    // Bez tego, przy fieldResMode=1 overlay i GPU-field wskazywały różne miejsca w świecie.
+    const map = getFieldSampleMapping();
+    const pxX = map.zoom / map.asp * targetW / 2;
+    const pxY = map.zoom * targetH / 2;
+    const cx = ((n.props.x + map.panX) * map.zoom / map.asp + 1) / 2 * targetW;
+    const cy = (1 - (n.props.y + map.panY) * map.zoom) / 2 * targetH;
     return {
       cx, cy,
       w:   entry.wWorld * (n.props.scale || 1) * pxX,
@@ -1474,7 +1476,9 @@ function sampleField(node, worldX, worldY) {
   if (lx < -halfW || lx > halfW || ly < -halfH || ly > halfH) return null;
 
   const u = (lx + halfW) / Math.max(1e-9, halfW * 2);
-  const v = (ly + halfH) / Math.max(1e-9, halfH * 2);
+  // B3 FIX: neguj v — GPU rysuje bitmapę z Y w dół (top=0), sampleField musi to samo.
+  // Bez tego: ly=+halfH (góra świata) → v=1 → py=dół obrazu, odwrotnie niż GPU.
+  const v = 1 - (ly + halfH) / Math.max(1e-9, halfH * 2);
   const px = clamp(Math.floor(u * entry.canvas.width), 0, entry.canvas.width - 1);
   const py = clamp(Math.floor(v * entry.canvas.height), 0, entry.canvas.height - 1);
 
@@ -5221,6 +5225,8 @@ function uploadShapeTex() {
     if (w <= 0 || h <= 0) continue;
     const rot = (n.props.rotation || 0) * Math.PI / 180;
     shapeCtx.save();
+    // D1 FIX: n.strength kontroluje wpływ tej bitmapy na pole — był zapisywany ale ignorowany
+    shapeCtx.globalAlpha = Math.max(0, Math.min(1, n.strength ?? 1));
     shapeCtx.translate(cx, cy);
     shapeCtx.rotate(rot);
     shapeCtx.drawImage(entry.canvas, -w/2, -h/2, w, h);
@@ -5349,7 +5355,8 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       if(bmpMode==0u){
         let slen=length(sv);
         if(slen>0.001){
-          var sAngle=atan2(sv.y,sv.x);
+          // B2 FIX: neguj sv.y — Sobel liczy w tex-space (Y w dół), świat ma Y w górę
+          var sAngle=atan2(-sv.y,sv.x);
           var sdif=sAngle-head;sdif-=6.2831853*floor(sdif/6.2831853+0.5);
           head+=sdif*sStr;
         }
