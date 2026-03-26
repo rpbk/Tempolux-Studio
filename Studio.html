@@ -1215,8 +1215,8 @@ canvas {
 </style>
 </head>
 <body>
-<canvas id="c" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:1;"></canvas>
 <canvas id="bmp" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:0;"></canvas>
+<canvas id="c" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:1;"></canvas>
 <canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2;"></canvas>
 <div class="hud" id="hud"></div>
 
@@ -4995,7 +4995,7 @@ hud.addEventListener('pointerdown', e => {
 });
 
 // Canvas interaction
-let draggingNode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
+let draggingNode = null, dragMode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
 let dragHistoryLastTs = 0, dragHistoryMinMs = 80, dragHistoryLastX = null, dragHistoryLastY = null;
 let hoveredNode = null;
 const SNAP_STEP = 0.1;
@@ -5047,35 +5047,33 @@ function clientToWorld(e) {
   return { wx, wy };
 }
 
-function clientToScreenNorm(e) {
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  const asp = canvas.width / canvas.height;
-  let x = ((sx / rect.width) * 2 - 1) * asp;
-  let y = 1 - (sy / rect.height) * 2;
-  if (e.shiftKey) {
-    x = Math.round(x / SNAP_STEP) * SNAP_STEP;
-    y = Math.round(y / SNAP_STEP) * SNAP_STEP;
-  }
-  return { x, y, sx, sy, rect };
-}
-
-function clientToNodeAnchor(e, n) {
-  if (n?.type === 'bmp' && ((state.fieldResMode|0) === 0)) {
-    const { x, y } = clientToScreenNorm(e);
+function clientToNodeAnchor(e, node) {
+  if (!node) return { x: 0, y: 0 };
+  if (node.type === 'bmp' && (state.fieldResMode|0) === 0) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const asp = canvas.width / Math.max(1, canvas.height);
+    let x = ((sx / rect.width) * 2 - 1) * asp;
+    let y = 1 - (sy / rect.height) * 2;
+    if (e.shiftKey) {
+      x = Math.round(x / SNAP_STEP) * SNAP_STEP;
+      y = Math.round(y / SNAP_STEP) * SNAP_STEP;
+    }
     return { x, y };
   }
   const { wx, wy } = clientToWorld(e);
   return { x: wx, y: wy };
 }
 
-function screenPointToBmpLocal(sx, sy, n) {
+function screenPointToBmpLocal(sx, sy, node) {
   const rect = canvas.getBoundingClientRect();
-  const g = OV.bmpGeom(n, rect.width, rect.height);
+  const g = OV.bmpGeom(node, rect.width, rect.height);
   if (!g) return null;
-  const dx = sx - rect.left - g.cx;
-  const dy = sy - rect.top - g.cy;
+  const lx = sx - rect.left;
+  const ly = sy - rect.top;
+  const dx = lx - g.cx;
+  const dy = ly - g.cy;
   const c = Math.cos(-g.rot), s = Math.sin(-g.rot);
   return {
     x: dx * c - dy * s,
@@ -5084,19 +5082,20 @@ function screenPointToBmpLocal(sx, sy, n) {
   };
 }
 
-function getBmpHandleAtScreen(sx, sy, n) {
-  const local = screenPointToBmpLocal(sx, sy, n);
+function getBmpHandleAtScreen(sx, sy, node) {
+  const local = screenPointToBmpLocal(sx, sy, node);
   if (!local) return null;
-  const { x, y, g } = local;
-  const hs = Math.max(8, Math.min(18, Math.min(g.w, g.h) * 0.08));
+  const g = local.g;
+  const hs = Math.max(4, Math.min(8, Math.min(g.w, g.h) * 0.04));
+  const pad = hs + 4;
   const corners = [
     { name:'nw', x:-g.w/2, y:-g.h/2 },
     { name:'ne', x: g.w/2, y:-g.h/2 },
     { name:'se', x: g.w/2, y: g.h/2 },
     { name:'sw', x:-g.w/2, y: g.h/2 },
   ];
-  for (const c of corners) {
-    if (Math.abs(x - c.x) <= hs && Math.abs(y - c.y) <= hs) return { ...c, hs, localX:x, localY:y, g };
+  for (const h of corners) {
+    if (Math.abs(local.x - h.x) <= pad && Math.abs(local.y - h.y) <= pad) return h;
   }
   return null;
 }
@@ -5126,23 +5125,26 @@ canvas.addEventListener("pointerdown", e => {
       return;
     }
 
+    // drag aktywnego noda / resize bitmapy
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
       draggingNode = selNode;
+      dragMode = null;
       snapshot();
       dragMoved = false;
       dragHistoryLastTs = performance.now();
-      dragHistoryLastX = null;
-      dragHistoryLastY = null;
 
       if (selNode.type === 'bmp') {
         const handle = getBmpHandleAtScreen(e.clientX, e.clientY, selNode);
         if (handle) {
+          const local = screenPointToBmpLocal(e.clientX, e.clientY, selNode);
           dragMode = {
             kind: 'resize',
-            startScale: selNode.props.scale || 1,
-            startDist: Math.max(1e-6, Math.hypot(handle.localX, handle.localY)),
+            handle: handle.name,
+            startScale: +(selNode.props.scale || 1),
+            startDist: Math.max(1e-6, Math.hypot(local?.x || 0, local?.y || 0)),
           };
-          canvas.style.cursor = 'nwse-resize';
+          dragHistoryLastX = selNode.props.x || 0;
+          dragHistoryLastY = selNode.props.y || 0;
         } else {
           const anchor = clientToNodeAnchor(e, selNode);
           dragMode = {
