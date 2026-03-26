@@ -1267,14 +1267,17 @@ const OV = (() => {
     ensureFieldNodeProps(n);
     const entry = getFieldAsset(n);
     if (!entry?.canvas) return null;
-    // Overlay używa ZAWSZE kamery — pokazuje gdzie bitmapa jest widoczna na ekranie.
-    // GPU-field (uploadShapeTex + shader) używa getFieldSampleMapping() niezależnie.
-    // To dwa różne układy i celowo — nie muszą mieć tego samego zooma.
+    // Overlay zawsze w przestrzeni kamery (screen coords).
+    // KAMERA: x/y to offset od srodka ekranu — bitmapa przylepiona do widoku.
+    // SWIAT: x/y to absolutne koordynaty — rzutujemy przez kamere jak kazdy inny node.
     const asp = canvas.width / canvas.height;
     const pxX = state.zoom / asp * targetW / 2;
     const pxY = state.zoom * targetH / 2;
-    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * targetW;
-    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * targetH;
+    const isKamera = (state.fieldResMode|0) === 0;
+    const wx = isKamera ? (-state.panX + (n.props.x || 0)) : (n.props.x || 0);
+    const wy = isKamera ? (-state.panY + (n.props.y || 0)) : (n.props.y || 0);
+    const cx = ((wx + state.panX) * state.zoom / asp + 1) / 2 * targetW;
+    const cy = (1 - (wy + state.panY) * state.zoom) / 2 * targetH;
     return {
       cx, cy,
       w:   entry.wWorld * (n.props.scale || 1) * pxX,
@@ -5100,7 +5103,8 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
-    // Świat (mode 1): pole nie zależy od kamery — markShapesDirty tylko w trybie Kamera
+    // KAMERA: bitmapa przyklejona do kamery — pole zawsze dirty przy pan
+    // SWIAT: pole niezalezne od kamery — skip
     if ((state.fieldResMode|0) === 0) markShapesDirty();
     syncECS(false);
     OV.redraw();
@@ -5155,7 +5159,8 @@ canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
-  // Świat (mode 1): pole nie zależy od zooma kamery
+  // KAMERA: bitmapa przyklejona do kamery — pole zawsze dirty przy zoom
+  // SWIAT: pole niezalezne od kamery — skip
   if ((state.fieldResMode|0) === 0) markShapesDirty();
   syncECS(false); renderUI();
 }, { passive:false });
@@ -5233,7 +5238,11 @@ function uploadShapeTex() {
     const entry = getFieldAsset(n);
     if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
-    const tx = n.props.x || 0, ty = n.props.y || 0;
+    // KAMERA: x/y to offset od srodka widoku — bitmapa przyklejona do kamery.
+    // SWIAT: x/y to absolutne koordynaty w swiecie.
+    const rawX = n.props.x || 0, rawY = n.props.y || 0;
+    const tx = (map.mode === 0) ? (-map.panX + rawX) : rawX;
+    const ty = (map.mode === 0) ? (-map.panY + rawY) : rawY;
     const [cx, cy] = worldToTex(tx, ty);
     const w = entry.wWorld * sc * pxPerUnitX;
     const h = entry.hWorld * sc * pxPerUnitY;
