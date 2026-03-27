@@ -5855,9 +5855,8 @@ function reinitGPU(newMaxPts) {
   ecs.nodes.filter(n=>n.type==='tpx').forEach(n => clampWords(n));
   buildShaderPipelines();
   buildBuffers();
-   // tworzy bmpTex przed buildBindGroups
-  buildBindGroups();
-  recreateAcc();
+  recreateAcc();        // tworzy accView przed buildBindGroups
+  buildBindGroups();    // potrzebuje accView (binding 3) i shapeTex (binding 4)
   buildFieldBindGroup();
   updatePres();
   GPU_INITIALIZED = true;
