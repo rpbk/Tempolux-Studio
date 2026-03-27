@@ -269,7 +269,7 @@ canvas {
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
-  z-index: 20;
+  z-index: 100;
   left: 10px;
   top: 10px;
   display: grid;
@@ -788,7 +788,7 @@ canvas {
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
-  z-index: 20;
+  z-index: 100;
   left: 10px;
   top: 10px;
   display: grid;
@@ -1217,9 +1217,9 @@ canvas {
 </style>
 </head>
 <body>
-<canvas id="bmp" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:0;"></canvas>
-<canvas id="c" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:1;"></canvas>
-<canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2;"></canvas>
+<canvas id="bmp" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:1;"></canvas>
+<canvas id="c" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:10;"></canvas>
+<canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:30;"></canvas>
 <div class="hud" id="hud"></div>
 
 <script type="module">
@@ -4205,6 +4205,11 @@ function escHtml(s) {
 
 function drawBitmaps() {
   bmpCanvas.style.opacity = (state.showBitmaps !== false) ? '1' : '0';
+  bmpCanvas.style.zIndex = '1';
+  canvas.style.zIndex = '10';
+  ov.style.zIndex = '30';
+  const hudEl = document.getElementById('hud');
+  if (hudEl) hudEl.style.zIndex = '100';
   bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
   for (const n of getRenderableFieldNodes()) {
     const g = OV.bmpGeom(n, bmpCanvas.width, bmpCanvas.height);
@@ -5198,7 +5203,7 @@ canvas.addEventListener("pointermove", e => {
     lastX = e.clientX; lastY = e.clientY;
     // KAMERA: bitmapa przyklejona do kamery — pole zawsze dirty przy pan
     // SWIAT: pole niezalezne od kamery — skip
-    if ((state.fieldResMode|0) === 0) markShapesDirty();
+    if ((state.fieldResMode|0) === 0) { markShapesDirty(); state.redrawAll = true; state.presentDirty = true; }
     syncECS(false);
     OV.redraw();
     return;
@@ -5278,8 +5283,8 @@ canvas.addEventListener("wheel", e => {
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
   // KAMERA: bitmapa przyklejona do kamery — pole zawsze dirty przy zoom
   // SWIAT: pole niezalezne od kamery — skip
-  if ((state.fieldResMode|0) === 0) markShapesDirty();
-  syncECS(false); renderUI();
+  if ((state.fieldResMode|0) === 0) { markShapesDirty(); state.redrawAll = true; state.presentDirty = true; }
+  syncECS(false); renderUI(); OV.redraw();
 }, { passive:false });
 
 // ══════════════════════════════════════════════════════════════════════
