@@ -2982,6 +2982,8 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
   const startIdx  = Math.max(0, endIdx - total + 1);
   const frames    = [];
   state.exportInProgress = true;
+  const savedAccMs = state.sim.accMs;
+  state.sim.accMs = 0; // Amanda nie "nadrobi" kroków których nie było podczas eksportu
   try {
     for (let i = startIdx; i <= endIdx; i++) {
       historyRestore(i);
@@ -2992,6 +2994,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
     }
   } finally {
     state.exportInProgress = false;
+    state.sim.accMs = savedAccMs; // przywróć — ale nie odgraj zaległości
     applySnap(liveSnap, savedIdx);
   }
   return frames;
@@ -3159,7 +3162,9 @@ async function exportNagranie(cfg) {
 
   const savedIdx = historyIdx;
   const liveSnap = historySnap();
-  state.exportInProgress = true; // blokuje present na głównym canvasie — brak migania
+  state.exportInProgress = true; // blokuje present i simLoop podczas eksportu
+  const _savedAccMs = state.sim.accMs;
+  state.sim.accMs = 0;
   try {
     let frameNum = 0;
     for (let i = startIdx; i <= endIdx; i++) {
@@ -3183,6 +3188,7 @@ async function exportNagranie(cfg) {
     stream.getTracks().forEach(t => t.stop());
     await recDone.catch(()=>{});
     state.exportInProgress = false;
+    state.sim.accMs = _savedAccMs;
     applySnap(liveSnap, savedIdx); // Przywróć stan na błąd
     setExportStatus(null);
     alert('Błąd nagrania: ' + err.message);
@@ -3190,6 +3196,7 @@ async function exportNagranie(cfg) {
   }
 
   state.exportInProgress = false;
+  state.sim.accMs = _savedAccMs;
   applySnap(liveSnap, savedIdx); // Przywróć stan na sukces
   rec.stop();
   await recDone;
@@ -5983,7 +5990,7 @@ function loop() {
   }
 
   let simChanged = false;
-  while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
+  while (!state.exportInProgress && simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
     state.sim.accMs -= state.sim.stepMs;
     state.sim.tick++;
 
