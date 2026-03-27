@@ -1713,6 +1713,7 @@ const lists = {
 
 const TLX_PHYS = {
   simFps: 24,
+  simFpsOpts: [6, 12, 24, 48], // opcje fps dla Amandy
   pairDistUnit: 1,
   pairDistUnitFrames: 24,
   entropyPerSecond: 0.10,
@@ -2133,6 +2134,17 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
+      id:'system.simFps', key:'simFps', label:'fps amandy', valueType:'list',
+      group:'scene.physics', order:105, options: [6, 12, 24, 48].map(String),
+      read: () => [6,12,24,48].indexOf(TLX_PHYS.simFps) >= 0 ? [6,12,24,48].indexOf(TLX_PHYS.simFps) : 2,
+      write: (ctx, v) => {
+        TLX_PHYS.simFps = [6,12,24,48][v|0] ?? 24;
+        state.sim.fps = TLX_PHYS.simFps;
+        state.sim.stepMs = 1000 / TLX_PHYS.simFps;
+      },
+      behavior:{ snapHistory:false, recompute:'none' }
+    },
+    {
       id:'system.maxPtsPreset', key:'maxPtsPreset', label:'limit', valueType:'number',
       hotkeys:{ key:'m' }, group:'system.gpu', order:100, step:1, format:() => formatPts(MAX_PTS),
       read: () => PTS_PRESETS.indexOf(MAX_PTS),
@@ -2251,7 +2263,7 @@ function tlxRegisterCoreParams() {
   }
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
-  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.gravMode','scene.showElectrogravMap','scene.fieldStr','scene.fieldSampleMode','scene.mouseGrav','scene.entropyEnabled','system.pairDistUnitFrames','system.entropyPerSecond','scene.entropyG'] });
+  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','system.simFps','scene.gravMode','scene.showElectrogravMap','scene.fieldStr','scene.fieldSampleMode','scene.mouseGrav','scene.entropyEnabled','system.pairDistUnitFrames','system.entropyPerSecond','scene.entropyG'] });
   tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.shapeStr','scene.bitmapSourceMode','scene.bitmapMode','scene.ramaMode','scene.voltStepScale','scene.voltAngleScale'] });
   // scene.fieldResMode i scene.fieldWorldSpan usunięte z UI — zawsze world-space, auto-bounds
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
@@ -2514,6 +2526,8 @@ function tlxRegisterUiArchitecture() {
       { type:'nav',    key:'4', label:'DO KLISZY .png',       value:'', ctx:{type:'export', act:'klisza'},       _isButton:true },
       { type:'nav',    key:'5', label:'DO NAŚWIETLISZY .png', value:'', ctx:{type:'export', act:'naswietlisza'}, _isButton:true },
       { type:'nav',    key:'6', label:'DO FILMU .webm',       value:'', ctx:{type:'export', act:'nagranie'},     _isButton:true },
+      // Widok postępu — wchodzi automatycznie gdy eksport startuje
+      // (ctx.type='exportProgress' pusowane przez startExport)
     ]
   });
 
@@ -2854,7 +2868,8 @@ const state = {
     eksport:      { from:0, to:-1 },
     import:       { from:0, to:-1 },
   },
-  showGrid:true, showBitmaps:true, presentDirty:true, flashMsg:null, exportInProgress:false,
+  showGrid:true, showBitmaps:true, presentDirty:true, flashMsg:null,
+  exportInProgress:false, exportCancelRequested:false,
   fieldSystem:{ enabled:true, version:1, mode:'fieldNodes' },
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
@@ -2915,11 +2930,20 @@ function setExportStatus(s) {
   const hide = s !== null;
   bmpCanvas.style.visibility = hide ? 'hidden' : '';
   ov.style.visibility        = hide ? 'hidden' : '';
-  // Szybki patch DOM bez pełnego re-renderu
-  document.querySelectorAll('[data-expstatus]').forEach(el => {
-    el.textContent = s ?? '';
-  });
-  if (s === null) { OV.redraw(); renderUI(); }
+  if (s !== null) {
+    // Szybki patch — tylko wiersz postępu, bez pełnego rebuild
+    renderUI(); // throttled, aktualizuje header 'postęp' w exportProgress ctx
+  } else {
+    // Eksport zakończony — wyjdź z exportProgress ctx i wróć
+    const top = ecs.ui.stack[ecs.ui.stack.length - 1];
+    if (top?.type === 'exportProgress') {
+      ecs.ui.stack.pop();
+      ecs.ui.cursor = top._retCursor ?? 0;
+    }
+    state.exportCancelRequested = false;
+    OV.redraw();
+    renderUI(true);
+  }
 }
 
 // GPU readback bieżącej klatki jako ImageBitmap (spec-safe)
@@ -3008,6 +3032,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
   state.sim.accMs = 0; // Amanda nie "nadrobi" kroków których nie było podczas eksportu
   try {
     for (let i = startIdx; i <= endIdx; i++) {
+      if (state.exportCancelRequested) break; // ANULUJ
       historyRestore(i);
       drawBitmaps(); // odśwież bitmapCanvas dla tej klatki historii
       await awaitNextIdle();
@@ -3085,6 +3110,7 @@ async function exportKlisza(cfg) {
     bmp.close();
   }
 
+  if (state.exportCancelRequested) { setExportStatus(null); return; }
   setExportStatus('PNG...');
   out.toBlob(blob => {
     setExportStatus(null);
@@ -3131,6 +3157,7 @@ async function exportNaswietlisza(cfg) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.globalCompositeOperation = 'source-over';
 
+  if (state.exportCancelRequested) { setExportStatus(null); return; }
   setExportStatus('PNG...');
   out.toBlob(blob => {
     setExportStatus(null);
@@ -3190,6 +3217,7 @@ async function exportNagranie(cfg) {
   try {
     let frameNum = 0;
     for (let i = startIdx; i <= endIdx; i++) {
+      if (state.exportCancelRequested) break; // ANULUJ
       const tStart = performance.now();
       historyRestore(i);
       drawBitmaps();
@@ -3325,11 +3353,12 @@ function applySnap(snap, newIdx) {
       n.strength = +(meta.strength ?? 1);
     }
   }
-  syncECS(true); renderUI();
+  syncECS(true);
+  if (!state.exportInProgress) renderUI();
   try {
     markShapesDirty();
     if (typeof uploadShapeTex === 'function') uploadShapeTex();
-    OV.redraw();
+    if (!state.exportInProgress) OV.redraw();
     state.presentDirty = true;
     state.redrawAll = true;
   } catch (e) {
@@ -3985,6 +4014,18 @@ function buildList(stack) {
     tlxBuildRowsFromView('base.eksportyList', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
   }
 
+  if (ctx.type === 'exportProgress') {
+    const act = ctx.act;
+    const titles = { nagranie:'Film .webm', klisza:'Klisza .png', naswietlisza:'Naświetlisza .png' };
+    push([
+      { type:'action', label: titles[act] ?? 'Eksport', value:'', _isTitle:true, noLR:true, act:'noop' },
+    ]);
+    push([
+      { type:'header', label:'postęp', value: () => state.exportPct ?? '…' },
+      { type:'action', key:'Escape', label:'ANULUJ eksport', value:'', noLR:true, act:'cancelExport', _isButton:true },
+    ]);
+  }
+
   if (ctx.type === 'ustawienia') {
     tlxBuildRowsFromView('base.ustawieniaSystem', { scope:TLX_SCOPES.SYSTEM }).forEach(rows => push(rows));
   }
@@ -4071,6 +4112,7 @@ const ACTIONS = {
   random:      ()  => randomizeAll(),
   randomNode:  ()  => randomizeNode(ecs.nodes[ecs.listCursor]),
   clear:       ()  => { state.accClear=true; syncECS(false); renderUI(); },
+  cancelExport: () => { state.exportCancelRequested = true; },
   rename:      ()  => { const name=prompt('Nowa nazwa:',ecs.nodes[ecs.listCursor]?.name||''); if(name!=null&&name!==''){snapshot();ecs.nodes[ecs.listCursor].name=name;renderUI();} },
   noop:        ()  => {},
   addNode:     (r) => addNode(r.nodeType),
@@ -4102,6 +4144,13 @@ const ACTIONS = {
   startExport: (r) => {
     const act = r._exportAct;
     const cfg = state.exportCfg[act];
+    // Dla eksportów z historii — wejdź w widok postępu przed startem
+    const needsProgress = act === 'nagranie' || act === 'klisza' || act === 'naswietlisza';
+    if (needsProgress) {
+      state.exportCancelRequested = false;
+      ecs.ui.stack.push({ type:'exportProgress', act, _retCursor: ecs.ui.cursor });
+      renderUI(true);
+    }
     if (act==='nagranie')          exportNagranie(cfg);
     else if (act==='klisza')       exportKlisza(cfg);
     else if (act==='naswietlisza') exportNaswietlisza(cfg);
@@ -4286,7 +4335,8 @@ function performRenderUI() {
   }
 
   hud.innerHTML = `<div class="col col--single"><div class="col-scroll">${html}</div></div>`;
-  OV.redraw();
+  // OV.redraw() usunięty stąd — overlay przerysowywany tylko gdy zmienia się świat,
+  // nie przy każdym UI rebuild (np. zmiana parametru blend nie rusza węzłów)
 }
 
 
@@ -6053,7 +6103,8 @@ function loop() {
 
   if (simChanged) {
     syncECS(true);
-    renderUI();
+    // Tylko pozycje węzłów się zmieniły — nie rebuild całego UI, tylko wartości
+    tlxMarkUiDirty('layout'); // lekki dirty, zbatchowany przez throttle
     OV.redraw();
   }
 
