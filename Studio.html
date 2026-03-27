@@ -1978,70 +1978,70 @@ function tlxRegisterCoreParams() {
     },
     {
       id:'scene.amandaEnabled', key:'amandaEnabled', label:'amanda', valueType:'bool',
-      hotkeys:{ key:'a' }, group:'scene.physics', order:100,
+      hotkeys:{ key:'1' }, group:'scene.physics', order:100,
       read: ctx => ctx.scene.sim.amandaEnabled,
       write: (ctx, v) => { ctx.scene.sim.amandaEnabled = !!v; ctx.scene.sim.accMs = 0; ctx.scene.sim.tick = 0; ctx.scene.sim.lastSnapMs = performance.now(); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.amandaG', key:'amandaG', label:'ciężar amandy', valueType:'number',
-      hotkeys:{ key2:['u','p'] }, group:'scene.physics', order:110, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
+      hotkeys:{ key2:['a','q'] }, group:'scene.physics', order:110, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.amandaG,
       write: (ctx, v) => { ctx.scene.sim.amandaG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.mouseGrav', key:'mouseGrav', label:'ciężar myszy', valueType:'number',
-      hotkeys:{ key2:['j','k'] }, group:'scene.physics', order:120, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
+      hotkeys:{ key2:['f','r'] }, group:'scene.physics', order:120, min:-8, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.mouseGrav,
       write: (ctx, v) => { ctx.scene.sim.mouseGrav = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.entropyEnabled', key:'entropyEnabled', label:'entropia', valueType:'bool',
-      hotkeys:{ key:'q' }, group:'scene.physics', order:130,
+      hotkeys:{ key:'5' }, group:'scene.physics', order:130,
       read: ctx => ctx.scene.sim.entropyEnabled,
       write: (ctx, v) => { ctx.scene.sim.entropyEnabled = !!v; tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.entropyG', key:'entropyG', label:'ciężar entropii', valueType:'number',
-      hotkeys:{ key2:['n','m'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
+      hotkeys:{ key2:['h','y'] }, group:'scene.physics', order:140, min:0, max:8, step:0.01, format:v=>v.toFixed(2),
       read: ctx => ctx.scene.sim.entropyG,
       write: (ctx, v) => { ctx.scene.sim.entropyG = +v.toFixed(3); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.accumulate', key:'accumulate', label:'akumulacja', valueType:'bool',
-      hotkeys:{ key:';' }, group:'scene.render', order:100,
+      hotkeys:{ key:'1' }, group:'scene.render', order:100,
       read: ctx => ctx.scene.accumulate,
       write: (ctx, v) => { ctx.scene.accumulate = !!v; if (!v) ctx.scene.accClear = true; syncECS(false); },
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
       id:'scene.mirror', key:'mirror', label:'lustra', valueType:'list',
-      hotkeys:{ key:'l' }, group:'scene.render', order:110, options: lists.mirror,
+      hotkeys:{ key2:['a','q'] }, group:'scene.render', order:110, options: lists.mirror,
       read: ctx => ctx.scene.mirror,
       write: (ctx, v) => { ctx.scene.mirror = v; syncECS(false); },
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
       id:'scene.bgMode', key:'bgMode', label:'tło', valueType:'list',
-      hotkeys:{ key:'t' }, group:'scene.render', order:120, options: lists.bg,
+      hotkeys:{ key2:['s','w'] }, group:'scene.render', order:120, options: lists.bg,
       read: ctx => ctx.scene.bgMode,
       write: (ctx, v) => { ctx.scene.bgMode = v; if (v === 3) ctx.scene.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); updateCanvasBg(); },
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
       id:'scene.showBitmaps', key:'showBitmaps', label:'pokaż bitmapy', valueType:'bool',
-      group:'scene.render', order:125,
+      hotkeys:{ key:'2' }, group:'scene.render', order:125,
       read: ctx => ctx.scene.showBitmaps !== false,
       write: (ctx, v) => { ctx.scene.showBitmaps = !!v; drawBitmaps(); renderUI(); },
       behavior:{ snapHistory:true, recompute:'none' }
     },
     {
       id:'scene.ramaMode', key:'ramaMode', label:'rama', valueType:'list',
-      hotkeys:{ key:'n' }, group:'scene.render', order:130, options: lists.rama,
+      hotkeys:{ key:'4' }, group:'scene.render', order:130, options: lists.rama,
       read: ctx => ctx.scene.ramaMode,
       write: (ctx, v) => { ctx.scene.ramaMode = v; syncECS(false); },
       behavior:{ snapHistory:false, recompute:'soft' }
@@ -2054,22 +2054,22 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
-      id:'scene.fieldStr', key:'fieldStr', label:'elektrograw', valueType:'number',
-      hotkeys:{ key2:['[',']'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
+      id:'scene.fieldStr', key:'fieldStr', label:'powidok', valueType:'number',
+      hotkeys:{ key2:['d','e'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
       read: ctx => ctx.scene.fieldStr,
       write: (ctx, v) => { ctx.scene.fieldStr = +v.toFixed(3); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
       id:'scene.shapeStr', key:'shapeStr', label:'pole bitmap', valueType:'number',
-      group:'scene.render', order:152, min:0, max:2, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
+      hotkeys:{ key2:['f','r'] }, group:'scene.render', order:152, min:0, max:2, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
       read: ctx => ctx.scene.shapeStr,
       write: (ctx, v) => { ctx.scene.shapeStr = +v.toFixed(3); syncECS(false); },
       behavior:{ snapHistory:true, recompute:'soft' }
     },
     {
       id:'scene.bitmapMode', key:'bitmapMode', label:'bitmapy', valueType:'list',
-      group:'scene.render', order:153, options: lists.bitmapMode,
+      hotkeys:{ key2:['c','3'] }, group:'scene.render', order:153, options: lists.bitmapMode,
       read: ctx => ctx.scene.bitmapMode || 0,
       write: (ctx, v) => { ctx.scene.bitmapMode = v|0; syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
@@ -2091,27 +2091,27 @@ function tlxRegisterCoreParams() {
     },
     {
       id:'scene.voltStepScale', key:'voltStepScale', label:'napięcie → krok', valueType:'number',
-      group:'scene.render', order:155, min:-0.5, max:0.5, step:0.001, format:v=>v.toFixed(3),
+      hotkeys:{ key2:['g','t'] }, group:'scene.render', order:155, min:-0.5, max:0.5, step:0.001, format:v=>v.toFixed(3),
       read: ctx => ctx.scene.voltStepScale || 0,
       write: (ctx, v) => { ctx.scene.voltStepScale = +v.toFixed(4); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
       id:'scene.voltAngleScale', key:'voltAngleScale', label:'napięcie → kąt', valueType:'number',
-      group:'scene.render', order:156, min:-1, max:1, step:0.001, format:v=>v.toFixed(3)+'°/V',
+      hotkeys:{ key2:['h','y'] }, group:'scene.render', order:156, min:-1, max:1, step:0.001, format:v=>v.toFixed(3)+'°/V',
       read: ctx => ctx.scene.voltAngleScale || 0,
       write: (ctx, v) => { ctx.scene.voltAngleScale = +v.toFixed(4); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
       id:'scene.showElectrogravMap', key:'showElectrogravMap', label:'elektrograw mapa', valueType:'bool',
-      hotkeys:{ key:'g' }, group:'scene.render', order:160,
+      hotkeys:{ key:'x' }, group:'scene.physics', order:160,
       read: ctx => ctx.scene.showElectrogravMap || false,
       write: (ctx, v) => { ctx.scene.showElectrogravMap = !!v; syncECS(false); },
     },
     {
-      id:'scene.gravMode', key:'gravMode', label:'grawitacja', valueType:'list',
-      hotkeys:{ key:'w' }, group:'scene.physics', order:150, options: lists.grav,
+      id:'scene.gravMode', key:'gravMode', label:'dystans', valueType:'list',
+      hotkeys:{ key:'2' }, group:'scene.physics', order:150, options: lists.grav,
       read: ctx => ctx.scene.gravMode,
       write: (ctx, v) => { ctx.scene.gravMode = v; tlxMarkPairPhysicsDirty(true); syncECS(true); },
       behavior:{ snapHistory:true, recompute:'hard' }
@@ -2125,14 +2125,14 @@ function tlxRegisterCoreParams() {
     },
     {
       id:'system.pairDistUnitFrames', key:'pairDistUnitFrames', label:'stała zmiany $', valueType:'number',
-      hotkeys:{ key2:['1','2'] }, group:'system.logic', order:110, step:1, min:1, max:240, format:v=>`${Math.round(v)} STANY`,
+      hotkeys:{ key2:['g','t'] }, group:'scene.physics', order:170, step:1, min:1, max:240, format:v=>`${Math.round(v)} STANY`,
       read: () => TLX_PHYS.pairDistUnitFrames,
       write: (ctx, v) => { TLX_PHYS.pairDistUnitFrames = Math.round(v); tlxMarkPairPhysicsDirty(false); },
       behavior:{ snapHistory:false, recompute:'none' }
     },
     {
       id:'system.entropyPerSecond', key:'entropyPerSecond', label:'zmiana na $', valueType:'number',
-      hotkeys:{ key2:['3','4'] }, group:'system.logic', order:120, step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%',
+      hotkeys:{ key2:['h','y'] }, group:'scene.physics', order:180, step:0.01, min:0, max:1, format:v=>Math.round(v*100)+'%',
       read: () => TLX_PHYS.entropyPerSecond,
       write: (ctx, v) => { TLX_PHYS.entropyPerSecond = +v.toFixed(3); },
       behavior:{ snapHistory:false, recompute:'none' }
@@ -2235,8 +2235,8 @@ function tlxRegisterCoreParams() {
   }
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
-  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
+  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.gravMode','scene.showElectrogravMap','scene.fieldStr','scene.mouseGrav','scene.entropyEnabled','system.pairDistUnitFrames','system.entropyPerSecond','scene.entropyG'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.shapeStr','scene.bitmapMode','scene.ramaMode','scene.voltStepScale','scene.voltAngleScale'] });
   // scene.fieldResMode i scene.fieldWorldSpan usunięte z UI — zawsze world-space, auto-bounds
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
@@ -2429,6 +2429,8 @@ function tlxRegisterUiArchitecture() {
       { type:'toggle', key:'y', label:'zapisuj historię', get:()=>state.saveHistory, set:v=>{ state.saveHistory=!!v; } },
       { type:'action', key2:['z','x'], label:'historia', value:`${historyIdx+1}/${Math.max(history.length,1)}`, lrFn:d=>historyStep(d), noEnter:true },
       { type:'action', key:',', label:'SNAP do historii', value:'', noLR:true, act:'snap', _isButton:true },
+      { type:'nav', key:'a', label:'AMANDA i elektrograwitacja', value:'', ctx:{type:'fizyka'}, _isButton:true },
+      { type:'nav', key:'b', label:'POLA i mapy', value:'', ctx:{type:'pola'}, _isButton:true },
       { type:'nav', key:'e', label:'EKSPORTY i importy', value:'', ctx:{type:'eksporty'}, _isButton:true },
       { type:'nav', key:'g', label:'GRY i zabawy', value:'', ctx:{type:'gry'}, _isButton:true },
     ]
@@ -2724,11 +2726,29 @@ function tlxRegisterUiArchitecture() {
     ]
   });
 
-  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','scene.physics','scene.render','ui.stat.camera'] });
+  // ── Fizyka: Amanda + elektrograwitacja ──────────────────────────────
+  tlxRegGroup({ id:'ui.fizyka.shell', scope:TLX_SCOPES.UI, label:'Fizyka shell', order:5,
+    buildRows: () => [
+      { type:'action', label:'Amanda i elektrograwitacja', value:'', _isTitle:true, noLR:true, act:'noop' },
+      { type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' },
+    ]
+  });
+  tlxRegView({ id:'base.fizyka', type:'base', layout:'rows', groups:['ui.fizyka.shell','scene.physics'] });
+
+  // ── Pola: bitmapy + render ────────────────────────────────────────────
+  tlxRegGroup({ id:'ui.pola.shell', scope:TLX_SCOPES.UI, label:'Pola shell', order:5,
+    buildRows: () => [
+      { type:'action', label:'Pola i mapy', value:'', _isTitle:true, noLR:true, act:'noop' },
+      { type:'nav', pop:true, key:'Escape', label:'WRÓĆ', value:'' },
+    ]
+  });
+  tlxRegView({ id:'base.pola', type:'base', layout:'rows', groups:['ui.pola.shell','scene.render'] });
+
+  tlxRegView({ id:'base.rootScene', type:'base', layout:'rows', groups:['ui.root.top','ui.root.nodes','ui.root.actions','ui.stat.camera'] });
   tlxRegView({ id:'base.nodeInspector', type:'base', layout:'rows', groups:['ui.node.shell','node.tpx.raf','node.tpx.mat','node.tpx.pos','node.tpx.relations','node.bmp.props'] });
   tlxRegView({ id:'base.exportConfig', type:'base', layout:'rows', groups:['ui.export.shell','ui.export.current'] });
   tlxRegView({ id:'base.eksportyList', type:'base', layout:'rows', groups:['ui.export.shell','ui.eksporty'] });
-  tlxRegView({ id:'base.ustawieniaSystem', type:'base', layout:'rows', groups:['ui.ustawienia.shell','system.gpu','system.logic','ui.stat.system'] });
+  tlxRegView({ id:'base.ustawieniaSystem', type:'base', layout:'rows', groups:['ui.ustawienia.shell','system.gpu','ui.stat.system'] });
   tlxRegView({ id:'base.schowane', type:'base', layout:'rows', groups:['ui.schowane'] });
 }
 
@@ -3903,6 +3923,14 @@ function buildList(stack) {
     tlxBuildRowsFromView('base.schowane', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
   }
 
+  if (ctx.type === 'fizyka') {
+    tlxBuildRowsFromView('base.fizyka', { scope:TLX_SCOPES.SCENE }).forEach(rows => push(rows));
+  }
+
+  if (ctx.type === 'pola') {
+    tlxBuildRowsFromView('base.pola', { scope:TLX_SCOPES.SCENE }).forEach(rows => push(rows));
+  }
+
   if (ctx.type === 'eksporty') {
     tlxBuildRowsFromView('base.eksportyList', { scope:TLX_SCOPES.UI }).forEach(rows => push(rows));
   }
@@ -4486,12 +4514,6 @@ function drawInspect() {
       }
     }
     ovCtx.restore();
-    // label
-    ovCtx.save();
-    ovCtx.font = '10px Menlo,monospace';
-    ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
-    ovCtx.fillText(`elektrograw · pole ${state.fieldStr.toFixed(2)}`, 6, ov.height - 6);
-    ovCtx.restore();
   }
 
   // ── Elektrograwitacja heatmap overlay ─────────────────────────────
@@ -4567,11 +4589,6 @@ function drawInspect() {
       }
       ovCtx.restore();
 
-      ovCtx.save();
-      ovCtx.font = '10px Menlo,monospace';
-      ovCtx.fillStyle = 'rgba(200,200,200,0.6)';
-      ovCtx.fillText('elektrograw · pole', 6, ov.height - 18);
-      ovCtx.restore();
     }
   }
 
