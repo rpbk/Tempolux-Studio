@@ -5450,16 +5450,6 @@ struct Limit{d0:vec4<f32>,d1:vec4<f32>};
 struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,g5:vec4<f32>,g6:vec4<f32>,gr:array<vec4<f32>,${MAX_CH}>,lm:array<Limit,${MAX_CH * 2}>,tr:array<Trk,${MAX_CH}>};
 fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
 fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}
-// smpAcc — próbkuje luminancję accTex w UV [0..1] × [0..1]
-// UV screen-space: (0,0)=lewy-górny, (1,1)=prawy-dolny
-// Używane przez: powidok (g1, kamera) + bitmapSourceMode=1 (g6, fieldMap world)
-fn smpAcc(fx:f32,fy:f32)->f32{
-  let dim=vec2<i32>(textureDimensions(accTexIn));
-  let ix=clamp(i32(fx*f32(dim.x)),0,dim.x-1);
-  let iy=clamp(i32(fy*f32(dim.y)),0,dim.y-1);
-  let c=textureLoad(accTexIn,vec2<i32>(ix,iy),0);
-  return dot(c.rgb,vec3<f32>(0.299,0.587,0.114));
-}
 fn ngon_sdf(p:vec2<f32>,n:u32,r:f32)->f32{
   // signed distance to regular N-gon (positive = outside)
   let a=6.28318530718/f32(n);let hp=atan2(p.y,p.x);
@@ -5485,6 +5475,16 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
 @group(0) @binding(3) var accTexIn:texture_2d<f32>;
 @group(0) @binding(4) var shapeTexIn:texture_2d<f32>;
+// smpAcc — próbkuje luminancję accTex w UV [0..1] × [0..1]
+// UV screen-space: (0,0)=lewy-górny, (1,1)=prawy-dolny
+// Używane przez: powidok (g1, kamera) + bitmapSourceMode=1 (g6, fieldMap world)
+fn smpAcc(fx:f32,fy:f32)->f32{
+  let dim=vec2<i32>(textureDimensions(accTexIn));
+  let ix=clamp(i32(fx*f32(dim.x)),0,dim.x-1);
+  let iy=clamp(i32(fy*f32(dim.y)),0,dim.y-1);
+  let c=textureLoad(accTexIn,vec2<i32>(ix,iy),0);
+  return dot(c.rgb,vec3<f32>(0.299,0.587,0.114));
+}
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
   let tIdx=id.y;let localWord=id.x;if(tIdx>=${MAX_CH}u){return;}
   let T=P.tr[tIdx];if(T.g.w<0.5){return;}
