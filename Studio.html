@@ -5500,8 +5500,10 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     let fStr=P.g4.x;
     if(fStr>0.0001){
       // gradField jest w screen-space (Sobel z accTex) — używamy KAMERY (g1), nie fieldMap (g5)
+      // accTex pisany przez vertex shader: NDC_y = -(world_y+panY)*zoom → row = 0.5 + wy*zoom*0.5
+      // PLUS — odwrotnie niż shapeTex który jest z 2D canvas (y-down = MINUS)
       let pu=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
-      let pv=clamp(0.5-(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
+      let pv=clamp(0.5+(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
       let gx=u32(pu*f32(${FIELD_RES}u));let gy=u32(pv*f32(${FIELD_RES}u));
       let gxi=min(gx,${FIELD_RES}u-1u);let gyi=min(gy,${FIELD_RES}u-1u);
       let gv=gradField[gyi*${FIELD_RES}u+gxi];
