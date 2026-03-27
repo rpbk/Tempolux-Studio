@@ -3315,6 +3315,8 @@ function historyStep(dir) { historyRestore(historyIdx + dir); }
 
 
 function exportTpx(cfg) {
+  if (state.exportPct !== null) return;
+  setExportStatus('TPX...');
   const c      = cfg || state.exportCfg.eksport;
   const maxIdx = historyIdx;
   const from   = Math.max(0, c.from ?? 0);
@@ -3338,6 +3340,12 @@ function exportTpx(cfg) {
     out.push(`obrót: ${s.sceneRot}`);
     out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
     out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
+    out.push(`powidok: ${s.fieldStr ?? 0}`);
+    out.push(`pole bitmap: ${s.shapeStr ?? 0}  tryb: ${lists.bitmapMode?.[s.bitmapMode] ?? s.bitmapMode ?? 0}`);
+    out.push(`dystans: ${lists.grav?.[s.gravMode] ?? s.gravMode ?? 0}`);
+    out.push(`nap→krok: ${s.voltStepScale ?? 0}  nap→kąt: ${s.voltAngleScale ?? 0}`);
+    out.push(`amanda: ${s.simAmandaEnabled ? 'TAK' : 'nie'}  siła: ${s.simAmandaG ?? 1}`);
+    out.push(`mysz: ${s.simMouseGrav ?? 0}  entropia: ${s.simEntropyEnabled ? 'TAK' : 'nie'}`);
     out.push('');
 
     const nodes = JSON.parse(s.nodes);
@@ -3375,6 +3383,7 @@ function exportTpx(cfg) {
   lines.push(JSON.stringify({ version:1, history: slicedHistory, historyIdx: slicedHistory.length - 1 }));
 
   const blob = new Blob([lines.join('\n')], { type:'text/plain' });
+  setExportStatus(null);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `tempolux_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.tpx`;
@@ -3382,6 +3391,7 @@ function exportTpx(cfg) {
 }
 
 function importTpx(cfg) {
+  if (state.exportPct !== null) return;
   const input = document.createElement('input');
   input.type = 'file'; input.accept = '.tpx,application/json,text/plain';
   input.onchange = e => {
