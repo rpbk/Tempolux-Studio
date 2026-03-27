@@ -2836,7 +2836,7 @@ const state = {
     eksport:      { from:0, to:-1 },
     import:       { from:0, to:-1 },
   },
-  showGrid:true, showBitmaps:true, presentDirty:true, flashMsg:null,
+  showGrid:true, showBitmaps:true, presentDirty:true, flashMsg:null, exportInProgress:false,
   fieldSystem:{ enabled:true, version:1, mode:'fieldNodes' },
   stats:{ frames:0, fps:0, lastTime:Date.now(), pts:0 },
   tpxMachines: new Array(MAX_CH).fill(null),
@@ -3155,20 +3155,24 @@ async function exportNagranie(cfg) {
 
   const savedIdx = historyIdx;
   const liveSnap = historySnap();
+  state.exportInProgress = true; // blokuje present na głównym canvasie — brak migania
   try {
     let frameNum = 0;
     for (let i = startIdx; i <= endIdx; i++) {
+      const tStart = performance.now();
       historyRestore(i);
       drawBitmaps();
       await awaitNextIdle();
       const frameBmp = await captureFrameGPU(false);
       outCtx.drawImage(frameBmp, 0, 0, W, H);
       frameBmp.close();
-      await sleep(frameMs);
+      // Czekaj resztę czasu klatki — uwzględnia czas GPU readback
+      const tElapsed = performance.now() - tStart;
+      const tRest = frameMs - tElapsed;
+      if (tRest > 2) await sleep(tRest);
       frameNum++;
       setExportStatus(`${frameNum}/${totalFrames}`);
     }
-    // Ostatnia klatka trzymana przez 1s
     setExportStatus('end...');
   } catch(err) {
     // Wróć na ostatnią klatkę — żeby thumbnail wideo w systemie plików był z końca
@@ -3177,12 +3181,14 @@ async function exportNagranie(cfg) {
     rec.stop(); 
     stream.getTracks().forEach(t => t.stop());
     await recDone.catch(()=>{});
+    state.exportInProgress = false;
     applySnap(liveSnap, savedIdx); // Przywróć stan na błąd
     setExportStatus(null);
     alert('Błąd nagrania: ' + err.message);
     return;
   }
 
+  state.exportInProgress = false;
   applySnap(liveSnap, savedIdx); // Przywróć stan na sukces
   rec.stop();
   await recDone;
@@ -5249,7 +5255,8 @@ canvas.addEventListener("wheel", e => {
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
 let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field (temperatura) pass
-let shapeTex = null, shapeGradBuf = null, shapeGradPipe = null, shapeGradBG = null;
+let shapeTex = null;
+let shapeGradPipe = null, shapeGradBG = null; // zachowane jako null — nie używane, ale mogą być referencjonowane
 let shapeDirty = true;
 let gradCpuData = null;
 const gradTmpCanvas = document.createElement('canvas');
@@ -5351,9 +5358,7 @@ function uploadShapeTex() {
 }
 
 function buildShapeBindGroup() {
-  if (!shapeGradPipe || !shapeTex || !shapeGradBuf) return;
-  shapeGradBG = device.createBindGroup({layout: shapeGradPipe.getBindGroupLayout(0),
-    entries:[{binding:0,resource:shapeTex.createView()},{binding:1,resource:{buffer:shapeGradBuf}}]});
+  // shapeGradPipe/BG usunięte — gradient liczony inline w compute shaderze
 }
 
 function markShapesDirty() { shapeDirty = true; }
@@ -5422,8 +5427,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
 @group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>;
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
 @group(0) @binding(3) var<storage,read> gradField:array<vec2<f32>>;
-@group(0) @binding(4) var<storage,read> shapeGradField:array<vec2<f32>>;
-@group(0) @binding(5) var shapeTexIn:texture_2d<f32>;
+@group(0) @binding(4) var shapeTexIn:texture_2d<f32>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
   let tIdx=id.y;let localWord=id.x;if(tIdx>=${MAX_CH}u){return;}
   let T=P.tr[tIdx];if(T.g.w<0.5){return;}
@@ -5458,9 +5462,14 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       let pu2=clamp((p.x+P.g5.x)*P.g5.z/P.g5.w*0.5+0.5,0.0,1.0);
       let pv2=clamp(0.5-(p.y+P.g5.y)*P.g5.z*0.5,0.0,1.0);
       let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
-      let sgxi=min(sgx,${SHAPE_RES}u-1u);let sgyi=min(sgy,${SHAPE_RES}u-1u);
-      let sv=shapeGradField[sgyi*${SHAPE_RES}u+sgxi];
-      let sb=textureLoad(shapeTexIn, vec2<i32>(i32(sgxi), i32(sgyi)), 0).r;
+      let sgxi=i32(min(sgx,${SHAPE_RES}u-1u));let sgyi=i32(min(sgy,${SHAPE_RES}u-1u));
+      let SZ=i32(${SHAPE_RES}u)-1;
+      let sb  =textureLoad(shapeTexIn,vec2<i32>(sgxi,         sgyi        ),0).r;
+      let sbXp=textureLoad(shapeTexIn,vec2<i32>(min(sgxi+1,SZ),sgyi        ),0).r;
+      let sbXm=textureLoad(shapeTexIn,vec2<i32>(max(sgxi-1,0), sgyi        ),0).r;
+      let sbYp=textureLoad(shapeTexIn,vec2<i32>(sgxi,          min(sgyi+1,SZ)),0).r;
+      let sbYm=textureLoad(shapeTexIn,vec2<i32>(sgxi,          max(sgyi-1,0) ),0).r;
+      let sv=vec2<f32>(sbXp-sbXm, sbYp-sbYm);
       bmpBright=sb;
       if(bmpMode==0u){
         // Kierunek: gradient jasności obraca głowicę w stronę "stoku"
@@ -5691,26 +5700,7 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
 }`;
   fGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:fGrad}),entryPoint:'main'}});
 
-  // shapeGradPipe — Sobel na shapeTex (r8unorm) → shapeGradBuf
-  const sGrad = `
-@group(0) @binding(0) var shp:texture_2d<f32>;
-@group(0) @binding(1) var<storage,read_write> grad:array<vec2<f32>>;
-fn smp2(px:i32,py:i32,dim:vec2<i32>)->f32{
-  return textureLoad(shp,vec2<i32>(clamp(px,0,dim.x-1),clamp(py,0,dim.y-1)),0).r;
-}
-@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){
-  let gx=id.x;let gy=id.y;
-  if(gx>=${SHAPE_RES}u||gy>=${SHAPE_RES}u){return;}
-  let dim=vec2<i32>(textureDimensions(shp));
-  let cx=i32(gx)*dim.x/i32(${SHAPE_RES});let cy=i32(gy)*dim.y/i32(${SHAPE_RES});
-  let p00=smp2(cx-1,cy-1,dim);let p10=smp2(cx,cy-1,dim);let p20=smp2(cx+1,cy-1,dim);
-  let p01=smp2(cx-1,cy,  dim);                            let p21=smp2(cx+1,cy,  dim);
-  let p02=smp2(cx-1,cy+1,dim);let p12=smp2(cx,cy+1,dim); let p22=smp2(cx+1,cy+1,dim);
-  let gvx= -p00+p20 + (-2.0*p01+2.0*p21) + -p02+p22;
-  let gvy= -p00-2.0*p10-p20 + p02+2.0*p12+p22;
-  grad[gy*${SHAPE_RES}u+gx]=vec2<f32>(gvx,gvy);
-}`;
-  shapeGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:sGrad}),entryPoint:'main'}});
+  // shapeGradPipe usunięty — gradient bitmap liczony inline (central differences w compute shaderze)
   function blendDesc(bi) {
     switch(bi) {
       case 0: return { // Alfa
@@ -5773,8 +5763,7 @@ function buildBuffers() {
   gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
   if (gradReadBuf) gradReadBuf.destroy();
   gradReadBuf = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
-  if (shapeGradBuf) shapeGradBuf.destroy();
-  shapeGradBuf = device.createBuffer({size:SHAPE_RES*SHAPE_RES*8, usage:GPUBufferUsage.STORAGE});
+  // shapeGradBuf usunięty — gradient liczony inline w shaderze (central differences)
   if (shapeTex) { shapeTex.destroy(); shapeTex = null; }
   shapeTex = device.createTexture({size:[SHAPE_RES, SHAPE_RES, 1], format:'r8unorm',
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
@@ -5787,8 +5776,7 @@ function buildBindGroups() {
     {binding:1,resource:{buffer:posBuf}},
     {binding:2,resource:{buffer:cpuBitsBuf}},
     {binding:3,resource:{buffer:gradBuf}},
-    {binding:4,resource:{buffer:shapeGradBuf}},
-    {binding:5,resource:shapeTex.createView()},
+    {binding:4,resource:shapeTex.createView()},
   ]});
   const mkBG = pipe => device.createBindGroup({layout:pipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
   rBGL_Alpha    = mkBG(rPipeL_Alpha);
@@ -5984,7 +5972,6 @@ function loop() {
   }
 
   let simChanged = false;
-  updateAutoGravs(); // odśwież elektrograwitację przed krokiem Amandy
   while (simLoopActive() && state.sim.accMs >= state.sim.stepMs) {
     state.sim.accMs -= state.sim.stepMs;
     state.sim.tick++;
@@ -6081,10 +6068,7 @@ function loop() {
         updateUniforms(state.computeProgress);
         // shape/bitmap field pass — uploaduje shapeTex gdy dirty, liczy Sobel → shapeGradBuf
         if (shapeDirty) uploadShapeTex();
-        if (state.shapeStr > 0 && shapeGradBG) {
-          const sp=enc.beginComputePass(); sp.setPipeline(shapeGradPipe); sp.setBindGroup(0,shapeGradBG);
-          sp.dispatchWorkgroups(SHAPE_RES/8, SHAPE_RES/8); sp.end();
-        }
+        // shapeGradPipe usunięty — gradient liczony inline w compute shaderze
         // gradient field pass — reads accTex (previous frame), writes gradBuf
         if (state.fieldStr > 0 && fGradBG) {
           const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
@@ -6118,9 +6102,10 @@ function loop() {
       if (doCompute) { state.computeProgress+=chunkWords; if(state.computeProgress>=maxW) state.computing=false; }
     }
     const curTex = context.getCurrentTexture();
-    const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
-    
-pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
+    if (!state.exportInProgress) {
+      const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
+      pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
+    }
 
     device.queue.submit([enc.finish()]);
     state.presentDirty=false;
