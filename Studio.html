@@ -3033,7 +3033,7 @@ async function exportKlisza(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
   snapshot();
-  state.exportPct = '0%'; renderUI();
+  setExportStatus('0%');
   const c      = cfg || state.exportCfg.klisza;
   const nFrames = [16,32,64,128][c.framesIdx] ?? 64;
   const toIdx   = (c.to < 0) ? historyIdx : Math.min(c.to, historyIdx);
@@ -3082,7 +3082,7 @@ async function exportNaswietlisza(cfg) {
   if (state.exportPct !== null) return;
   if (historyIdx < 0) { alert('Brak historii.'); return; }
   snapshot();
-  state.exportPct = '0%'; renderUI();
+  setExportStatus('0%');
   const c2     = cfg || state.exportCfg.naswietlisza;
   const nFrames = [16,32,64,128][c2.framesIdx] ?? 64;
   const toIdx2  = (c2.to < 0) ? historyIdx : Math.min(c2.to, historyIdx);
@@ -6123,8 +6123,8 @@ function loop() {
       }
       if (doCompute) { state.computeProgress+=chunkWords; if(state.computeProgress>=maxW) state.computing=false; }
     }
-    const curTex = context.getCurrentTexture();
     if (!state.exportInProgress) {
+      const curTex = context.getCurrentTexture();
       const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
       pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
     }
