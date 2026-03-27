@@ -260,16 +260,22 @@ body {
 }
 
 canvas {
+  position: fixed;
+  inset: 0;
   width: 100vw;
   height: 100vh;
   display: block;
   cursor: crosshair;
 }
 
+#c { z-index: 1; }
+#bmp { z-index: 0; pointer-events: none; }
+#ov  { z-index: 2; pointer-events: none; }
+
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
-  z-index: 100;
+  z-index: 3;
   left: 10px;
   top: 10px;
   display: grid;
@@ -788,7 +794,6 @@ canvas {
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
-  z-index: 100;
   left: 10px;
   top: 10px;
   display: grid;
@@ -1217,9 +1222,9 @@ canvas {
 </style>
 </head>
 <body>
-<canvas id="bmp" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:1;"></canvas>
-<canvas id="c" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:10;"></canvas>
-<canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:30;"></canvas>
+<canvas id="c"></canvas>
+<canvas id="bmp"></canvas>
+<canvas id="ov"></canvas>
 <div class="hud" id="hud"></div>
 
 <script type="module">
@@ -4205,11 +4210,6 @@ function escHtml(s) {
 
 function drawBitmaps() {
   bmpCanvas.style.opacity = (state.showBitmaps !== false) ? '1' : '0';
-  bmpCanvas.style.zIndex = '1';
-  canvas.style.zIndex = '10';
-  ov.style.zIndex = '30';
-  const hudEl = document.getElementById('hud');
-  if (hudEl) hudEl.style.zIndex = '100';
   bmpCtx.clearRect(0, 0, bmpCanvas.width, bmpCanvas.height);
   for (const n of getRenderableFieldNodes()) {
     const g = OV.bmpGeom(n, bmpCanvas.width, bmpCanvas.height);
@@ -4236,7 +4236,7 @@ function drawInspect() {
     ovCtx.translate(-ov.width/2, -ov.height/2);
   }
 
-  // ── Helpery BMP (ramki zaznaczenia, uchwyty narożne, etykiety) ─────
+  // ── Helpery BMP — centralne gizmo jak dla TPX ─────────────────────
   function drawFieldHelpers() {
     const selNode = ecs.nodes[ecs.listCursor] || null;
     const fields = getFieldNodes();
@@ -4250,25 +4250,23 @@ function drawInspect() {
       const isSel   = selNode === n;
       const isHover = hoveredNode === n;
       const shown = n.visible !== false;
+      const col = isSel ? 'rgba(255,210,80,0.95)' : (isHover ? 'rgba(120,220,255,0.95)' : 'rgba(255,255,255,0.45)');
       ovCtx.save();
       ovCtx.translate(g.cx, g.cy);
-      ovCtx.rotate(g.rot);
-      ovCtx.strokeStyle = isSel ? 'rgba(255,210,80,0.95)' : (isHover ? 'rgba(120,220,255,0.95)' : 'rgba(255,255,255,0.45)');
-      ovCtx.lineWidth = isSel ? 2 : 1;
-      ovCtx.setLineDash(isSel ? [8,4] : [6,4]);
-      ovCtx.strokeRect(-g.w/2, -g.h/2, g.w, g.h);
-      ovCtx.setLineDash([]);
-      ovCtx.strokeStyle = shown ? 'rgba(255,255,255,0.35)' : 'rgba(255,80,80,0.35)';
+      ovCtx.strokeStyle = col;
+      ovCtx.lineWidth = isSel ? 1.75 : 1.1;
+      const sz = isSel ? 8 : 6;
       ovCtx.beginPath();
-      ovCtx.moveTo(-10, 0); ovCtx.lineTo(10, 0);
-      ovCtx.moveTo(0, -10); ovCtx.lineTo(0, 10);
+      ovCtx.moveTo(-sz, -sz); ovCtx.lineTo(sz, sz);
+      ovCtx.moveTo(sz, -sz); ovCtx.lineTo(-sz, sz);
       ovCtx.stroke();
-      const hs = Math.max(4, Math.min(8, Math.min(g.w, g.h) * 0.04));
-      ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.9)' : 'rgba(255,255,255,0.7)';
-      for (const [hx, hy] of [[-g.w/2,-g.h/2],[g.w/2,-g.h/2],[g.w/2,g.h/2],[-g.w/2,g.h/2]]) {
-        ovCtx.fillRect(hx-hs/2, hy-hs/2, hs, hs);
+      if (isSel || isHover) {
+        ovCtx.beginPath();
+        ovCtx.arc(0, 0, BMP_GIZMO_RADIUS_PX - 2, 0, Math.PI * 2);
+        ovCtx.stroke();
       }
       ovCtx.restore();
+
       if (isSel || isHover) {
         const name = n.name || ('bitmapa ' + ((getFieldNodes().indexOf(n)+1)||''));
         const mode = n.fieldResMode === 'world' ? 'świat' : 'kamera';
@@ -4276,14 +4274,13 @@ function drawInspect() {
         const pad = 6;
         const tw = ovCtx.measureText(txt).width;
         ovCtx.fillStyle = 'rgba(0,0,0,0.75)';
-        ovCtx.fillRect(g.cx - tw/2 - pad, g.cy - g.h/2 - 24, tw + pad*2, 18);
-        ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.95)' : 'rgba(180,235,255,0.95)';
-        ovCtx.fillText(txt, g.cx - tw/2, g.cy - g.h/2 - 8);
+        ovCtx.fillRect(g.cx - tw/2 - pad, g.cy - 28, tw + pad*2, 18);
+        ovCtx.fillStyle = col;
+        ovCtx.fillText(txt, g.cx - tw/2, g.cy - 12);
       }
     }
     ovCtx.restore();
   }
-
   drawFieldHelpers();
 
   // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
@@ -5002,11 +4999,13 @@ hud.addEventListener('pointerdown', e => {
 });
 
 // Canvas interaction
-let draggingNode = null, dragMode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
+let draggingNode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
 let dragHistoryLastTs = 0, dragHistoryMinMs = 80, dragHistoryLastX = null, dragHistoryLastY = null;
 let hoveredNode = null;
+let dragMode = null; // 'move-bmp-center' | 'move-world-node'
 const SNAP_STEP = 0.1;
 const PICK_RADIUS_PX = 18; // promień w pikselach do pickowania noda
+const BMP_GIZMO_RADIUS_PX = 12;
 
 function pickNodeAtScreen(sx, sy) {
   const rect = canvas.getBoundingClientRect();
@@ -5014,18 +5013,14 @@ function pickNodeAtScreen(sx, sy) {
   const ly = sy - rect.top;
   const asp = canvas.width / canvas.height;
 
-  // najpierw fieldy / bitmapy — klik w obrębie helpera/obrazka
+  // najpierw bitmapy — pick tylko po centralnym gizmo
   for (let i = ecs.nodes.length - 1; i >= 0; i--) {
     const n = ecs.nodes[i];
     if (n.type !== 'bmp' || !n.active) continue;
     const g = OV.bmpGeom(n, rect.width, rect.height);
     if (!g) continue;
-    const rot = -g.rot; // odwrotna rotacja: ekran → lokalny układ BMP
-    const dx = lx - g.cx, dy = ly - g.cy;
-    const rx = dx * Math.cos(rot) - dy * Math.sin(rot);
-    const ry = dx * Math.sin(rot) + dy * Math.cos(rot);
-    const pad = 12;
-    if (Math.abs(rx) <= g.w/2 + pad && Math.abs(ry) <= g.h/2 + pad) return n;
+    const dist = Math.hypot(lx - g.cx, ly - g.cy);
+    if (dist <= BMP_GIZMO_RADIUS_PX) return n;
   }
 
   // potem TPX najbliżej punktu ekranowego, w promieniu PICK_RADIUS_PX
@@ -5034,13 +5029,14 @@ function pickNodeAtScreen(sx, sy) {
     if (n.type !== 'tpx' || !n.active) continue;
     const nx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * rect.width;
     const ny = (1 - (n.props.y + state.panY) * state.zoom) / 2 * rect.height;
-    const dist = Math.sqrt((lx - nx)**2 + (ly - ny)**2);
+    const dist = Math.hypot(lx - nx, ly - ny);
     if (dist < bestDist) { bestDist = dist; best = n; }
   }
   return best;
 }
 
 function clientToWorld(e) {
+
   const rect = canvas.getBoundingClientRect();
   const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
   const ny = 1 - (e.clientY - rect.top) / rect.height * 2;
@@ -5054,57 +5050,18 @@ function clientToWorld(e) {
   return { wx, wy };
 }
 
-function clientToNodeAnchor(e, node) {
-  if (!node) return { x: 0, y: 0 };
-  if (node.type === 'bmp' && (state.fieldResMode|0) === 0) {
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const asp = canvas.width / Math.max(1, canvas.height);
-    let x = ((sx / rect.width) * 2 - 1) * asp;
-    let y = 1 - (sy / rect.height) * 2;
-    if (e.shiftKey) {
-      x = Math.round(x / SNAP_STEP) * SNAP_STEP;
-      y = Math.round(y / SNAP_STEP) * SNAP_STEP;
-    }
-    return { x, y };
-  }
-  const { wx, wy } = clientToWorld(e);
-  return { x: wx, y: wy };
-}
-
-function screenPointToBmpLocal(sx, sy, node) {
+function clientToCameraBitmapAnchor(e) {
   const rect = canvas.getBoundingClientRect();
-  const g = OV.bmpGeom(node, rect.width, rect.height);
-  if (!g) return null;
-  const lx = sx - rect.left;
-  const ly = sy - rect.top;
-  const dx = lx - g.cx;
-  const dy = ly - g.cy;
-  const c = Math.cos(-g.rot), s = Math.sin(-g.rot);
-  return {
-    x: dx * c - dy * s,
-    y: dx * s + dy * c,
-    g,
-  };
-}
-
-function getBmpHandleAtScreen(sx, sy, node) {
-  const local = screenPointToBmpLocal(sx, sy, node);
-  if (!local) return null;
-  const g = local.g;
-  const hs = Math.max(4, Math.min(8, Math.min(g.w, g.h) * 0.04));
-  const pad = hs + 4;
-  const corners = [
-    { name:'nw', x:-g.w/2, y:-g.h/2 },
-    { name:'ne', x: g.w/2, y:-g.h/2 },
-    { name:'se', x: g.w/2, y: g.h/2 },
-    { name:'sw', x:-g.w/2, y: g.h/2 },
-  ];
-  for (const h of corners) {
-    if (Math.abs(local.x - h.x) <= pad && Math.abs(local.y - h.y) <= pad) return h;
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  const asp = canvas.width / canvas.height;
+  let x = ((sx / rect.width) * 2 - 1) * asp;
+  let y = 1 - (sy / rect.height) * 2;
+  if (e.shiftKey) {
+    x = Math.round(x / SNAP_STEP) * SNAP_STEP;
+    y = Math.round(y / SNAP_STEP) * SNAP_STEP;
   }
-  return null;
+  return { x, y };
 }
 
 canvas.addEventListener("pointerdown", e => {
@@ -5132,47 +5089,35 @@ canvas.addEventListener("pointerdown", e => {
       return;
     }
 
-    // drag aktywnego noda / resize bitmapy
+    // drag aktywnego noda
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
       draggingNode = selNode;
-      dragMode = null;
       snapshot();
       dragMoved = false;
       dragHistoryLastTs = performance.now();
 
-      if (selNode.type === 'bmp') {
-        const handle = getBmpHandleAtScreen(e.clientX, e.clientY, selNode);
-        if (handle) {
-          const local = screenPointToBmpLocal(e.clientX, e.clientY, selNode);
-          dragMode = {
-            kind: 'resize',
-            handle: handle.name,
-            startScale: +(selNode.props.scale || 1),
-            startDist: Math.max(1e-6, Math.hypot(local?.x || 0, local?.y || 0)),
-          };
-          dragHistoryLastX = selNode.props.x || 0;
-          dragHistoryLastY = selNode.props.y || 0;
-        } else {
-          const anchor = clientToNodeAnchor(e, selNode);
-          dragMode = {
-            kind: 'move',
-            offsetX: anchor.x - (selNode.props.x || 0),
-            offsetY: anchor.y - (selNode.props.y || 0),
-          };
-          dragHistoryLastX = selNode.props.x || 0;
-          dragHistoryLastY = selNode.props.y || 0;
-        }
+      if (selNode.type === 'bmp' && (state.fieldResMode|0) === 0) {
+        dragMode = 'move-bmp-center';
+        const p = clientToCameraBitmapAnchor(e);
+        dragHistoryLastX = p.x;
+        dragHistoryLastY = p.y;
+        selNode.props.x = p.x;
+        selNode.props.y = p.y;
       } else {
-        const anchor = clientToNodeAnchor(e, selNode);
-        dragMode = {
-          kind: 'move',
-          offsetX: anchor.x - (selNode.props.x || 0),
-          offsetY: anchor.y - (selNode.props.y || 0),
-        };
-        dragHistoryLastX = selNode.props.x || 0;
-        dragHistoryLastY = selNode.props.y || 0;
+        dragMode = 'move-world-node';
+        const { wx, wy } = clientToWorld(e);
+        dragHistoryLastX = wx;
+        dragHistoryLastY = wy;
+        selNode.props.x = wx;
+        selNode.props.y = wy;
       }
 
+      if (selNode.type === 'bmp') {
+        markShapesDirty();
+        drawBitmaps();
+        state.redrawAll = true;
+        state.presentDirty = true;
+      }
       syncECS(true);
       renderUI();
       OV.redraw();
@@ -5201,63 +5146,58 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
-    // KAMERA: bitmapa przyklejona do kamery — pole zawsze dirty przy pan
-    // SWIAT: pole niezalezne od kamery — skip
-    if ((state.fieldResMode|0) === 0) { markShapesDirty(); state.redrawAll = true; state.presentDirty = true; }
+    if ((state.fieldResMode|0) === 0) {
+      markShapesDirty();
+      drawBitmaps();
+      state.redrawAll = true;
+      state.presentDirty = true;
+    } else {
+      state.presentDirty = true;
+    }
     syncECS(false);
     OV.redraw();
     return;
   }
 
   if (draggingNode && (e.buttons & 1)) {
-    if (dragMode?.kind === 'resize' && draggingNode.type === 'bmp') {
-      const local = screenPointToBmpLocal(e.clientX, e.clientY, draggingNode);
-      if (local) {
-        const dist = Math.max(1e-6, Math.hypot(local.x, local.y));
-        let newScale = (dragMode.startScale || 1) * (dist / Math.max(1e-6, dragMode.startDist || 1));
-        if (e.shiftKey) newScale = Math.round(newScale / 0.05) * 0.05;
-        draggingNode.props.scale = Math.max(0.001, newScale);
-        dragMoved = true;
-        syncECS(true);
-        markShapesDirty();
-        renderUI();
-        OV.redraw();
-      }
+    let px, py;
+    if (dragMode === 'move-bmp-center') {
+      const p = clientToCameraBitmapAnchor(e);
+      px = p.x; py = p.y;
     } else {
-      const anchor = clientToNodeAnchor(e, draggingNode);
-      let nx = anchor.x - (dragMode?.offsetX || 0);
-      let ny = anchor.y - (dragMode?.offsetY || 0);
-      if (e.shiftKey) {
-        nx = Math.round(nx / SNAP_STEP) * SNAP_STEP;
-        ny = Math.round(ny / SNAP_STEP) * SNAP_STEP;
-      }
-      draggingNode.props.x = nx;
-      draggingNode.props.y = ny;
-      dragMoved = true;
-      const now = performance.now();
-      const dxh = dragHistoryLastX == null ? 999 : Math.abs(nx - dragHistoryLastX);
-      const dyh = dragHistoryLastY == null ? 999 : Math.abs(ny - dragHistoryLastY);
-      if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && (dxh > 0.0005 || dyh > 0.0005)) {
-        snapshot();
-        dragHistoryLastTs = now;
-        dragHistoryLastX = nx;
-        dragHistoryLastY = ny;
-      }
-      syncECS(true);
-      if (draggingNode.type === 'bmp') markShapesDirty();
-      renderUI();
-      OV.redraw();
+      const p = clientToWorld(e);
+      px = p.wx; py = p.wy;
     }
+    draggingNode.props.x = px;
+    draggingNode.props.y = py;
+    dragMoved = true;
+    const now = performance.now();
+    const dxh = dragHistoryLastX == null ? 999 : Math.abs(px - dragHistoryLastX);
+    const dyh = dragHistoryLastY == null ? 999 : Math.abs(py - dragHistoryLastY);
+    if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && (dxh > 0.0005 || dyh > 0.0005)) {
+      snapshot();
+      dragHistoryLastTs = now;
+      dragHistoryLastX = px;
+      dragHistoryLastY = py;
+    }
+    syncECS(true);
+    if (draggingNode.type === 'bmp') {
+      markShapesDirty();
+      drawBitmaps();
+      state.redrawAll = true;
+      state.presentDirty = true;
+    } else {
+      state.presentDirty = true;
+    }
+    renderUI();
+    OV.redraw();
   } else {
     // hover — zmień kursor i highlight
     const picked = pickNodeAtScreen(e.clientX, e.clientY);
     if (picked !== hoveredNode) {
       hoveredNode = picked;
-      if (picked?.type === 'bmp' && picked === ecs.nodes[ecs.listCursor] && getBmpHandleAtScreen(e.clientX, e.clientY, picked)) canvas.style.cursor = 'nwse-resize';
-      else canvas.style.cursor = picked ? 'pointer' : 'crosshair';
+      canvas.style.cursor = picked ? 'pointer' : 'crosshair';
       OV.redraw();
-    } else if (picked?.type === 'bmp' && picked === ecs.nodes[ecs.listCursor]) {
-      canvas.style.cursor = getBmpHandleAtScreen(e.clientX, e.clientY, picked) ? 'nwse-resize' : 'pointer';
     }
   }
 
@@ -5281,10 +5221,15 @@ canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
-  // KAMERA: bitmapa przyklejona do kamery — pole zawsze dirty przy zoom
-  // SWIAT: pole niezalezne od kamery — skip
-  if ((state.fieldResMode|0) === 0) { markShapesDirty(); state.redrawAll = true; state.presentDirty = true; }
-  syncECS(false); renderUI(); OV.redraw();
+  if ((state.fieldResMode|0) === 0) {
+    markShapesDirty();
+    drawBitmaps();
+    state.redrawAll = true;
+  }
+  state.presentDirty = true;
+  syncECS(false);
+  renderUI();
+  OV.redraw();
 }, { passive:false });
 
 // ══════════════════════════════════════════════════════════════════════
@@ -6116,11 +6061,11 @@ function loop() {
   if (needGPU || state.presentDirty) {
     const enc = device.createCommandEncoder();
     if (needGPU) {
+      if (shapeDirty && (doCompute || state.redrawAll)) uploadShapeTex();
       if (doCompute) {
         updateAutoGravs();
         updateUniforms(state.computeProgress);
         // shape/bitmap field pass — uploaduje shapeTex gdy dirty, liczy Sobel → shapeGradBuf
-        if (shapeDirty) uploadShapeTex();
         if (state.shapeStr > 0 && shapeGradBG) {
           const sp=enc.beginComputePass(); sp.setPipeline(shapeGradPipe); sp.setBindGroup(0,shapeGradBG);
           sp.dispatchWorkgroups(SHAPE_RES/8, SHAPE_RES/8); sp.end();
