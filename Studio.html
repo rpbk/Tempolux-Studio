@@ -2981,6 +2981,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
   const liveSnap  = historySnap();
   const startIdx  = Math.max(0, endIdx - total + 1);
   const frames    = [];
+  state.exportInProgress = true;
   try {
     for (let i = startIdx; i <= endIdx; i++) {
       historyRestore(i);
@@ -2990,6 +2991,7 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
       if (onProgress) onProgress(frames.length, total);
     }
   } finally {
+    state.exportInProgress = false;
     applySnap(liveSnap, savedIdx);
   }
   return frames;
@@ -2998,18 +3000,20 @@ async function renderFramesFromHistory(N, onProgress, forceTransBg = false, toId
 // ── Eksport PNG bieżącej klatki ─────────────────────────────────────────────
 function exportPNG() {
   if (state.exportPct !== null) return;
+  setExportStatus('PNG...');
   const out = document.createElement('canvas');
   out.width = canvas.width; out.height = canvas.height;
   const ctx = out.getContext('2d');
   captureFrameGPU(false).then(bmp => {
     ctx.drawImage(bmp, 0, 0); bmp.close();
     out.toBlob(blob => {
+      setExportStatus(null);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `tpx_${sceneTag()}_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')}.png`;
       a.click(); URL.revokeObjectURL(a.href);
     }, 'image/png');
-  });
+  }).catch(() => setExportStatus(null));
 }
 
 // ── Klisza: auto-grid z N klatek historii, 2048×2048 ────────────────────────
@@ -3175,10 +3179,7 @@ async function exportNagranie(cfg) {
     }
     setExportStatus('end...');
   } catch(err) {
-    // Wróć na ostatnią klatkę — żeby thumbnail wideo w systemie plików był z końca
-    historyRestore(savedIdx);
-    await new Promise(r => setTimeout(r, 80));
-    rec.stop(); 
+    rec.stop();
     stream.getTracks().forEach(t => t.stop());
     await recDone.catch(()=>{});
     state.exportInProgress = false;
@@ -6124,6 +6125,10 @@ function loop() {
       const res = captureResolve; captureResolve = null;
       res();
     }
+  } else if (captureResolve && !state.computing) {
+    // Scena idle — GPU nie robił nic tej klatce, ale eksport czeka → rozwiąż od razu
+    const res = captureResolve; captureResolve = null;
+    res();
   }
 
   requestAnimationFrame(loop);
