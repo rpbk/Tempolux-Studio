@@ -1707,6 +1707,7 @@ const lists = {
   expFrames: ['16', '32', '64', '128'],
   relType:['Naturalna', 'Przeciwna', 'Brak'],
   bitmapMode:['Kierunek', 'Gęstość', 'Elektrograw', 'Krok', 'Kąt', 'Odbicie'],
+  bitmapSource:['PNG', 'powidok world'],
   fieldResMode:['Kamera', 'Świat'],
 };
 
@@ -2054,6 +2055,21 @@ function tlxRegisterCoreParams() {
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
+      id:'scene.fieldSampleMode', key:'fieldSampleMode', label:'samplowanie', valueType:'list',
+      hotkeys:{ key2:['s','w'] }, group:'scene.physics', order:145,
+      options: ['centralDiff', 'mrówka'],
+      read: ctx => ctx.scene.fieldSampleMode || 0,
+      write: (ctx, v) => { ctx.scene.fieldSampleMode = v|0; syncECS(true); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
+      id:'scene.bitmapSourceMode', key:'bitmapSourceMode', label:'źródło pola', valueType:'list',
+      hotkeys:{ key:'x' }, group:'scene.render', order:149, options: lists.bitmapSource,
+      read: ctx => ctx.scene.bitmapSourceMode || 0,
+      write: (ctx, v) => { ctx.scene.bitmapSourceMode = v|0; syncECS(true); },
+      behavior:{ snapHistory:true, recompute:'hard' }
+    },
+    {
       id:'scene.fieldStr', key:'fieldStr', label:'powidok', valueType:'number',
       hotkeys:{ key2:['d','e'] }, group:'scene.render', order:150, min:0, max:1, step:0.01, format:v=>v>0?v.toFixed(2)+' ●':'nie',
       read: ctx => ctx.scene.fieldStr,
@@ -2235,8 +2251,8 @@ function tlxRegisterCoreParams() {
   }
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
-  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.gravMode','scene.showElectrogravMap','scene.fieldStr','scene.mouseGrav','scene.entropyEnabled','system.pairDistUnitFrames','system.entropyPerSecond','scene.entropyG'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.shapeStr','scene.bitmapMode','scene.ramaMode','scene.voltStepScale','scene.voltAngleScale'] });
+  tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.gravMode','scene.showElectrogravMap','scene.fieldStr','scene.fieldSampleMode','scene.mouseGrav','scene.entropyEnabled','system.pairDistUnitFrames','system.entropyPerSecond','scene.entropyG'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.shapeStr','scene.bitmapSourceMode','scene.bitmapMode','scene.ramaMode','scene.voltStepScale','scene.voltAngleScale'] });
   // scene.fieldResMode i scene.fieldWorldSpan usunięte z UI — zawsze world-space, auto-bounds
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
@@ -2820,8 +2836,10 @@ const state = {
   redrawAll:false,
   mulMode:1,
   fieldStr:0.0,           // gradient field strength [0..1], 0=off
+  fieldSampleMode:0,      // 0=centralDiff (prosty), 1=antMode (L/R decyzja) …
   shapeStr:0.5,           // bitmap/shape field strength
   bitmapMode:1,         // 0=kierunek 1=limit 2=temperatura 3=krok 4=kąt
+  bitmapSourceMode:0,   // 0=PNG (shapeTex) 1=powidok world (accTex przez fieldMap)
   fieldResMode:0,       // 0=kamera-driven 1=world-stable
   fieldWorldSpan:2.0,   // world-stable: vertical world span covered by shape texture
   showElectrogravMap:false, // elektrograwitacja heatmap overlay
@@ -3225,8 +3243,10 @@ function historySnap() {
     accumulate:  state.accumulate,
     ramaMode:    state.ramaMode,
     fieldStr:    state.fieldStr,
+    fieldSampleMode: state.fieldSampleMode || 0,
     shapeStr:    state.shapeStr,
     bitmapMode:  state.bitmapMode,
+    bitmapSourceMode: state.bitmapSourceMode || 0,
     fieldResMode: state.fieldResMode ?? 0,
     fieldWorldSpan: +(state.fieldWorldSpan ?? 2),
     gravMode:    state.gravMode,
@@ -3277,8 +3297,10 @@ function applySnap(snap, newIdx) {
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
+  state.fieldSampleMode = snap.fieldSampleMode ?? 0;
   state.shapeStr  = snap.shapeStr ?? 0.5;
   state.bitmapMode = snap.bitmapMode ?? 1;
+  state.bitmapSourceMode = snap.bitmapSourceMode ?? 0;
   state.fieldResMode = snap.fieldResMode ?? 0;
   state.fieldWorldSpan = +(snap.fieldWorldSpan ?? 2);
   state.gravMode  = snap.gravMode ?? 0;
@@ -3352,7 +3374,7 @@ function exportTpx(cfg) {
     out.push(`akumuluj: ${s.accumulate ? 'TAK' : 'nie'}`);
     out.push(`rama: ${lists.rama[s.ramaMode] ?? s.ramaMode}`);
     out.push(`powidok: ${s.fieldStr ?? 0}`);
-    out.push(`pole bitmap: ${s.shapeStr ?? 0}  tryb: ${lists.bitmapMode?.[s.bitmapMode] ?? s.bitmapMode ?? 0}`);
+    out.push(`pole bitmap: ${s.shapeStr ?? 0}  źródło: ${lists.bitmapSource?.[s.bitmapSourceMode] ?? 'PNG'}  tryb: ${lists.bitmapMode?.[s.bitmapMode] ?? s.bitmapMode ?? 0}`);
     out.push(`dystans: ${lists.grav?.[s.gravMode] ?? s.gravMode ?? 0}`);
     out.push(`nap→krok: ${s.voltStepScale ?? 0}  nap→kąt: ${s.voltAngleScale ?? 0}`);
     out.push(`amanda: ${s.simAmandaEnabled ? 'TAK' : 'nie'}  siła: ${s.simAmandaG ?? 1}`);
@@ -4479,8 +4501,9 @@ function drawInspect() {
     ovCtx.restore();
   }
 
-  // ── Gradient field temperature overlay ────────────────────────────
-  if (state.fieldStr > 0 && gradCpuData) {
+  // ── Gradient field temperature overlay — zachowane dla przyszłości ──
+  // gradCpuData zawsze null (fGradPipe usunięty)
+  if (false && state.fieldStr > 0 && gradCpuData) {
     // find max magnitude for normalization
     let maxM = 0.0001;
     for (let i = 0; i < FIELD_RES * FIELD_RES; i++) {
@@ -5276,11 +5299,11 @@ canvas.addEventListener("wheel", e => {
 // ══════════════════════════════════════════════════════════════════════
 let posBuf, cpuBitsBuf, cpuBitsArr;
 let cMod, rMod, pMod, cPipe;
-let fGradPipe, fGradBG, gradBuf, gradReadBuf; // gradient field (temperatura) pass
+let fGradPipe = null, fGradBG = null; // usunięte — zachowane jako null dla compat
 let shapeTex = null;
 let shapeGradPipe = null, shapeGradBG = null; // zachowane jako null — nie używane, ale mogą być referencjonowane
 let shapeDirty = true;
-let gradCpuData = null;
+let gradCpuData = null; // nie używane (fGradPipe usunięty), zachowane dla overlay kodu
 const gradTmpCanvas = document.createElement('canvas');
 gradTmpCanvas.width = gradTmpCanvas.height = FIELD_RES;
 const egravTmpCanvas = document.createElement('canvas');
@@ -5406,7 +5429,8 @@ function recreateAcc() {
     usage: GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_SRC});
   accView = accTex.createView();
   state.accClear = true;
-  if (fGradPipe) buildFieldBindGroup();
+  // cBG przebudowane w buildBindGroups — przy recreateAcc musimy też je odświeżyć
+  if (GPU_INITIALIZED) buildBindGroups();
 }
 
 function updatePres() {
@@ -5422,9 +5446,20 @@ function buildShaderPipelines() {
   const structs = `
 struct Trk{g:vec4<f32>,f:vec4<f32>,s:vec4<f32>,b:vec4<f32>,pc:vec4<f32>,pd:vec4<f32>,h0:vec4<f32>,h1:vec4<f32>,h2:vec4<f32>,rels:array<vec4<f32>,${R_VECS}>};
 struct Limit{d0:vec4<f32>,d1:vec4<f32>};
-struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,g5:vec4<f32>,gr:array<vec4<f32>,${MAX_CH}>,lm:array<Limit,${MAX_CH * 2}>,tr:array<Trk,${MAX_CH}>};
+// g1=cam g2=render g3=col g4=physics g5=sampleMode g6=fieldMap
+struct Glob{g1:vec4<f32>,g2:vec4<f32>,g3:vec4<f32>,g4:vec4<f32>,g5:vec4<f32>,g6:vec4<f32>,gr:array<vec4<f32>,${MAX_CH}>,lm:array<Limit,${MAX_CH * 2}>,tr:array<Trk,${MAX_CH}>};
 fn uhash(x:u32)->u32{var y=x;y^=y>>16u;y*=0x7feb352du;y^=y>>15u;y*=0x846ca68bu;y^=y>>16u;return y;}
 fn rnd(w:u32,i:u32,s:u32)->f32{return f32(uhash(s^(w*0x9e3779b9u)^(i*0x85ebca6bu))&1u);}
+// smpAcc — próbkuje luminancję accTex w UV [0..1] × [0..1]
+// UV screen-space: (0,0)=lewy-górny, (1,1)=prawy-dolny
+// Używane przez: powidok (g1, kamera) + bitmapSourceMode=1 (g6, fieldMap world)
+fn smpAcc(fx:f32,fy:f32)->f32{
+  let dim=vec2<i32>(textureDimensions(accTexIn));
+  let ix=clamp(i32(fx*f32(dim.x)),0,dim.x-1);
+  let iy=clamp(i32(fy*f32(dim.y)),0,dim.y-1);
+  let c=textureLoad(accTexIn,vec2<i32>(ix,iy),0);
+  return dot(c.rgb,vec3<f32>(0.299,0.587,0.114));
+}
 fn ngon_sdf(p:vec2<f32>,n:u32,r:f32)->f32{
   // signed distance to regular N-gon (positive = outside)
   let a=6.28318530718/f32(n);let hp=atan2(p.y,p.x);
@@ -5448,7 +5483,7 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
 @group(0) @binding(0) var<uniform> P:Glob;
 @group(0) @binding(1) var<storage,read_write> pos:array<vec4<f32>>;
 @group(0) @binding(2) var<storage,read> cpuBits:array<u32>;
-@group(0) @binding(3) var<storage,read> gradField:array<vec2<f32>>;
+@group(0) @binding(3) var accTexIn:texture_2d<f32>;
 @group(0) @binding(4) var shapeTexIn:texture_2d<f32>;
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3<u32>){
   let tIdx=id.y;let localWord=id.x;if(tIdx>=${MAX_CH}u){return;}
@@ -5479,19 +5514,36 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
     if(u32(T.f.x)!=0u){spin+=turn;head+=spin;}else{head+=turn;}
     let sStr=P.g2.y;
     let bmpMode=u32(P.g2.z + 0.5);
+    let bmpSrc=u32(P.g5.y + 0.5); // 0=PNG (shapeTexIn) 1=powidok world (accTexIn przez fieldMap)
     var bmpBright=1.0;
     if(sStr>0.0001){
-      let pu2=clamp((p.x+P.g5.x)*P.g5.z/P.g5.w*0.5+0.5,0.0,1.0);
-      let pv2=clamp(0.5-(p.y+P.g5.y)*P.g5.z*0.5,0.0,1.0);
-      let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
-      let sgxi=i32(min(sgx,${SHAPE_RES}u-1u));let sgyi=i32(min(sgy,${SHAPE_RES}u-1u));
-      let SZ=i32(${SHAPE_RES}u)-1;
-      let sb  =textureLoad(shapeTexIn,vec2<i32>(sgxi,         sgyi        ),0).r;
-      let sbXp=textureLoad(shapeTexIn,vec2<i32>(min(sgxi+1,SZ),sgyi        ),0).r;
-      let sbXm=textureLoad(shapeTexIn,vec2<i32>(max(sgxi-1,0), sgyi        ),0).r;
-      let sbYp=textureLoad(shapeTexIn,vec2<i32>(sgxi,          min(sgyi+1,SZ)),0).r;
-      let sbYm=textureLoad(shapeTexIn,vec2<i32>(sgxi,          max(sgyi-1,0) ),0).r;
-      let sv=vec2<f32>(sbXp-sbXm, sbYp-sbYm);
+      let pu2=clamp((p.x+P.g6.x)*P.g6.z/P.g6.w*0.5+0.5,0.0,1.0);
+      let pv2=clamp(0.5-(p.y+P.g6.y)*P.g6.z*0.5,0.0,1.0);
+      var sv=vec2<f32>(0.0,0.0);
+      var sb=0.5;
+      if(bmpSrc==1u){
+        // ── źródło: accTex przez fieldMap (powidok world) ──────────────
+        // accTex jest screen-space (Y w górę jak świat), fieldMap daje world→UV
+        let sbC =smpAcc(pu2,       pv2      );
+        let sbXp=smpAcc(pu2+0.002, pv2      );
+        let sbXm=smpAcc(pu2-0.002, pv2      );
+        let sbYp=smpAcc(pu2,       pv2+0.002);
+        let sbYm=smpAcc(pu2,       pv2-0.002);
+        sb=sbC;
+        sv=vec2<f32>(sbXp-sbXm, sbYm-sbYp); // accTex Y jest odwrotne niż shapeTex
+      } else {
+        // ── źródło: shapeTex (PNG, world-space) ────────────────────────
+        let sgx=u32(pu2*f32(${SHAPE_RES}u));let sgy=u32(pv2*f32(${SHAPE_RES}u));
+        let sgxi=i32(min(sgx,${SHAPE_RES}u-1u));let sgyi=i32(min(sgy,${SHAPE_RES}u-1u));
+        let SZ=i32(${SHAPE_RES}u)-1;
+        let sbC2 =textureLoad(shapeTexIn,vec2<i32>(sgxi,            sgyi        ),0).r;
+        let sbXp2=textureLoad(shapeTexIn,vec2<i32>(min(sgxi+1,SZ),  sgyi        ),0).r;
+        let sbXm2=textureLoad(shapeTexIn,vec2<i32>(max(sgxi-1,0),   sgyi        ),0).r;
+        let sbYp2=textureLoad(shapeTexIn,vec2<i32>(sgxi,            min(sgyi+1,SZ)),0).r;
+        let sbYm2=textureLoad(shapeTexIn,vec2<i32>(sgxi,            max(sgyi-1,0) ),0).r;
+        sb=sbC2;
+        sv=vec2<f32>(sbXp2-sbXm2, sbYp2-sbYm2);
+      }
       bmpBright=sb;
       if(bmpMode==0u){
         // Kierunek: gradient jasności obraca głowicę w stronę "stoku"
@@ -5546,21 +5598,23 @@ fn ngon_reflect(rel:vec2<f32>,n_sides:u32,r:f32)->vec2<f32>{
       }
     }
     let fStr=P.g4.x;
+    let fSampl=u32(P.g5.x + 0.5);
     if(fStr>0.0001){
-      // gradField jest w screen-space (Sobel z accTex) — używamy KAMERY (g1), nie fieldMap (g5)
-      // accTex pisany przez vertex shader: NDC_y = -(world_y+panY)*zoom → row = 0.5 + wy*zoom*0.5
-      // PLUS — odwrotnie niż shapeTex który jest z 2D canvas (y-down = MINUS)
       let pu=clamp((p.x+P.g1.x)*P.g1.z/P.g1.w*0.5+0.5,0.0,1.0);
       let pv=clamp(0.5+(p.y+P.g1.y)*P.g1.z*0.5,0.0,1.0);
-      let gx=u32(pu*f32(${FIELD_RES}u));let gy=u32(pv*f32(${FIELD_RES}u));
-      let gxi=min(gx,${FIELD_RES}u-1u);let gyi=min(gy,${FIELD_RES}u-1u);
-      let gv=gradField[gyi*${FIELD_RES}u+gxi];
-      let glen=length(gv);
-      if(glen>0.001){
-        var gAngle=atan2(-gv.y,gv.x);
-        var fdif=gAngle-head;fdif-=6.2831853*floor(fdif/6.2831853+0.5);
-        head+=fdif*fStr;
+      let eps=1.0/512.0;
+      if(fSampl==0u){
+        // ── mode 0: centralDiff ─────────────────────────────────────────
+        let gvx=(smpAcc(pu+eps,pv)-smpAcc(pu-eps,pv));
+        let gvy=(smpAcc(pu,pv+eps)-smpAcc(pu,pv-eps));
+        let glen=length(vec2<f32>(gvx,gvy));
+        if(glen>0.0005){
+          var gAngle=atan2(-gvy,gvx);
+          var fdif=gAngle-head;fdif-=6.2831853*floor(fdif/6.2831853+0.5);
+          head+=fdif*fStr;
+        }
       }
+      // mode 1 (mrówka) — dodane wkrótce
     }
     let old_p=p;
     var effStep = T.g.y + P.g4.z * volt; // volt rośnie akumulacyjnie przez słowo
@@ -5700,27 +5754,7 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
   pMod = device.createShaderModule({code:pres});
   cPipe = device.createComputePipeline({layout:'auto', compute:{module:cMod,entryPoint:'main'}});
 
-  // ── Gradient field pass ─────────────────────────────────────────────
-  const fGrad = `
-@group(0) @binding(0) var acc:texture_2d<f32>;
-@group(0) @binding(1) var<storage,read_write> grad:array<vec2<f32>>;
-fn lum(c:vec4<f32>)->f32{return dot(c.rgb,vec3<f32>(0.299,0.587,0.114));}
-fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
-  return lum(textureLoad(acc,vec2<i32>(clamp(px,0,dim.x-1),clamp(py,0,dim.y-1)),0));
-}
-@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3<u32>){
-  let gx=id.x;let gy=id.y;
-  if(gx>=${FIELD_RES}u||gy>=${FIELD_RES}u){return;}
-  let dim=vec2<i32>(textureDimensions(acc));
-  let cx=i32(gx)*dim.x/i32(${FIELD_RES});let cy=i32(gy)*dim.y/i32(${FIELD_RES});
-  let p00=smp(cx-1,cy-1,dim);let p10=smp(cx,cy-1,dim);let p20=smp(cx+1,cy-1,dim);
-  let p01=smp(cx-1,cy,  dim);                          let p21=smp(cx+1,cy,  dim);
-  let p02=smp(cx-1,cy+1,dim);let p12=smp(cx,cy+1,dim);let p22=smp(cx+1,cy+1,dim);
-  let gvx= -p00+p20 + (-2.0*p01+2.0*p21) + -p02+p22;
-  let gvy= -p00-2.0*p10-p20 + p02+2.0*p12+p22;
-  grad[gy*${FIELD_RES}u+gx]=vec2<f32>(gvx,gvy);
-}`;
-  fGradPipe = device.createComputePipeline({layout:'auto', compute:{module:device.createShaderModule({code:fGrad}),entryPoint:'main'}});
+  // fGradPipe usunięty — Sobel zastąpiony central diff inline w compute shaderze
 
   // shapeGradPipe usunięty — gradient bitmap liczony inline (central differences w compute shaderze)
   function blendDesc(bi) {
@@ -5778,13 +5812,11 @@ fn smp(px:i32,py:i32,dim:vec2<i32>)->f32{
 function buildBuffers() {
   if (posBuf)     posBuf.destroy();
   if (cpuBitsBuf) cpuBitsBuf.destroy();
-  if (gradBuf)    gradBuf.destroy();
+  // gradBuf usunięty
   posBuf     = device.createBuffer({size:MAX_CH*MAX_PTS*16, usage:GPUBufferUsage.STORAGE});
   cpuBitsBuf = device.createBuffer({size:MAX_CH*Math.ceil(MAX_PTS/32)*4, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   cpuBitsArr = new Uint32Array(8*Math.ceil(MAX_PTS/32));
-  gradBuf    = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
-  if (gradReadBuf) gradReadBuf.destroy();
-  gradReadBuf = device.createBuffer({size:FIELD_RES*FIELD_RES*8, usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  // gradBuf/gradReadBuf usunięte — powidok bezpośrednio na accTex
   // shapeGradBuf usunięty — gradient liczony inline w shaderze (central differences)
   if (shapeTex) { shapeTex.destroy(); shapeTex = null; }
   shapeTex = device.createTexture({size:[SHAPE_RES, SHAPE_RES, 1], format:'r8unorm',
@@ -5797,7 +5829,7 @@ function buildBindGroups() {
     {binding:0,resource:{buffer:uniBuf}},
     {binding:1,resource:{buffer:posBuf}},
     {binding:2,resource:{buffer:cpuBitsBuf}},
-    {binding:3,resource:{buffer:gradBuf}},
+    {binding:3,resource:accView},          // accTex — bezpośrednio, bez pośredniego gradBuf
     {binding:4,resource:shapeTex.createView()},
   ]});
   const mkBG = pipe => device.createBindGroup({layout:pipe.getBindGroupLayout(0), entries:[{binding:0,resource:{buffer:uniBuf}},{binding:1,resource:{buffer:posBuf}}]});
@@ -5814,8 +5846,7 @@ function buildBindGroups() {
 }
 
 function buildFieldBindGroup() {
-  fGradBG = device.createBindGroup({layout:fGradPipe.getBindGroupLayout(0),
-    entries:[{binding:0,resource:accView},{binding:1,resource:{buffer:gradBuf}}]});
+  // fGradBG usunięty — cBG jest przebudowywane w buildBindGroups przy recreateAcc
 }
 
 function reinitGPU(newMaxPts) {
@@ -5847,19 +5878,22 @@ function updateUniforms(baseWord) {
   uArr[13]=state.gravMode||0;       // g4.y — tryb grawitacji
   uArr[14]=state.voltStepScale||0;  // g4.z — napięcie → krok
   uArr[15]=state.voltAngleScale||0; // g4.w — napięcie → kąt (radiany/V)
+  uArr[16]=state.fieldSampleMode||0;   // g5.x — tryb samplowania powidoku
+  uArr[17]=state.bitmapSourceMode||0; // g5.y — źródło pola bitmap (0=PNG, 1=accWorld)
+  // g6.y/z/w — wolne
   const fieldMap = getFieldSampleMapping();
-  uArr[16]=fieldMap.panX; uArr[17]=fieldMap.panY; uArr[18]=fieldMap.zoom; uArr[19]=fieldMap.asp;
+  uArr[20]=fieldMap.panX; uArr[21]=fieldMap.panY; uArr[22]=fieldMap.zoom; uArr[23]=fieldMap.asp;
   for (let i=0;i<MAX_CH;i++) {
     const g=engine.gravs[i];
-    uArr[20+i*4]=g.x||0; uArr[21+i*4]=g.y||0; uArr[22+i*4]=g.active?1:0; uArr[23+i*4]=g.str||0;
+    uArr[24+i*4]=g.x||0; uArr[25+i*4]=g.y||0; uArr[26+i*4]=g.active?1:0; uArr[27+i*4]=g.str||0;
   }
-  const lmOff = (5 + MAX_CH) * 4;
+  const lmOff = (6 + MAX_CH) * 4;
   for (let i=0;i<MAX_CH*2;i++) {
     const l=engine.limits[i], o=lmOff+i*8;
     uArr[o+0]=l.active?l.shape:0; uArr[o+1]=l.type||0; uArr[o+2]=l.limitA||0; uArr[o+3]=l.limitB||0;
     uArr[o+4]=l.x||0; uArr[o+5]=l.y||0;
   }
-  const trOff = (5 + MAX_CH * 5) * 4; // float start of tr[] (after g1-g5, gr[N], lm[2N])
+  const trOff = (6 + MAX_CH * 5) * 4; // float start of tr[] (after g1-g6, gr[N], lm[2N])
   const R_VECS = Math.ceil(MAX_CH / 4);
   const TRK = (9 + R_VECS) * 4; // dynamiczny rozmiar Trk w floatach
   for (let i=0;i<MAX_CH;i++) {
@@ -6091,15 +6125,7 @@ function loop() {
         // shape/bitmap field pass — uploaduje shapeTex gdy dirty, liczy Sobel → shapeGradBuf
         if (shapeDirty) uploadShapeTex();
         // shapeGradPipe usunięty — gradient liczony inline w compute shaderze
-        // gradient field pass — reads accTex (previous frame), writes gradBuf
-        if (state.fieldStr > 0 && fGradBG) {
-          const fp=enc.beginComputePass(); fp.setPipeline(fGradPipe); fp.setBindGroup(0,fGradBG);
-          fp.dispatchWorkgroups(FIELD_RES/8, FIELD_RES/8); fp.end();
-          // readback for inspect overlay (async, result available next frame)
-          if (state.showGrid && gradReadBuf && gradReadBuf.mapState === 'unmapped') {
-            enc.copyBufferToBuffer(gradBuf, 0, gradReadBuf, 0, FIELD_RES*FIELD_RES*8);
-          }
-        }
+        // fGradPipe usunięty — powidok próbkuje accTex bezpośrednio w compute shaderze
         const cp=enc.beginComputePass(); cp.setPipeline(cPipe); cp.setBindGroup(0,cBG);
         const wc=Math.max(0,Math.min(chunkWords,maxW-state.computeProgress));
         if(wc>0) cp.dispatchWorkgroups(Math.ceil(wc/64),MAX_CH);
@@ -6132,14 +6158,7 @@ function loop() {
     device.queue.submit([enc.finish()]);
     state.presentDirty=false;
 
-    // async readback for gradient inspect overlay
-    if (state.showGrid && state.fieldStr > 0 && gradReadBuf && gradReadBuf.mapState === 'unmapped') {
-      gradReadBuf.mapAsync(GPUMapMode.READ).then(() => {
-        gradCpuData = new Float32Array(gradReadBuf.getMappedRange().slice(0));
-        gradReadBuf.unmap();
-        if (state.showGrid) OV.redraw();
-      });
-    }
+    // gradReadBuf readback usunięty — fGradPipe nie istnieje
 
     // Hook dla eksportu on-demand: gdy GPU skończy liczyć i present pass gotowy
     if (captureResolve && !state.computing) {
