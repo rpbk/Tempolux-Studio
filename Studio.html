@@ -125,6 +125,10 @@ REJESTR PARAMETRÓW (TLX_REGISTRY):
     system.logic   → pairDistUnitFrames, entropyPerSecond
     (node params   → auto-mapowane z NODE_PROPS przez NODE_GROUP_META)
 
+  Uwaga: scene.fieldResMode i scene.fieldWorldSpan są zachowane w stanie/snapie
+  dla compat z plikami .tpx, ale usunięte z UI — pole ZAWSZE używa world-space
+  z auto-bounds z bitmapów (getFieldSampleMapping() ignores fieldResMode).
+
   Grupy UI zdefiniowane w tlxRegisterUiArchitecture():
     ui.schowane        → widok SCHOWANY — jeden przycisk H: HOWAJ (view: base.schowane)
     ui.root.top        → Tempolux title + HOWAJ + toggles + SNAP + E/G nav
@@ -2074,7 +2078,8 @@ function tlxRegisterCoreParams() {
       id:'scene.fieldResMode', key:'fieldResMode', label:'zakotwienie', valueType:'list',
       group:'scene.render', order:154, options: lists.fieldResMode,
       read: ctx => ctx.scene.fieldResMode || 0,
-      write: (ctx, v) => { ctx.scene.fieldResMode = v|0; markShapesDirty(); syncECS(true); drawBitmaps(); },
+      // write zachowany tylko dla kompatybilności importu .tpx — nie wyświetlany w UI
+      write: (ctx, v) => { ctx.scene.fieldResMode = v|0; },
       behavior:{ snapHistory:true, recompute:'hard' }
     },
     {
@@ -2231,7 +2236,8 @@ function tlxRegisterCoreParams() {
 
   tlxRegGroup({ id:'scene.memory',  scope:TLX_SCOPES.SCENE,  label:'Pamięć',  order:100, params:['scene.showGrid','scene.saveHistory'] });
   tlxRegGroup({ id:'scene.physics', scope:TLX_SCOPES.SCENE,  label:'Fizyka',  order:200, params:['scene.amandaEnabled','scene.amandaG','scene.mouseGrav','scene.entropyEnabled','scene.entropyG','scene.gravMode'] });
-  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.fieldResMode','scene.fieldWorldSpan','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
+  tlxRegGroup({ id:'scene.render',  scope:TLX_SCOPES.SCENE,  label:'Render',  order:300, params:['scene.accumulate','scene.mirror','scene.bgMode','scene.showBitmaps','scene.ramaMode','scene.fieldStr','scene.shapeStr','scene.bitmapMode','scene.voltStepScale','scene.voltAngleScale','scene.showElectrogravMap'] });
+  // scene.fieldResMode i scene.fieldWorldSpan usunięte z UI — zawsze world-space, auto-bounds
   tlxRegGroup({ id:'system.gpu',    scope:TLX_SCOPES.SYSTEM, label:'GPU',     order:400, params:['system.maxPtsPreset'] });
   tlxRegGroup({ id:'system.logic',  scope:TLX_SCOPES.SYSTEM, label:'Logikofizyka', order:500, params:['system.pairDistUnitFrames','system.entropyPerSecond'] });
 
@@ -4315,8 +4321,7 @@ function drawInspect() {
       // ── Etykieta (tylko sel/hover) ─────────────────────────────────
       if (isSel || isHover) {
         const name = n.name || ('bitmapa ' + ((getFieldNodes().indexOf(n)+1)||''));
-        const mode = n.fieldResMode === 'world' ? 'świat' : 'kamera';
-        const txt = `${name}  ${shown ? '' : '[ukryta] '} ${mode}`.trim();
+        const txt = `${name}${shown ? '' : '  [ukryta]'}`.trim();
         const pad = 6;
         const tw = ovCtx.measureText(txt).width;
         ovCtx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -5161,8 +5166,7 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
-    // Świat (mode 1): pole nie zależy od kamery — markShapesDirty tylko w trybie Kamera
-    if ((state.fieldResMode|0) === 0) markShapesDirty();
+    // World-space: pole nie zależy od kamery — shapeTex nie przeliczamy przy panie
     syncECS(false);
     OV.redraw();
     return;
@@ -5216,8 +5220,7 @@ canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
-  // Świat (mode 1): pole nie zależy od zooma kamery
-  if ((state.fieldResMode|0) === 0) markShapesDirty();
+  // World-space: pole nie zależy od zooma kamery — shapeTex nie przeliczamy przy zoom
   syncECS(false); renderUI();
 }, { passive:false });
 
@@ -5243,25 +5246,37 @@ shapeCanvas.width = shapeCanvas.height = SHAPE_RES;
 const shapeCtx = shapeCanvas.getContext('2d', { willReadFrequently: true });
 
 function getFieldSampleMapping() {
+  // Zawsze world-space. Okno shapeTex obejmuje bbox wszystkich aktywnych bitmap + margines.
+  // Bez powiązania z kamerą — bitmapa leży tam gdzie ją postawisz, niezależnie od panX/Y/zoom.
   const asp = canvas.width / Math.max(1, canvas.height);
-  if ((state.fieldResMode|0) === 1) {
-    // SWIAT: staly rozmiar okna pola w jednostkach swiata, wysrodkowany na centroidzie
-    // aktywnych bitmap. panX=-cx zeby u=(wx+panX)*...+0.5 dalo u=0.5 przy wx=cx.
-    // Bez tego okno bylo zawsze przy (0,0) — czasteczki z ujemnych x wypadaly poza
-    // pole i dostawaly wartosc z krawedzi tekstury (clamp edge artefakt).
-    const spanY = Math.max(0.25, +(state.fieldWorldSpan || 2));
-    const zoom = 2 / spanY;
-    let cx = 0, cy = 0;
-    const active = getActiveFieldNodes().filter(n => getFieldAsset(n) && getFieldAsset(n).canvas);
-    if (active.length > 0) {
-      for (const n of active) { cx += n.props.x || 0; cy += n.props.y || 0; }
-      cx /= active.length; cy /= active.length;
-    }
-    return { mode:1, panX:-cx, panY:-cy, zoom, asp, spanY, spanX: spanY * asp };
+  const active = getActiveFieldNodes().filter(n => {
+    const e = getFieldAsset(n); return !!(e && e.canvas);
+  });
+  if (!active.length) {
+    // Fallback: 2×2 world units wokół (0,0)
+    return { panX:0, panY:0, zoom:1, asp, spanY:2, spanX:2*asp };
   }
-  // KAMERA: okno pola = dokladnie to co widzi kamera. Bitmapa w pozycji swiata
-  // jest w tym samym miejscu co na ekranie.
-  return { mode:0, panX:state.panX, panY:state.panY, zoom:state.zoom, asp, spanY: 2 / Math.max(1e-6, state.zoom), spanX: 2 * asp / Math.max(1e-6, state.zoom) };
+  // AABB wszystkich bitmap w world-space (diagonala jako promień — uwzględnia obrót)
+  let xMin = Infinity, xMax = -Infinity, yMin = Infinity, yMax = -Infinity;
+  for (const n of active) {
+    const entry = getFieldAsset(n);
+    const sc = Math.max(0.001, n.props.scale || 1);
+    const hw = (entry.wWorld || 1) * sc * 0.5;
+    const hh = (entry.hWorld || 1) * sc * 0.5;
+    const r  = Math.sqrt(hw*hw + hh*hh); // diagonal half-size (safe bound dla obrotu)
+    const cx = n.props.x || 0, cy = n.props.y || 0;
+    xMin = Math.min(xMin, cx - r); xMax = Math.max(xMax, cx + r);
+    yMin = Math.min(yMin, cy - r); yMax = Math.max(yMax, cy + r);
+  }
+  const cx = (xMin + xMax) / 2;
+  const cy = (yMin + yMax) / 2;
+  const PAD = 1.25; // 25% margines żeby krawędzie bitmapy nie urywały pola przy granicy
+  const needY = (yMax - yMin) * PAD;
+  const needX = (xMax - xMin) * PAD;
+  // zoom = 2/spanY; spełnij oba wymiary jednym zoomem (mniejszy zoom = większe okno)
+  const spanY = Math.max(0.001, needY, needX / asp);
+  const zoom  = 2 / spanY;
+  return { panX: -cx, panY: -cy, zoom, asp, spanY, spanX: spanY * asp };
 }
 
 function fieldWorldToTex(wx, wy) {
@@ -5281,6 +5296,8 @@ function uploadShapeTex() {
   const map = getFieldSampleMapping();
   const pxPerUnitX = map.zoom / map.asp * SHAPE_RES / 2;
   const pxPerUnitY = map.zoom * SHAPE_RES / 2;
+  // map = zawsze world-space auto-bounds (getFieldSampleMapping uproszczone)
+  // Każda bitmapa rysowana na shapeTexie przez worldToTex() — spójne z shaderem
   const activeBmps = getActiveFieldNodes().filter(n => {
     const entry = getFieldAsset(n);
     return !!(entry && entry.canvas);
