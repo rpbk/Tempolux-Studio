@@ -2893,11 +2893,15 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 function setExportStatus(s) {
   state.exportPct = s;
+  // Ukryj/pokaż overlaye — brak migania podczas eksportu
+  const hide = s !== null;
+  bmpCanvas.style.visibility = hide ? 'hidden' : '';
+  ov.style.visibility        = hide ? 'hidden' : '';
   // Szybki patch DOM bez pełnego re-renderu
   document.querySelectorAll('[data-expstatus]').forEach(el => {
     el.textContent = s ?? '';
   });
-  if (s === null) renderUI();
+  if (s === null) { OV.redraw(); renderUI(); }
 }
 
 // GPU readback bieżącej klatki jako ImageBitmap (spec-safe)
