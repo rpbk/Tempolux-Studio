@@ -169,6 +169,14 @@ OV — OVERLAY SYSTEM:
   OV.registerDrawer(type, fn) → dyskietka rejestruje rysownik fn(ctx2d, n, vis)
   OV.redraw()                 → drawBitmaps() + drawInspect() — jeden punkt wejścia
   TLX_API.OV                  → publiczny dostęp dla dyskietek
+  TLX_API.updateCanvasBg()    → synchronizuje CSS tło z state.bgMode / state.bgCol
+
+WARSTWA CANVASÓW (z-index):
+  #bg  (z:0) → div CSS z tłem (bgMode) — nie-GPU, nie-WebGPU
+  #bmp (z:1) → bitmapy/fieldy — 2D Canvas, PONIŻEJ cząstek GPU
+  #c   (z:2) → WebGPU (TPX cząstki) — transparentny shader, widać #bmp przez brak cząstek
+  #ov  (z:3) → inspect overlay (grid, gizmo, helpery) — 2D Canvas, zawsze na wierzchu
+  .hud (z:10)→ panel UI
 
 NIEZMIENNIKI:
   max MAX_CH TPX na scenę (guard w addNode)
@@ -260,24 +268,20 @@ body {
 }
 
 canvas {
-  position: fixed;
-  inset: 0;
   width: 100vw;
   height: 100vh;
   display: block;
-  cursor: crosshair;
 }
 
-#c { z-index: 1; }
-#bmp { z-index: 0; pointer-events: none; }
-#ov  { z-index: 2; pointer-events: none; }
+/* GPU canvas — kursor i wymiary dla fixed layout */
+canvas#c { cursor: crosshair; width: 100vw; height: 100vh; }
 
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
-  z-index: 3;
   left: 10px;
   top: 10px;
+  z-index: 10;
   display: grid;
   padding: 10px;
   grid-template-columns: var(--ui-panel-w);
@@ -788,14 +792,17 @@ canvas {
   width: 100vw;
   height: 100vh;
   display: block;
-  cursor: crosshair;
 }
+
+/* GPU canvas — kursor i wymiary dla fixed layout */
+canvas#c { cursor: crosshair; width: 100vw; height: 100vh; }
 
 /* ── hud shell ───────────────────────────────────────────────────────── */
 .hud {
   position: fixed;
   left: 10px;
   top: 10px;
+  z-index: 10;
   display: grid;
   padding: 10px;
   grid-template-columns: var(--ui-panel-w);
@@ -1222,9 +1229,14 @@ canvas {
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<canvas id="bmp"></canvas>
-<canvas id="ov"></canvas>
+<!-- WARSTWA TŁA: bg-mode (kolor/transparent) zarządzany przez updateCanvasBg() -->
+<div id="bg" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:0;pointer-events:none;background:#050505;"></div>
+<!-- WARSTWA BITMAP: z-index:1 — PONIŻEJ cząstek GPU -->
+<canvas id="bmp" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:1;"></canvas>
+<!-- WARSTWA GPU (TPX cząstki): z-index:2 — NA WIERZCHU bitmap; tło transparentne via shader -->
+<canvas id="c" style="position:fixed;top:0;left:0;z-index:2;"></canvas>
+<!-- WARSTWA INSPECT (helpery, grid, gizmo): z-index:3 — najwyżej -->
+<canvas id="ov" style="position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:3;"></canvas>
 <div class="hud" id="hud"></div>
 
 <script type="module">
@@ -1235,7 +1247,20 @@ const ov     = document.getElementById("ov");
 const ovCtx  = ov.getContext("2d");
 const bmpCanvas = document.getElementById("bmp");
 const bmpCtx    = bmpCanvas.getContext("2d");
+const bgDiv     = document.getElementById("bg");
 const _bitmapStore = {}; // nodeId → { canvas, wWorld, hWorld }
+
+// ── updateCanvasBg — synchronizuje kolor tła CSS z state.bgMode ──────────
+// Wywołuj po każdej zmianie bgMode / bgCol
+function updateCanvasBg() {
+  const m = typeof state !== 'undefined' ? (state.bgMode ?? 0) : 0;
+  if (m === 1) { bgDiv.style.background = '#ffffff'; }
+  else if (m === 2) { bgDiv.style.background = 'transparent'; }
+  else if (m === 3) {
+    const c = (typeof state !== 'undefined' && state.bgCol) ? state.bgCol : [0,0,0];
+    bgDiv.style.background = `rgb(${Math.round(c[0]*255)},${Math.round(c[1]*255)},${Math.round(c[2]*255)})`;
+  } else { bgDiv.style.background = '#050505'; } // 0 = czarny (default)
+}
 
 const fieldAssetStore = _bitmapStore; // Iteracja 1: bitmapy są pierwszym typem FieldNode assetów
 
@@ -1274,24 +1299,14 @@ const OV = (() => {
     ensureFieldNodeProps(n);
     const entry = getFieldAsset(n);
     if (!entry?.canvas) return null;
-    // KAMERA: bitmapa przylepiona do ekranu — pozycja i rozmiar zoom-niezalezne.
-    //   x/y w jednostkach swiata przy zoom=1, bezposrednio w space ekranu.
-    // SWIAT: standardowe rzutowanie przez kamere.
+    // Overlay używa ZAWSZE kamery — pokazuje gdzie bitmapa jest widoczna na ekranie.
+    // GPU-field (uploadShapeTex + shader) używa getFieldSampleMapping() niezależnie.
+    // To dwa różne układy i celowo — nie muszą mieć tego samego zooma.
     const asp = canvas.width / canvas.height;
-    const isKamera = (state.fieldResMode|0) === 0;
-    let cx, cy, pxX, pxY;
-    if (isKamera) {
-      // screen-fixed: zoom=1 dla pozycji i rozmiaru
-      pxX = targetW / asp / 2;
-      pxY = targetH / 2;
-      cx = ((n.props.x || 0) / asp * 0.5 + 0.5) * targetW;
-      cy = (0.5 - (n.props.y || 0) * 0.5) * targetH;
-    } else {
-      pxX = state.zoom / asp * targetW / 2;
-      pxY = state.zoom * targetH / 2;
-      cx = ((( n.props.x || 0) + state.panX) * state.zoom / asp + 1) / 2 * targetW;
-      cy = (1 - ((n.props.y || 0) + state.panY) * state.zoom) / 2 * targetH;
-    }
+    const pxX = state.zoom / asp * targetW / 2;
+    const pxY = state.zoom * targetH / 2;
+    const cx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * targetW;
+    const cy = (1 - (n.props.y + state.panY) * state.zoom) / 2 * targetH;
     return {
       cx, cy,
       w:   entry.wWorld * (n.props.scale || 1) * pxX,
@@ -2010,7 +2025,7 @@ function tlxRegisterCoreParams() {
       id:'scene.bgMode', key:'bgMode', label:'tło', valueType:'list',
       hotkeys:{ key:'t' }, group:'scene.render', order:120, options: lists.bg,
       read: ctx => ctx.scene.bgMode,
-      write: (ctx, v) => { ctx.scene.bgMode = v; if (v === 3) ctx.scene.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); },
+      write: (ctx, v) => { ctx.scene.bgMode = v; if (v === 3) ctx.scene.bgCol = [Math.random(), Math.random(), Math.random()]; syncECS(false); updateCanvasBg(); },
       behavior:{ snapHistory:false, recompute:'soft' }
     },
     {
@@ -2873,7 +2888,7 @@ function captureFrameGPU(forceTransBg = false) {
 
     const enc = device.createCommandEncoder();
     const curTex = context.getCurrentTexture();
-    const pp = enc.beginRenderPass({ colorAttachments:[{ view:curTex.createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1} }] });
+    const pp = enc.beginRenderPass({ colorAttachments:[{ view:curTex.createView(), loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0} }] });
     pp.setPipeline(pPipe); pp.setBindGroup(0, pBG); pp.draw(3); pp.end();
     enc.copyTextureToBuffer({ texture:curTex }, { buffer:buf, bytesPerRow:bpr, rowsPerImage:h }, { width:w, height:h, depthOrArrayLayers:1 });
     device.queue.submit([enc.finish()]);
@@ -2894,26 +2909,38 @@ function captureFrameGPU(forceTransBg = false) {
           tight[d+3] = mapped[s+3];                         // A
         }
       }
-      // composite bitmaps onto frame
-      const hasBitmaps = state.showBitmaps !== false && getRenderableFieldNodes().some(n => getFieldAsset(n)?.canvas);
-      if (hasBitmaps) {
-        const gpuBmp = await createImageBitmap(new ImageData(tight, w, h));
-        const comp = new OffscreenCanvas(w, h);
-        const cCtx = comp.getContext('2d');
-        cCtx.drawImage(gpuBmp, 0, 0);
-        // scale bitmapCanvas coords to GPU canvas resolution
-        const scaleX = w / bmpCanvas.width, scaleY = h / bmpCanvas.height;
-        cCtx.save();
-        cCtx.scale(scaleX, scaleY);
-        cCtx.drawImage(bmpCanvas, 0, 0);
-        cCtx.restore();
-        gpuBmp.close();
-        buf.unmap(); buf.destroy();
-        resolve(await createImageBitmap(comp));
-      } else {
-        buf.unmap(); buf.destroy();
-        resolve(createImageBitmap(new ImageData(tight, w, h)));
+      // Kompozyt: tło → bitmapy → cząstki GPU (poprawna kolejność z-index)
+      const comp = new OffscreenCanvas(w, h);
+      const cCtx = comp.getContext('2d');
+
+      // 1. Tło (pomijane gdy forceTransBg = eksport z przeźroczystością)
+      if (!forceTransBg) {
+        const bm = state.bgMode ?? 0;
+        if (bm === 1) {
+          cCtx.fillStyle = '#ffffff'; cCtx.fillRect(0, 0, w, h);
+        } else if (bm === 3) {
+          const bc = state.bgCol || [0,0,0];
+          cCtx.fillStyle = `rgb(${Math.round(bc[0]*255)},${Math.round(bc[1]*255)},${Math.round(bc[2]*255)})`;
+          cCtx.fillRect(0, 0, w, h);
+        } else if (bm !== 2) { // 0 = czarny
+          cCtx.fillStyle = '#050505'; cCtx.fillRect(0, 0, w, h);
+        }
+        // bm === 2 = transparent → nie wypełniamy
       }
+
+      // 2. Bitmapy (jeśli widoczne)
+      if (state.showBitmaps !== false && getRenderableFieldNodes().some(n => getFieldAsset(n)?.canvas)) {
+        const scaleX = w / bmpCanvas.width, scaleY = h / bmpCanvas.height;
+        cCtx.save(); cCtx.scale(scaleX, scaleY); cCtx.drawImage(bmpCanvas, 0, 0); cCtx.restore();
+      }
+
+      // 3. Cząstki GPU na wierzchu
+      const gpuBmp = await createImageBitmap(new ImageData(tight, w, h));
+      cCtx.drawImage(gpuBmp, 0, 0);
+      gpuBmp.close();
+
+      buf.unmap(); buf.destroy();
+      resolve(await createImageBitmap(comp));
     }).catch(err => { buf.destroy(); reject(err); });
   });
 }
@@ -3202,6 +3229,7 @@ function applySnap(snap, newIdx) {
   state.mirror    = snap.mirror;
   state.sceneRot  = snap.sceneRot;
   state.showBitmaps = snap.showBitmaps !== false;
+  updateCanvasBg();
   state.accumulate = snap.accumulate;
   state.ramaMode  = snap.ramaMode ?? 0;
   state.fieldStr  = snap.fieldStr ?? 0;
@@ -4236,7 +4264,7 @@ function drawInspect() {
     ovCtx.translate(-ov.width/2, -ov.height/2);
   }
 
-  // ── Helpery BMP — centralne gizmo jak dla TPX ─────────────────────
+  // ── Helpery BMP (ramki zaznaczenia, uchwyty narożne, etykiety) ─────
   function drawFieldHelpers() {
     const selNode = ecs.nodes[ecs.listCursor] || null;
     const fields = getFieldNodes();
@@ -4250,23 +4278,41 @@ function drawInspect() {
       const isSel   = selNode === n;
       const isHover = hoveredNode === n;
       const shown = n.visible !== false;
-      const col = isSel ? 'rgba(255,210,80,0.95)' : (isHover ? 'rgba(120,220,255,0.95)' : 'rgba(255,255,255,0.45)');
+
       ovCtx.save();
       ovCtx.translate(g.cx, g.cy);
-      ovCtx.strokeStyle = col;
-      ovCtx.lineWidth = isSel ? 1.75 : 1.1;
-      const sz = isSel ? 8 : 6;
-      ovCtx.beginPath();
-      ovCtx.moveTo(-sz, -sz); ovCtx.lineTo(sz, sz);
-      ovCtx.moveTo(sz, -sz); ovCtx.lineTo(-sz, sz);
-      ovCtx.stroke();
+      ovCtx.rotate(g.rot);
+
       if (isSel || isHover) {
-        ovCtx.beginPath();
-        ovCtx.arc(0, 0, BMP_GIZMO_RADIUS_PX - 2, 0, Math.PI * 2);
-        ovCtx.stroke();
+        // ── Pełne UI: ramka + uchwyty narożne (tylko sel/hover) ───────
+        ovCtx.strokeStyle = isSel ? 'rgba(255,210,80,0.95)' : 'rgba(120,220,255,0.95)';
+        ovCtx.lineWidth = isSel ? 2 : 1;
+        ovCtx.setLineDash(isSel ? [8,4] : [6,4]);
+        ovCtx.strokeRect(-g.w/2, -g.h/2, g.w, g.h);
+        ovCtx.setLineDash([]);
+        const hs = Math.max(4, Math.min(8, Math.min(g.w, g.h) * 0.04));
+        ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.9)' : 'rgba(255,255,255,0.7)';
+        for (const [hx, hy] of [[-g.w/2,-g.h/2],[g.w/2,-g.h/2],[g.w/2,g.h/2],[-g.w/2,g.h/2]]) {
+          ovCtx.fillRect(hx-hs/2, hy-hs/2, hs, hs);
+        }
       }
+
+      // ── Gizmo centrum: krzyżyk ─────────────────────────────────────
+      // Zawsze rysowany — pokazuje punkt obrotu/pozycji węzła
+      const crossCol = isSel ? 'rgba(255,210,80,0.9)'
+                      : isHover ? 'rgba(120,220,255,0.9)'
+                      : shown ? 'rgba(255,255,255,0.35)' : 'rgba(255,80,80,0.35)';
+      const crossSize = (isSel || isHover) ? 10 : 6;
+      ovCtx.strokeStyle = crossCol;
+      ovCtx.lineWidth = isSel ? 1.5 : 1;
+      ovCtx.beginPath();
+      ovCtx.moveTo(-crossSize, 0); ovCtx.lineTo(crossSize, 0);
+      ovCtx.moveTo(0, -crossSize); ovCtx.lineTo(0, crossSize);
+      ovCtx.stroke();
+
       ovCtx.restore();
 
+      // ── Etykieta (tylko sel/hover) ─────────────────────────────────
       if (isSel || isHover) {
         const name = n.name || ('bitmapa ' + ((getFieldNodes().indexOf(n)+1)||''));
         const mode = n.fieldResMode === 'world' ? 'świat' : 'kamera';
@@ -4274,13 +4320,14 @@ function drawInspect() {
         const pad = 6;
         const tw = ovCtx.measureText(txt).width;
         ovCtx.fillStyle = 'rgba(0,0,0,0.75)';
-        ovCtx.fillRect(g.cx - tw/2 - pad, g.cy - 28, tw + pad*2, 18);
-        ovCtx.fillStyle = col;
-        ovCtx.fillText(txt, g.cx - tw/2, g.cy - 12);
+        ovCtx.fillRect(g.cx - tw/2 - pad, g.cy - g.h/2 - 24, tw + pad*2, 18);
+        ovCtx.fillStyle = isSel ? 'rgba(255,210,80,0.95)' : 'rgba(180,235,255,0.95)';
+        ovCtx.fillText(txt, g.cx - tw/2, g.cy - g.h/2 - 8);
       }
     }
     ovCtx.restore();
   }
+
   drawFieldHelpers();
 
   // Draw grid — fixed 0.1 minor / 1.0 major, mid-gray so works on all backgrounds
@@ -5002,10 +5049,8 @@ hud.addEventListener('pointerdown', e => {
 let draggingNode = null, isPanning = false, lastX = 0, lastY = 0, dragMoved = false;
 let dragHistoryLastTs = 0, dragHistoryMinMs = 80, dragHistoryLastX = null, dragHistoryLastY = null;
 let hoveredNode = null;
-let dragMode = null; // 'move-bmp-center' | 'move-world-node'
 const SNAP_STEP = 0.1;
 const PICK_RADIUS_PX = 18; // promień w pikselach do pickowania noda
-const BMP_GIZMO_RADIUS_PX = 12;
 
 function pickNodeAtScreen(sx, sy) {
   const rect = canvas.getBoundingClientRect();
@@ -5013,14 +5058,18 @@ function pickNodeAtScreen(sx, sy) {
   const ly = sy - rect.top;
   const asp = canvas.width / canvas.height;
 
-  // najpierw bitmapy — pick tylko po centralnym gizmo
+  // najpierw fieldy / bitmapy — klik w obrębie helpera/obrazka
   for (let i = ecs.nodes.length - 1; i >= 0; i--) {
     const n = ecs.nodes[i];
     if (n.type !== 'bmp' || !n.active) continue;
     const g = OV.bmpGeom(n, rect.width, rect.height);
     if (!g) continue;
-    const dist = Math.hypot(lx - g.cx, ly - g.cy);
-    if (dist <= BMP_GIZMO_RADIUS_PX) return n;
+    const rot = -g.rot; // odwrotna rotacja: ekran → lokalny układ BMP
+    const dx = lx - g.cx, dy = ly - g.cy;
+    const rx = dx * Math.cos(rot) - dy * Math.sin(rot);
+    const ry = dx * Math.sin(rot) + dy * Math.cos(rot);
+    const pad = 12;
+    if (Math.abs(rx) <= g.w/2 + pad && Math.abs(ry) <= g.h/2 + pad) return n;
   }
 
   // potem TPX najbliżej punktu ekranowego, w promieniu PICK_RADIUS_PX
@@ -5029,14 +5078,13 @@ function pickNodeAtScreen(sx, sy) {
     if (n.type !== 'tpx' || !n.active) continue;
     const nx = ((n.props.x + state.panX) * state.zoom / asp + 1) / 2 * rect.width;
     const ny = (1 - (n.props.y + state.panY) * state.zoom) / 2 * rect.height;
-    const dist = Math.hypot(lx - nx, ly - ny);
+    const dist = Math.sqrt((lx - nx)**2 + (ly - ny)**2);
     if (dist < bestDist) { bestDist = dist; best = n; }
   }
   return best;
 }
 
 function clientToWorld(e) {
-
   const rect = canvas.getBoundingClientRect();
   const nx = (e.clientX - rect.left) / rect.width * 2 - 1;
   const ny = 1 - (e.clientY - rect.top) / rect.height * 2;
@@ -5048,20 +5096,6 @@ function clientToWorld(e) {
     wy = Math.round(wy / SNAP_STEP) * SNAP_STEP;
   }
   return { wx, wy };
-}
-
-function clientToCameraBitmapAnchor(e) {
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-  const asp = canvas.width / canvas.height;
-  let x = ((sx / rect.width) * 2 - 1) * asp;
-  let y = 1 - (sy / rect.height) * 2;
-  if (e.shiftKey) {
-    x = Math.round(x / SNAP_STEP) * SNAP_STEP;
-    y = Math.round(y / SNAP_STEP) * SNAP_STEP;
-  }
-  return { x, y };
 }
 
 canvas.addEventListener("pointerdown", e => {
@@ -5089,35 +5123,17 @@ canvas.addEventListener("pointerdown", e => {
       return;
     }
 
-    // drag aktywnego noda
+    // drag aktywnego noda (dotychczasowe zachowanie)
     if (selNode && NODE_PROPS[selNode.type]?.includes('x')) {
       draggingNode = selNode;
+      const { wx, wy } = clientToWorld(e);
       snapshot();
       dragMoved = false;
       dragHistoryLastTs = performance.now();
-
-      if (selNode.type === 'bmp' && (state.fieldResMode|0) === 0) {
-        dragMode = 'move-bmp-center';
-        const p = clientToCameraBitmapAnchor(e);
-        dragHistoryLastX = p.x;
-        dragHistoryLastY = p.y;
-        selNode.props.x = p.x;
-        selNode.props.y = p.y;
-      } else {
-        dragMode = 'move-world-node';
-        const { wx, wy } = clientToWorld(e);
-        dragHistoryLastX = wx;
-        dragHistoryLastY = wy;
-        selNode.props.x = wx;
-        selNode.props.y = wy;
-      }
-
-      if (selNode.type === 'bmp') {
-        markShapesDirty();
-        drawBitmaps();
-        state.redrawAll = true;
-        state.presentDirty = true;
-      }
+      dragHistoryLastX = wx;
+      dragHistoryLastY = wy;
+      selNode.props.x = wx;
+      selNode.props.y = wy;
       syncECS(true);
       renderUI();
       OV.redraw();
@@ -5130,7 +5146,6 @@ canvas.addEventListener("pointerdown", e => {
 window.addEventListener("pointerup", e => {
   if (draggingNode && dragMoved) snapshot();
   draggingNode = null;
-  dragMode = null;
   dragMoved = false;
   dragHistoryLastTs = 0;
   dragHistoryLastX = null;
@@ -5146,49 +5161,29 @@ canvas.addEventListener("pointermove", e => {
     state.panX += (e.clientX - lastX) * 2 * asp / (canvas.clientWidth * state.zoom);
     state.panY -= (e.clientY - lastY) * 2 / (canvas.clientHeight * state.zoom);
     lastX = e.clientX; lastY = e.clientY;
-    if ((state.fieldResMode|0) === 0) {
-      markShapesDirty();
-      drawBitmaps();
-      state.redrawAll = true;
-      state.presentDirty = true;
-    } else {
-      state.presentDirty = true;
-    }
+    // Świat (mode 1): pole nie zależy od kamery — markShapesDirty tylko w trybie Kamera
+    if ((state.fieldResMode|0) === 0) markShapesDirty();
     syncECS(false);
     OV.redraw();
     return;
   }
 
   if (draggingNode && (e.buttons & 1)) {
-    let px, py;
-    if (dragMode === 'move-bmp-center') {
-      const p = clientToCameraBitmapAnchor(e);
-      px = p.x; py = p.y;
-    } else {
-      const p = clientToWorld(e);
-      px = p.wx; py = p.wy;
-    }
-    draggingNode.props.x = px;
-    draggingNode.props.y = py;
+    const { wx, wy } = clientToWorld(e);
+    draggingNode.props.x = wx;
+    draggingNode.props.y = wy;
     dragMoved = true;
     const now = performance.now();
-    const dxh = dragHistoryLastX == null ? 999 : Math.abs(px - dragHistoryLastX);
-    const dyh = dragHistoryLastY == null ? 999 : Math.abs(py - dragHistoryLastY);
+    const dxh = dragHistoryLastX == null ? 999 : Math.abs(wx - dragHistoryLastX);
+    const dyh = dragHistoryLastY == null ? 999 : Math.abs(wy - dragHistoryLastY);
     if (state.saveHistory && (now - dragHistoryLastTs >= dragHistoryMinMs) && (dxh > 0.0005 || dyh > 0.0005)) {
       snapshot();
       dragHistoryLastTs = now;
-      dragHistoryLastX = px;
-      dragHistoryLastY = py;
+      dragHistoryLastX = wx;
+      dragHistoryLastY = wy;
     }
     syncECS(true);
-    if (draggingNode.type === 'bmp') {
-      markShapesDirty();
-      drawBitmaps();
-      state.redrawAll = true;
-      state.presentDirty = true;
-    } else {
-      state.presentDirty = true;
-    }
+    if (draggingNode.type === 'bmp') markShapesDirty();
     renderUI();
     OV.redraw();
   } else {
@@ -5221,15 +5216,9 @@ canvas.addEventListener("wheel", e => {
   if (e.target.closest('.hud')) return;
   e.preventDefault();
   state.zoom = Math.max(0.01, Math.min(20000, state.zoom * Math.exp(-e.deltaY*0.001)));
-  if ((state.fieldResMode|0) === 0) {
-    markShapesDirty();
-    drawBitmaps();
-    state.redrawAll = true;
-  }
-  state.presentDirty = true;
-  syncECS(false);
-  renderUI();
-  OV.redraw();
+  // Świat (mode 1): pole nie zależy od zooma kamery
+  if ((state.fieldResMode|0) === 0) markShapesDirty();
+  syncECS(false); renderUI();
 }, { passive:false });
 
 // ══════════════════════════════════════════════════════════════════════
@@ -5305,24 +5294,10 @@ function uploadShapeTex() {
     const entry = getFieldAsset(n);
     if (!entry || !entry.canvas) continue;
     const sc = n.props.scale || 1;
-    const rawX = n.props.x || 0, rawY = n.props.y || 0;
-    let bx, by, bw, bh;
-    if (map.mode === 0) {
-      // KAMERA: pozycja i rozmiar zoom-niezalezne — bitmapa przylepiona do ekranu.
-      // x/y w jednostkach swiata przy zoom=1 (1 unit = polowa wysokosci ekranu).
-      // Obliczamy bezposrednio w tex-space zeby zoom nie mnozylo offsetu.
-      bx = (rawX / map.asp * 0.5 + 0.5) * SHAPE_RES;
-      by = (0.5 - rawY * 0.5) * SHAPE_RES;
-      bw = entry.wWorld * sc * (SHAPE_RES / map.asp / 2);
-      bh = entry.hWorld * sc * (SHAPE_RES / 2);
-    } else {
-      // SWIAT: normalne rzutowanie przez mape pola
-      const coords = worldToTex(rawX, rawY);
-      bx = coords[0]; by = coords[1];
-      bw = entry.wWorld * sc * pxPerUnitX;
-      bh = entry.hWorld * sc * pxPerUnitY;
-    }
-    const cx = bx, cy = by, w = bw, h = bh;
+    const tx = n.props.x || 0, ty = n.props.y || 0;
+    const [cx, cy] = worldToTex(tx, ty);
+    const w = entry.wWorld * sc * pxPerUnitX;
+    const h = entry.hWorld * sc * pxPerUnitY;
     if (w <= 0 || h <= 0) continue;
     const rot = (n.props.rotation || 0) * Math.PI / 180;
     shapeCtx.save();
@@ -5648,7 +5623,9 @@ struct VOut{@builtin(position) p:vec4<f32>,@location(0) uv:vec4<f32>};
   let fg=textureSample(t,s,uv);var bg=vec3<f32>(0.0);let m=u32(U.mode.x);
   if(m==1u){bg=vec3<f32>(1.0);}
   else if(m==3u){bg=U.col.xyz;}
-  if(m==2u){return fg;}return vec4<f32>(fg.rgb+bg*(1.0-clamp(fg.a,0.0,1.0)),1.0);}`;
+  // Tło obsługiwane przez CSS #bg div — GPU canvas jest zawsze transparentny
+  // pozwala bitmapom (z-index:1) przeświecać tam gdzie nie ma cząstek
+  return fg;}`;
 
   cMod = device.createShaderModule({code:comp});
   rMod = device.createShaderModule({code:rend});
@@ -5930,6 +5907,7 @@ function ejectDiskette() {
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════
 reinitGPU(MAX_PTS); // first init
+updateCanvasBg();   // ustaw tło CSS zgodnie z domyślnym bgMode
 snapshot(); // seed historia klatka 1
 renderUI(true);
 
@@ -6061,11 +6039,11 @@ function loop() {
   if (needGPU || state.presentDirty) {
     const enc = device.createCommandEncoder();
     if (needGPU) {
-      if (shapeDirty && (doCompute || state.redrawAll)) uploadShapeTex();
       if (doCompute) {
         updateAutoGravs();
         updateUniforms(state.computeProgress);
         // shape/bitmap field pass — uploaduje shapeTex gdy dirty, liczy Sobel → shapeGradBuf
+        if (shapeDirty) uploadShapeTex();
         if (state.shapeStr > 0 && shapeGradBG) {
           const sp=enc.beginComputePass(); sp.setPipeline(shapeGradPipe); sp.setBindGroup(0,shapeGradBG);
           sp.dispatchWorkgroups(SHAPE_RES/8, SHAPE_RES/8); sp.end();
@@ -6103,7 +6081,7 @@ function loop() {
       if (doCompute) { state.computeProgress+=chunkWords; if(state.computeProgress>=maxW) state.computing=false; }
     }
     const curTex = context.getCurrentTexture();
-    const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:1}}]});
+    const pp=enc.beginRenderPass({colorAttachments:[{view:curTex.createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}]});
     
 pp.setPipeline(pPipe); pp.setBindGroup(0,pBG); pp.draw(3); pp.end();
 
@@ -6163,6 +6141,7 @@ window.TLX_API = {
   newId,
   tlxRegGroup,
   tlxRegView,
+  updateCanvasBg,
   sleep: ms => new Promise(r => setTimeout(r, ms)),
 
   // Hooki
