@@ -1,5 +1,7 @@
 # Tempolux Studio
 
+![Tempolux Studio: generated paths, field structures and scene controls.](docs/screenshot.png)
+
 An interactive visual workspace for generating paths from binary words and exploring
 their relationships and fields. Part of [Tempolux](https://www.tempolux.life), by Rafał Borkowski.
 
