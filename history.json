@@ -1,0 +1,3109 @@
+{
+  "schema": 1,
+  "importedAt": "2026-11-26T16:24:02.096750+00:00",
+  "scope": {
+    "first": "tempo nowe.html",
+    "last": "Tempolux_Studio_1-3_worldspace (13).html"
+  },
+  "datePolicy": "Historical AuthorDate uses filesystem modification times as proxies, not independently verified creation dates. CommitDate is actual import.",
+  "orderPolicy": "Chronological reading sequence of Studio-family snapshots, not recovered original ancestry.",
+  "snapshots": [
+    {
+      "filename": "tempo nowe.html",
+      "sha256": "0389eb7554123964bb828e6a831573128643681b911b176057e15bd257d34ef4",
+      "modifiedAt": "2026-02-15T23:59:46+00:00",
+      "mark": 1,
+      "branch": "main",
+      "commit": "e5ab8e1c25484004dc396e5a7311f0ca06678e9f"
+    },
+    {
+      "filename": "tempo nowe 2.html",
+      "sha256": "346765e13d0394e51d267393ed559d374df62c07ade4d5beb7cccd76cc47b1e6",
+      "modifiedAt": "2026-02-16T00:04:56+00:00",
+      "mark": 2,
+      "branch": "main",
+      "commit": "21f8cff346632e1eb38cc172ff2a2233e4fc4549"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words.html",
+      "sha256": "280ae5f1f06d5256c08263d0de35ea5dfc0c67fcb5e5271d36ad597bb7c858e3",
+      "modifiedAt": "2026-02-16T00:52:42+00:00",
+      "mark": 3,
+      "branch": "main",
+      "commit": "5cd45efbca4a8269b310c6d36304e584d5d04fa0"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (1).html",
+      "sha256": "f1b4dea2352daaa3ba58f5cdae7c9451c08a670de67bcbf7ac06eaa53cad5059",
+      "modifiedAt": "2026-02-16T01:24:34+00:00",
+      "mark": 4,
+      "branch": "main",
+      "commit": "482f26c52619c951c463227795cd548485ab710c"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (2).html",
+      "sha256": "7c51f59898787882d8ae773a5c1da7cb6dce812ec0ab6d124b74e584562e9d59",
+      "modifiedAt": "2026-02-16T02:07:24+00:00",
+      "mark": 5,
+      "branch": "main",
+      "commit": "ddc5959d950d8e870d3404ce6cc813fc648c8ce7"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (3).html",
+      "sha256": "7c51f59898787882d8ae773a5c1da7cb6dce812ec0ab6d124b74e584562e9d59",
+      "modifiedAt": "2026-02-16T02:24:04+00:00",
+      "aliasOf": "tempolux_turtle_web_gpu_4_d_words (2).html",
+      "mark": 5,
+      "branch": "main",
+      "commit": "ddc5959d950d8e870d3404ce6cc813fc648c8ce7"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (4).html",
+      "sha256": "d87ccd54b2aef86d0218177440bcd5fbe9d418b25135bb9ee69c4ce91f7fe7dc",
+      "modifiedAt": "2026-02-16T14:23:28+00:00",
+      "mark": 6,
+      "branch": "main",
+      "commit": "262fc9a71343c2818c5af39f1295b9986568e7b9"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (5).html",
+      "sha256": "7e981bf13aa91405d3a00abbd01f0791ce642be65a7d27ab52befc9bbc18da8d",
+      "modifiedAt": "2026-02-16T14:48:38+00:00",
+      "mark": 7,
+      "branch": "main",
+      "commit": "e8a9daf5dde7f969dcc47f221378f5b855253099"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (6).html",
+      "sha256": "9575acfc9455f0ee0b505c6b039d1489edb834268c7257fe6bef15cedb851061",
+      "modifiedAt": "2026-02-16T15:23:00+00:00",
+      "mark": 8,
+      "branch": "main",
+      "commit": "ce54d0bc6c8a81f75624e65d171bcf7db3b1f152"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words (7).html",
+      "sha256": "9575acfc9455f0ee0b505c6b039d1489edb834268c7257fe6bef15cedb851061",
+      "modifiedAt": "2026-02-16T16:29:10+00:00",
+      "aliasOf": "tempolux_turtle_web_gpu_4_d_words (6).html",
+      "mark": 8,
+      "branch": "main",
+      "commit": "ce54d0bc6c8a81f75624e65d171bcf7db3b1f152"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words_emitter_limits.html",
+      "sha256": "1844f37ad36ce925bf242e849364eaeed5f6e15877970f9741439e7d25e925c7",
+      "modifiedAt": "2026-02-16T16:41:50+00:00",
+      "mark": 9,
+      "branch": "main",
+      "commit": "e57a670b639ca602feb4bf070c7b196d513a9360"
+    },
+    {
+      "filename": "tempolux_turtle_web_gpu_4_d_words_emitter_limits_draw_lod.html",
+      "sha256": "47aa5eb714dd1485e90841710fa0f33783988e40988084de7fd384237aba42f8",
+      "modifiedAt": "2026-02-16T20:00:18+00:00",
+      "mark": 10,
+      "branch": "main",
+      "commit": "3973173b31ff5bd2d6b674b686b42f07999f43c7"
+    },
+    {
+      "filename": "tempolux_turtle_webgpu_metatron_full_cpu_lod_downsample.html",
+      "sha256": "29d330e03374ef386688ab9b5131d82456d9c83ce7e79ae3f351025af14bda25",
+      "modifiedAt": "2026-02-17T22:57:04+00:00",
+      "mark": 11,
+      "branch": "main",
+      "commit": "eef4c665820312b81f67330ead32486a806341db"
+    },
+    {
+      "filename": "tempoturbodopierdolony.html",
+      "sha256": "1549bda10aa7b17a87b8bc5b7442cac726f1e4bf0cf1c4091cf00f2b83ea200c",
+      "modifiedAt": "2026-02-17T23:07:40+00:00",
+      "mark": 12,
+      "branch": "main",
+      "commit": "d3b67f77cadf89b7405653c00ccd31accb5e08be"
+    },
+    {
+      "filename": "tempo shader new.html",
+      "sha256": "2f9deaf3d254124f5b8c020705085624182fb4df127294ab95fd7ac62608aa81",
+      "modifiedAt": "2026-02-17T23:37:00+00:00",
+      "mark": 13,
+      "branch": "main",
+      "commit": "ec729568cea0e184ecc7b0804b2bb425982c5170"
+    },
+    {
+      "filename": "tempo multi actually.html",
+      "sha256": "a6bc6820d0f3b45aee0955847a9661e6fd3241731b17d736540cd269f8d5818a",
+      "modifiedAt": "2026-02-18T00:13:10+00:00",
+      "mark": 14,
+      "branch": "main",
+      "commit": "5053c670256920ddd2b205f1fbe5cf46066f5f22"
+    },
+    {
+      "filename": "tempo luksja.html",
+      "sha256": "f58413e0669d6dd87b8e3a2167931336e310d8c6c08d2d59b4b42fea97ad306a",
+      "modifiedAt": "2026-02-18T00:37:24+00:00",
+      "mark": 15,
+      "branch": "main",
+      "commit": "143df9c28579027654fa5fa1ce2abf2ad8c009e2"
+    },
+    {
+      "filename": "tempoluksja.html",
+      "sha256": "ff02f0fb446bdbf9fa3ad09b9b35b621672aad0b865b6c0a83c6069dddc9eda0",
+      "modifiedAt": "2026-02-18T01:26:22+00:00",
+      "mark": 16,
+      "branch": "main",
+      "commit": "c47cb812514f053c93c49e69780f0ed134f7129b"
+    },
+    {
+      "filename": "swiatloczas.html",
+      "sha256": "cffa7b24a4a2e936cf6e9b398c946ddfe72eacdec49f15abd6675cff41efdce6",
+      "modifiedAt": "2026-02-18T01:37:22+00:00",
+      "mark": 17,
+      "branch": "main",
+      "commit": "1321ab8f3d23659584713bc7e54823d75bd548c6"
+    },
+    {
+      "filename": "tempoluks.html",
+      "sha256": "abc114390d05e102bd41260aeb14c01737289bc7cb02e4d7cb15d886b4a5901b",
+      "modifiedAt": "2026-02-18T01:45:16+00:00",
+      "mark": 18,
+      "branch": "main",
+      "commit": "14d87984492071d11bac0569e32c7f3ffd0adb08"
+    },
+    {
+      "filename": "sprawdzam.html",
+      "sha256": "356c012001e72c2f73035e6f201e6f0b10dc5d1574a44dfa8e86db06b5cc0414",
+      "modifiedAt": "2026-02-18T01:51:22+00:00",
+      "mark": 19,
+      "branch": "main",
+      "commit": "b52ed10b8e872d12e19bc07df63748d8633dce4f"
+    },
+    {
+      "filename": "tempoluksyja.html",
+      "sha256": "ba389afce2f5ff93057d7d0e6762b8e6416db96361234f460bf0a25391c410c0",
+      "modifiedAt": "2026-02-18T01:57:24+00:00",
+      "mark": 20,
+      "branch": "main",
+      "commit": "3eb828d61d0d29038a49d0c9f633bfcdae880e51"
+    },
+    {
+      "filename": "synthesister.html",
+      "sha256": "579daab57e0d3864ad0c75db3a987866d6ac45631f17ee35296f66324dfa2d37",
+      "modifiedAt": "2026-02-18T02:15:08+00:00",
+      "mark": 21,
+      "branch": "main",
+      "commit": "5b44648fed24d978794f8b17909adfc786b78851"
+    },
+    {
+      "filename": "synthesister (1).html",
+      "sha256": "a2803e9a724096979ca7de59a03c120dee9df1ae946f7ab04c9cd76d98695dd5",
+      "modifiedAt": "2026-02-18T03:13:24+00:00",
+      "mark": 22,
+      "branch": "main",
+      "commit": "6eff1417750a21f8a56b25010ec8b31c8f287674"
+    },
+    {
+      "filename": "tempo x.html",
+      "sha256": "ea8a6c76eb153540888f11d326cca837bdf352127762d4388da1abee48410578",
+      "modifiedAt": "2026-02-18T03:18:42+00:00",
+      "mark": 23,
+      "branch": "main",
+      "commit": "695a67d457d292cdca8493109f9a6d13921a54e9"
+    },
+    {
+      "filename": "tempolux chatgpt.html",
+      "sha256": "ea8a6c76eb153540888f11d326cca837bdf352127762d4388da1abee48410578",
+      "modifiedAt": "2026-02-19T09:28:02+00:00",
+      "aliasOf": "tempo x.html",
+      "mark": 23,
+      "branch": "main",
+      "commit": "695a67d457d292cdca8493109f9a6d13921a54e9"
+    },
+    {
+      "filename": "tempolux gemini.html",
+      "sha256": "c1b926870f192cc831e2d6006d42158c45bdc873aa8915895715225cc44f9800",
+      "modifiedAt": "2026-02-19T09:31:36+00:00",
+      "mark": 24,
+      "branch": "main",
+      "commit": "b7df8f3bfee3fc05ebc993d611132f7e6ee6af31"
+    },
+    {
+      "filename": "tempolux claude.html",
+      "sha256": "a9a1dadb444470d2a2163e17367547549cf08db2e9c2412677bfec77d3a3662f",
+      "modifiedAt": "2026-02-19T09:32:08+00:00",
+      "mark": 25,
+      "branch": "main",
+      "commit": "9899c6071f7881df016becd9054f993142725f5e"
+    },
+    {
+      "filename": "synthesister (2).html",
+      "sha256": "59cbf9aabae8b6723ebb5da712e11359d88a0611d87c10216268566ae49b2f6f",
+      "modifiedAt": "2026-02-19T09:47:20+00:00",
+      "mark": 26,
+      "branch": "main",
+      "commit": "a66304d84e44071d6f349348855e88d2ec3db837"
+    },
+    {
+      "filename": "synthesister (3).html",
+      "sha256": "3f3d09db9f61ad2d2a95f9ddedbe471b037d4f414812ad96c11f9b778868917d",
+      "modifiedAt": "2026-02-19T10:00:30+00:00",
+      "mark": 27,
+      "branch": "main",
+      "commit": "da7574a47e0ec4e3a525f71a3a1f278216c97dc0"
+    },
+    {
+      "filename": "synthesister (4).html",
+      "sha256": "23fce02ca1be5f7d9f512fb998808c125c8ba99721a83f6fda5f00a45308c587",
+      "modifiedAt": "2026-02-19T11:01:42+00:00",
+      "mark": 28,
+      "branch": "main",
+      "commit": "19c46907580a0305b80e32eaa2b4446fde443b2a"
+    },
+    {
+      "filename": "synthesister (5).html",
+      "sha256": "2d3f43ab53331aa793f8073c1ceb63178356831825a5a9415c319cde59a52e7a",
+      "modifiedAt": "2026-02-19T11:09:50+00:00",
+      "mark": 29,
+      "branch": "main",
+      "commit": "eb9073d29feb8ef28e18013e34ec3845dfd93a72"
+    },
+    {
+      "filename": "synthesister (6).html",
+      "sha256": "13abeb3b15c2814bb93149618d46fc58ce66f0feb0a66213e855ae90d10b1eb6",
+      "modifiedAt": "2026-02-19T11:20:54+00:00",
+      "mark": 30,
+      "branch": "main",
+      "commit": "b7c899507065ca3e42cdba2646131414e8258015"
+    },
+    {
+      "filename": "synthesister (7).html",
+      "sha256": "3ee17bb8d5b7a214271458577f9903a1c950482d6063afbae72a02577dff8733",
+      "modifiedAt": "2026-02-19T11:23:38+00:00",
+      "mark": 31,
+      "branch": "main",
+      "commit": "5007a784ee19b43cf7f1095fd32777b2c0f58a15"
+    },
+    {
+      "filename": "synthesister (8).html",
+      "sha256": "3ee17bb8d5b7a214271458577f9903a1c950482d6063afbae72a02577dff8733",
+      "modifiedAt": "2026-02-19T11:24:10+00:00",
+      "aliasOf": "synthesister (7).html",
+      "mark": 31,
+      "branch": "main",
+      "commit": "5007a784ee19b43cf7f1095fd32777b2c0f58a15"
+    },
+    {
+      "filename": "synthesister (9).html",
+      "sha256": "cf31cb8369cc8267a2de39ed19815113a566bc4cf65163832c22346612f27e63",
+      "modifiedAt": "2026-02-19T14:55:00+00:00",
+      "mark": 32,
+      "branch": "main",
+      "commit": "46cfeccc7c26278ada83b2843c2ce02041e3d64c"
+    },
+    {
+      "filename": "synthesister (10).html",
+      "sha256": "168cb5ffb2ccd1cf2d7c1f19faa4bbfc8effdbf50543c129f84e1af1ee96288d",
+      "modifiedAt": "2026-02-19T15:02:16+00:00",
+      "mark": 33,
+      "branch": "main",
+      "commit": "a783ee69acf7c915c2b60224f110145e5f4a8890"
+    },
+    {
+      "filename": "synthtemp.html",
+      "sha256": "7c528075a89b519c576bd4204a7ebd3a4f84e04b2724f1ceba03825567c9a016",
+      "modifiedAt": "2026-02-19T18:53:40+00:00",
+      "mark": 34,
+      "branch": "main",
+      "commit": "18e0cab527410f1a5fda1ee6dab432091f62386f"
+    },
+    {
+      "filename": "tempofux.html",
+      "sha256": "b03011ab5cc909ba044c0b38747c20352a916c6964abdab32cc593786acca8d9",
+      "modifiedAt": "2026-02-19T19:15:34+00:00",
+      "mark": 35,
+      "branch": "main",
+      "commit": "09de8ccfc5b7d61fcfdae55a2cc679e65ddd5075"
+    },
+    {
+      "filename": "tempo1000.html",
+      "sha256": "c92a14bf44e006074650d94de6c84e39e01e21391683ca111523b91f3b1ffac4",
+      "modifiedAt": "2026-02-19T19:32:14+00:00",
+      "mark": 36,
+      "branch": "main",
+      "commit": "38d63b8f4cd35c44595c689ebb3317eac87c7ff8"
+    },
+    {
+      "filename": "tpx.html",
+      "sha256": "44436002d6fd7dfd4644bb1e36999540d4785301ff0aa0ac316099e8bff980e2",
+      "modifiedAt": "2026-02-19T19:56:38+00:00",
+      "mark": 37,
+      "branch": "main",
+      "commit": "2df7fbddf746e7e02005835f78d2dd4b81cdf7b8"
+    },
+    {
+      "filename": "tpx2.html",
+      "sha256": "44436002d6fd7dfd4644bb1e36999540d4785301ff0aa0ac316099e8bff980e2",
+      "modifiedAt": "2026-02-19T20:09:50+00:00",
+      "aliasOf": "tpx.html",
+      "mark": 37,
+      "branch": "main",
+      "commit": "2df7fbddf746e7e02005835f78d2dd4b81cdf7b8"
+    },
+    {
+      "filename": "tpx3.html",
+      "sha256": "cf0f04e147bb63489ab9846bd8b82a923d5fb5f8a82f92d560f8efd6277e1f76",
+      "modifiedAt": "2026-02-19T20:18:18+00:00",
+      "mark": 38,
+      "branch": "main",
+      "commit": "72aea6a7a7cc09b83c7a8d1c62288175da1a6db1"
+    },
+    {
+      "filename": "tpx1234.html",
+      "sha256": "1d6336962070a20d315dc2d89a07be6696d5c4c678367001f5dce45492fdcdbe",
+      "modifiedAt": "2026-02-19T22:00:48+00:00",
+      "mark": 39,
+      "branch": "main",
+      "commit": "2da7f0d294bc1761f28245401075c4d4d91459ab"
+    },
+    {
+      "filename": "tpxKEYS.html",
+      "sha256": "bf5cf701d4b8dc740d69a8e5194a9adf92d402acd26dea6a656c012ffa953ab4",
+      "modifiedAt": "2026-02-19T22:21:00+00:00",
+      "mark": 40,
+      "branch": "main",
+      "commit": "a3133c87be4f5abe097de31f5527ad85cd9ea914"
+    },
+    {
+      "filename": "xulop.html",
+      "sha256": "ff126c83585d4ec3d6f8885696145853fc63a48e7baad1aff30daedd0a59b985",
+      "modifiedAt": "2026-02-19T23:44:10+00:00",
+      "mark": 41,
+      "branch": "main",
+      "commit": "897622a6c5ff1730c9882d8432acd6e550135255"
+    },
+    {
+      "filename": "ubuguuf.html",
+      "sha256": "908046f5e9915238adcee7fd74938d26db82769fb82373c752722822b2634de8",
+      "modifiedAt": "2026-02-19T23:54:48+00:00",
+      "mark": 42,
+      "branch": "main",
+      "commit": "e52938e6273c3bcc45ad3c9d9338b494a97da003"
+    },
+    {
+      "filename": "xulopmet.html",
+      "sha256": "ff926c2f04b91bacac0b545013e7c1c5582f4ced97ac2472b9bd0e003a44cbbc",
+      "modifiedAt": "2026-02-20T00:02:06+00:00",
+      "mark": 43,
+      "branch": "main",
+      "commit": "ccd82afb39daf39d142cf573e03059a0534b71c0"
+    },
+    {
+      "filename": "tempolux xulopmet.html",
+      "sha256": "39fccf66a88dd370504c6ccaa0e9d3082a048a312f1c6549c1512928d091b019",
+      "modifiedAt": "2026-02-20T00:28:40+00:00",
+      "mark": 44,
+      "branch": "main",
+      "commit": "7fb1509a24f43ba2905e0fe6f2b7b1a9cfcdd741"
+    },
+    {
+      "filename": "tempoluxulopmet.html",
+      "sha256": "913a2078996f1251a8e046e185758cad0b7b189e1cf36b7ec574d2e794683677",
+      "modifiedAt": "2026-02-20T00:49:36+00:00",
+      "mark": 45,
+      "branch": "main",
+      "commit": "100fb4540b70bed3c55b9fe580a863d4252eccff"
+    },
+    {
+      "filename": "tempolux xulopmet zrobione.html",
+      "sha256": "f309e096e3678b708d4b471a5a43ccd442eb5fc71ba97c3e1178aae911d92f95",
+      "modifiedAt": "2026-02-20T01:13:58+00:00",
+      "mark": 46,
+      "branch": "main",
+      "commit": "5359c82d547df74a9e3a820f71b56155bc1cb62c"
+    },
+    {
+      "filename": "tpxxpt.html",
+      "sha256": "988be887d1d41f4b1ba6c270b0be22b3f91de45b817f552083a731c945467df3",
+      "modifiedAt": "2026-02-20T02:00:46+00:00",
+      "mark": 47,
+      "branch": "main",
+      "commit": "b3b273c116999e69c52316d7491647d389ea374d"
+    },
+    {
+      "filename": "tpx xpt.html",
+      "sha256": "71ca8cdd5587e75158efc02807e066af395ae7ebeef665a883648d321a646329",
+      "modifiedAt": "2026-02-20T02:22:16+00:00",
+      "mark": 48,
+      "branch": "main",
+      "commit": "46d0279f6505ae42bbbd4ed658a03f00324028b0"
+    },
+    {
+      "filename": "xpt.html",
+      "sha256": "55b67165ed541d08770250bc7c14648b23363023d5100c6fac76ed038ddaaa5b",
+      "modifiedAt": "2026-02-20T02:44:50+00:00",
+      "mark": 49,
+      "branch": "main",
+      "commit": "f0c822e95d47f8911b88c40c10060934bcfc977a"
+    },
+    {
+      "filename": "xpt2.html",
+      "sha256": "bd71c4c0a534fa729fae1b6014cdb9c6a75b1fac8fd4feb98308f7912f3439be",
+      "modifiedAt": "2026-02-20T02:49:42+00:00",
+      "mark": 50,
+      "branch": "main",
+      "commit": "25453bd636d27906ad822263d82be20d64f0956b"
+    },
+    {
+      "filename": "xpt3.html",
+      "sha256": "938fdc0fea7af021f6ced683888703ada30e17ed9172c792ad1ff60b57937c02",
+      "modifiedAt": "2026-02-20T02:54:38+00:00",
+      "mark": 51,
+      "branch": "main",
+      "commit": "5e7b55e6feb66d2d35607b9c6af585c363d2a8a9"
+    },
+    {
+      "filename": "xpt v2.html",
+      "sha256": "035fcbe855e4e14fe05c9d084ff0855365c2710c80a8ecc4affbeadaba00f399",
+      "modifiedAt": "2026-02-20T12:03:20+00:00",
+      "mark": 52,
+      "branch": "main",
+      "commit": "b32a7e280b25bf5a7b001940cb046605d25c96e4"
+    },
+    {
+      "filename": "xtp v3.html",
+      "sha256": "848e1ebea69a4ef96f8a90c0dcd25e752784b898d8980fb5857fa0e66965de33",
+      "modifiedAt": "2026-02-20T15:26:02+00:00",
+      "mark": 53,
+      "branch": "main",
+      "commit": "9cc6b4727f6b34bee987572f6bd8a540ea553bee"
+    },
+    {
+      "filename": "tpx tree.html",
+      "sha256": "3dbfee281dd82392c7cc0344b69e2b1707b2f0eec3b1ff0a7d121c5fa0b0c0ee",
+      "modifiedAt": "2026-02-20T16:46:36+00:00",
+      "mark": 54,
+      "branch": "main",
+      "commit": "4c76c88af01200b5445585e165348ff7d30cb28c"
+    },
+    {
+      "filename": "tpx tree 2.html",
+      "sha256": "168c65b1916ba012eec4d66949216f6bdd114330971ac6fe13eef5b2ae53fb5c",
+      "modifiedAt": "2026-02-20T17:06:24+00:00",
+      "mark": 55,
+      "branch": "main",
+      "commit": "0f1e53ddb6563cca453cd0d9bc695187da8016df"
+    },
+    {
+      "filename": "tpx tree 3.html",
+      "sha256": "86e499703ec7d3453cb9116530c2f587b253731435d09b9c396aecf8f18b03f4",
+      "modifiedAt": "2026-02-20T17:32:46+00:00",
+      "mark": 56,
+      "branch": "main",
+      "commit": "28cba6c8b1a956a8fa7360371ae8a24ab4aeafe2"
+    },
+    {
+      "filename": "tpx list.html",
+      "sha256": "bbac7999637453f70bbfca6b42c5de7e6b6d96ac17d895a37b2f9574af5f200a",
+      "modifiedAt": "2026-02-20T17:48:54+00:00",
+      "mark": 57,
+      "branch": "main",
+      "commit": "27a5c7f9f20944ff3dcef9175c5bd431f5ec4651"
+    },
+    {
+      "filename": "paintptx.html",
+      "sha256": "d9ad47504d67e7a9a0dcada1edd0ad8cad6ea3abe0bf3b6986ca555374df139c",
+      "modifiedAt": "2026-02-20T18:13:18+00:00",
+      "mark": 58,
+      "branch": "main",
+      "commit": "cd0b15f87b50711bd60796fec56c1a94542baa15"
+    },
+    {
+      "filename": "paintpx2.html",
+      "sha256": "d9ad47504d67e7a9a0dcada1edd0ad8cad6ea3abe0bf3b6986ca555374df139c",
+      "modifiedAt": "2026-02-20T18:29:14+00:00",
+      "aliasOf": "paintptx.html",
+      "mark": 58,
+      "branch": "main",
+      "commit": "cd0b15f87b50711bd60796fec56c1a94542baa15"
+    },
+    {
+      "filename": "paintpx3.html",
+      "sha256": "c42a5c3652a42c91ea046e35db0454cae4ac363cc0e2df1d561c29f34dfb5d0c",
+      "modifiedAt": "2026-02-20T18:40:22+00:00",
+      "mark": 59,
+      "branch": "main",
+      "commit": "c9b5ddda411843432cfa36041313414bf129ca4a"
+    },
+    {
+      "filename": "paintpx bare.html",
+      "sha256": "8197fdbd845aa1a82fe967d9ae96265d4a77b6f5c8974c72bc3007b155d906a4",
+      "modifiedAt": "2026-02-20T19:02:16+00:00",
+      "mark": 60,
+      "branch": "main",
+      "commit": "c23ece19058b86fa7f3b2b813a2f70b5c17c953d"
+    },
+    {
+      "filename": "paintpx ui.html",
+      "sha256": "6d03931a6c6447bd6497a0e0581ca955bc1c0c720318538bcc259d38af12c5e6",
+      "modifiedAt": "2026-02-20T20:45:14+00:00",
+      "mark": 61,
+      "branch": "main",
+      "commit": "ed70ef37532240608dd2d5a79abbd8ddb2a145be"
+    },
+    {
+      "filename": "tpx paint.html",
+      "sha256": "725377399ff31f12fba3c7deb019f87efe602e0b402cf92f21ba43b55e6dccbf",
+      "modifiedAt": "2026-02-20T20:57:42+00:00",
+      "mark": 62,
+      "branch": "main",
+      "commit": "8d45673c7cd4f0b64f4a4c97e168f72cbba854ce"
+    },
+    {
+      "filename": "tpx pnt 998.html",
+      "sha256": "058087ffc0dff69fd1061e157df98f0520d182560b2a3d65b4ff4c1119d2f66c",
+      "modifiedAt": "2026-02-20T21:06:34+00:00",
+      "mark": 63,
+      "branch": "main",
+      "commit": "3f28225b49d23f64692d853b5ba570eebb120fab"
+    },
+    {
+      "filename": "tpx pnt 1022.html",
+      "sha256": "71df7083e52f8592cb6b5d1c552d68779345f053e255e3313bca806977b1c7c6",
+      "modifiedAt": "2026-02-20T21:17:22+00:00",
+      "mark": 64,
+      "branch": "main",
+      "commit": "e9278c0804454600b0f044cdfd28138411a24b4f"
+    },
+    {
+      "filename": "tpx paint 3.html",
+      "sha256": "63b92ed34235b27a3ad88b6fe82499c95018ca344d22ae47698284a89e9f78fd",
+      "modifiedAt": "2026-02-20T21:22:40+00:00",
+      "mark": 65,
+      "branch": "main",
+      "commit": "ed0356e714f5f886c53bf6aeb05352e2d6bafb72"
+    },
+    {
+      "filename": "tpx_paint_3.html",
+      "sha256": "c3878a88be0f7dd52304aa17cceabff13b80fd475619af534c5eedb5f5309fa2",
+      "modifiedAt": "2026-02-20T22:25:16+00:00",
+      "mark": 66,
+      "branch": "main",
+      "commit": "02a2152696a4da72c4eb3d5bd88c3a0455a0c2eb"
+    },
+    {
+      "filename": "tpx_paint_3 (1).html",
+      "sha256": "e31e3901df9a31be1f480eb5effefd49d898635c2778e08630bd8a1334e68b96",
+      "modifiedAt": "2026-02-20T22:41:20+00:00",
+      "mark": 67,
+      "branch": "main",
+      "commit": "99ec8d32a3d3f92bf646ba4b710ed96a8cfedcb9"
+    },
+    {
+      "filename": "tpx_paint_3 (2).html",
+      "sha256": "2db55568d6053124297260bea34a644f82a740dfe26408d3c0367f7afdf1dd8c",
+      "modifiedAt": "2026-02-20T22:53:36+00:00",
+      "mark": 68,
+      "branch": "main",
+      "commit": "8a1c40f4d69c002387e1102d4a8ca5b3a4a3f7c9"
+    },
+    {
+      "filename": "tpx_paint_3 (3).html",
+      "sha256": "cccdfc25533abf6926a4a4279c2abebdfc657b83ef01372ecae760793fbe0104",
+      "modifiedAt": "2026-02-20T22:56:54+00:00",
+      "mark": 69,
+      "branch": "main",
+      "commit": "48a332d17f00822e5f3d82acc5d7e49abee1d88f"
+    },
+    {
+      "filename": "tpx_paint_3 (4).html",
+      "sha256": "04a34eac0b45355b907a8a2b4d6bc50a862df04cf0531b2b8a34000a58f44360",
+      "modifiedAt": "2026-02-20T22:58:20+00:00",
+      "mark": 70,
+      "branch": "main",
+      "commit": "a8cded3ceae17595ae6385dc92f96f8d982b23d2"
+    },
+    {
+      "filename": "tpx_paint_3 (5).html",
+      "sha256": "d77310e84506e04442fdc4bf102d312ad7f08f2be50b2cd3a26406b71e7a1bfa",
+      "modifiedAt": "2026-02-20T23:49:22+00:00",
+      "mark": 71,
+      "branch": "main",
+      "commit": "2f17f257f566afdb00e3f47cea02217baf733bb8"
+    },
+    {
+      "filename": "tpx_paint_3 (6).html",
+      "sha256": "dd74667e77941959ef8a5d1581c44794ef728eb7044a93e16796068d994bb90a",
+      "modifiedAt": "2026-02-21T00:52:58+00:00",
+      "mark": 72,
+      "branch": "main",
+      "commit": "50093dc05d75a9df39e89494bc1e9acb30fcc484"
+    },
+    {
+      "filename": "tempolux painter po audycie.html",
+      "sha256": "2aa90d4f7f0a156cd3d28be315623f9a4aaeb81f322a22106c3665418164c84b",
+      "modifiedAt": "2026-02-21T01:32:52+00:00",
+      "mark": 73,
+      "branch": "main",
+      "commit": "bbf1942a37c204d6f7d00841567b057754d44434"
+    },
+    {
+      "filename": "kurwa hahahah.html",
+      "sha256": "ca2b99afa4609a5c1ec22205a390c7578777471d4a3f33e56b4d61ee2daa31ab",
+      "modifiedAt": "2026-02-21T02:05:22+00:00",
+      "mark": 74,
+      "branch": "main",
+      "commit": "f5f4b81e3528a3eb3f279f6e482f805eb3299bfc"
+    },
+    {
+      "filename": "1.html",
+      "sha256": "bf1d1e2b7f906ff495151055e548256626db85f570bfc6de3f8b2098566ce22b",
+      "modifiedAt": "2026-02-21T02:15:14+00:00",
+      "mark": 75,
+      "branch": "main",
+      "commit": "807b7f7fad8f05b7b1166025277eefa744149cb3"
+    },
+    {
+      "filename": "tempolux_studio_v4.html",
+      "sha256": "f252da9b5d0af4a52320d9f71fd00f67ae6dd4763b34eb4b19587617d497bfae",
+      "modifiedAt": "2026-02-21T12:03:34+00:00",
+      "mark": 76,
+      "branch": "main",
+      "commit": "427bbdcddb2a16de4f8af4101c428c81cb944d9f"
+    },
+    {
+      "filename": "tempolux_studio_v4 (1).html",
+      "sha256": "01862463626c07c360f50012b675e99ccfbceccf733bd02f00b17c31eebfc855",
+      "modifiedAt": "2026-02-21T13:04:10+00:00",
+      "mark": 77,
+      "branch": "main",
+      "commit": "3883331201c020f3b0df0b1caa9bca080c914d5c"
+    },
+    {
+      "filename": "tempolux_studio_v4 (2).html",
+      "sha256": "a08b46bc61da14ac87f0734410a346e2ce5ba6d433f9aab9c36bc0b90434a97d",
+      "modifiedAt": "2026-02-21T13:11:40+00:00",
+      "mark": 78,
+      "branch": "main",
+      "commit": "7a870e71f834c6567cb571626de0515b0d21a73f"
+    },
+    {
+      "filename": "tempolux_studio_v4 (3).html",
+      "sha256": "0d9ef877b4fcf024fb7bef3e86e02b5b3af5cb1b96bb5302577b1226a086a6fe",
+      "modifiedAt": "2026-02-21T13:37:42+00:00",
+      "mark": 79,
+      "branch": "main",
+      "commit": "cfdda411e8b5aeb39925acbae09b79720f534cfa"
+    },
+    {
+      "filename": "tempolux_studio_v4 (4).html",
+      "sha256": "2565c54cf80607de3e4525f8ea99992678e32d7b250ff1ec594b18f1fd1bee5d",
+      "modifiedAt": "2026-02-21T13:48:08+00:00",
+      "mark": 80,
+      "branch": "main",
+      "commit": "3bfedccdd8dd1406c9c15ff2bb064fd6d315d52b"
+    },
+    {
+      "filename": "tempolux_studio_v4 (5).html",
+      "sha256": "51092f3158d4c6c853c352c32d4b8e362e83c58137af2daba96410cc4c7c7537",
+      "modifiedAt": "2026-02-21T13:58:38+00:00",
+      "mark": 81,
+      "branch": "main",
+      "commit": "ed7500958b5ce4716a4da64d055641aecc81b8a9"
+    },
+    {
+      "filename": "tempolux_studio_v4 (6).html",
+      "sha256": "468516540a94bb56db91a3930ec718fc04559cbefd7de96b1532eff200fb7675",
+      "modifiedAt": "2026-02-21T14:06:14+00:00",
+      "mark": 82,
+      "branch": "main",
+      "commit": "e9a1edf86cd75d37be94d2765b7b399baa26345c"
+    },
+    {
+      "filename": "tempolux_studio_v4 (7).html",
+      "sha256": "ef082b85fc37a7f86c74d9ed9781cf3d57ebfea60bd5711c85086339ccfa03d9",
+      "modifiedAt": "2026-02-21T14:10:42+00:00",
+      "mark": 83,
+      "branch": "main",
+      "commit": "04f90010bf5266944212e32c4f48fe0deed45db9"
+    },
+    {
+      "filename": "tempolux_studio_v4 (8).html",
+      "sha256": "aa3864bb20fea5ad99daeb51770405e569ec2c9bd2b7e0d0bbe8a895f903c3d9",
+      "modifiedAt": "2026-02-21T14:20:52+00:00",
+      "mark": 84,
+      "branch": "main",
+      "commit": "71788447dc1292a9cc2c4245f310bbd47671ab32"
+    },
+    {
+      "filename": "tempolux_studio_v4 (9).html",
+      "sha256": "aa3864bb20fea5ad99daeb51770405e569ec2c9bd2b7e0d0bbe8a895f903c3d9",
+      "modifiedAt": "2026-02-21T14:24:16+00:00",
+      "aliasOf": "tempolux_studio_v4 (8).html",
+      "mark": 84,
+      "branch": "main",
+      "commit": "71788447dc1292a9cc2c4245f310bbd47671ab32"
+    },
+    {
+      "filename": "220 linii kodu to co to może być.html",
+      "sha256": "0c3dd8a4552e17e71cd111e13e976435fde29aaaa5e003cfc98897588064a3e6",
+      "modifiedAt": "2026-02-21T14:32:38+00:00",
+      "mark": 85,
+      "branch": "main",
+      "commit": "9c0c1cf5b23029a1ffc2880b52ae2fd5a399d029"
+    },
+    {
+      "filename": "tempolux_studio_v4 (10).html",
+      "sha256": "7356acaf0c9a508baa72aad678650df0265b48669628cef9b0fef1ea5c7fd969",
+      "modifiedAt": "2026-02-21T14:45:56+00:00",
+      "mark": 86,
+      "branch": "main",
+      "commit": "6d2886dbc1178aab59222e7194ab43fca6aae9d8"
+    },
+    {
+      "filename": "tempolux_studio_v4 (11).html",
+      "sha256": "7356acaf0c9a508baa72aad678650df0265b48669628cef9b0fef1ea5c7fd969",
+      "modifiedAt": "2026-02-21T14:50:34+00:00",
+      "aliasOf": "tempolux_studio_v4 (10).html",
+      "mark": 86,
+      "branch": "main",
+      "commit": "6d2886dbc1178aab59222e7194ab43fca6aae9d8"
+    },
+    {
+      "filename": "tempolux_studio_v4 (11) (1).html",
+      "sha256": "302e5415d46a2b937c4b7d412a8987b057ddc071ff443f0102d69e34aaddb588",
+      "modifiedAt": "2026-02-21T15:01:16+00:00",
+      "mark": 87,
+      "branch": "main",
+      "commit": "63691c861962cd19795437ba0dc254afeddd6e48"
+    },
+    {
+      "filename": "tempolux_studio_v4 (11) (2).html",
+      "sha256": "fca64b501c4fa91d2c26eeb96a1d6d9ed3ae8380ec4304aba8c2a0c38e7d1d1e",
+      "modifiedAt": "2026-02-21T15:17:48+00:00",
+      "mark": 88,
+      "branch": "main",
+      "commit": "d73399a58b1e9fae2b5eda59b211cb1e2ddc01c4"
+    },
+    {
+      "filename": "tempolux_studio_v4_fix_export_axis.html",
+      "sha256": "fefbb71edd005fa9d11918cf416183baa310d99b0d486d3956d2069ab9a0e776",
+      "modifiedAt": "2026-02-21T15:49:18+00:00",
+      "mark": 89,
+      "branch": "main",
+      "commit": "d77396335174439f897cad93175a0b15c43811a7"
+    },
+    {
+      "filename": "tempolux_studio_v4_ui_unified_exportfix.html",
+      "sha256": "d9f8504881f148379e065451b8199473caf689c90bcae9a7eaeb2bd3d732785d",
+      "modifiedAt": "2026-02-21T16:04:22+00:00",
+      "mark": 90,
+      "branch": "main",
+      "commit": "d8df5bf9c9ed3f0a1bb6549b044bbc062d42ef86"
+    },
+    {
+      "filename": "tempolux_studio_v4_ui_unified_exportfix_clean2.html",
+      "sha256": "91dec243e2e5593bd7539f09d71e4b93f0bf757cc7a02e37532060484b2cdeca",
+      "modifiedAt": "2026-02-21T16:11:48+00:00",
+      "mark": 91,
+      "branch": "main",
+      "commit": "cd50396f666a732823177ada3bb4f78ed3abdcaf"
+    },
+    {
+      "filename": "tempolux_studio_v4_maldini_ui_fix.html",
+      "sha256": "3af94d224517e50d8b4ee58a1f4fef7433f771c2e99484aa9d8dbae3aa3ef447",
+      "modifiedAt": "2026-02-21T16:21:14+00:00",
+      "mark": 92,
+      "branch": "main",
+      "commit": "e0b60b3b897bd2f86bfd2bf59d749b210c7721d1"
+    },
+    {
+      "filename": "tempolux_studio_v4_fixed.html",
+      "sha256": "27b3a3c1f9ae4dd97f3ece85f6883ef34eeefbd7fcd4b65437ffe2da6817763b",
+      "modifiedAt": "2026-02-21T16:22:24+00:00",
+      "mark": 93,
+      "branch": "main",
+      "commit": "88d55725d16614170e2dc827a252dd6586228bf2"
+    },
+    {
+      "filename": "tempolux_studio_v4_fixed (1).html",
+      "sha256": "27b3a3c1f9ae4dd97f3ece85f6883ef34eeefbd7fcd4b65437ffe2da6817763b",
+      "modifiedAt": "2026-02-21T16:24:52+00:00",
+      "aliasOf": "tempolux_studio_v4_fixed.html",
+      "mark": 93,
+      "branch": "main",
+      "commit": "88d55725d16614170e2dc827a252dd6586228bf2"
+    },
+    {
+      "filename": "tempolux_studio_v4_maldini_ui_fix2.html",
+      "sha256": "2df0a264d8549cb11571c175d637b04acd622aa9f273a8923c8a2330908894b9",
+      "modifiedAt": "2026-02-21T16:37:14+00:00",
+      "mark": 94,
+      "branch": "main",
+      "commit": "b8c854baab7d582c1e05d84e5ad88b8376cb46d7"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified.html",
+      "sha256": "5c902d81f0ec9654a43af3178223190b0ed79849dbdf81d11e3c8d98da4411c4",
+      "modifiedAt": "2026-02-21T16:48:00+00:00",
+      "mark": 95,
+      "branch": "main",
+      "commit": "6248a1d5b76c7301bc5eb0aa60007ec234621735"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified (1).html",
+      "sha256": "5c902d81f0ec9654a43af3178223190b0ed79849dbdf81d11e3c8d98da4411c4",
+      "modifiedAt": "2026-02-21T16:51:14+00:00",
+      "aliasOf": "tempolux_studio_v4_unified.html",
+      "mark": 95,
+      "branch": "main",
+      "commit": "6248a1d5b76c7301bc5eb0aa60007ec234621735"
+    },
+    {
+      "filename": "tempolux_studio_v4_maldini_ui_fix3_boot.html",
+      "sha256": "c4ffccf3d606544ed4a0f49a075c651717007b7572a784cb952ce1825c747b38",
+      "modifiedAt": "2026-02-21T16:52:56+00:00",
+      "mark": 96,
+      "branch": "main",
+      "commit": "4bfc7c2fbd5614385157e0a141c23c6892d03e12"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2.html",
+      "sha256": "401154a5f6138151bdd068825847cc8dd6adc1b36f8ccd1d8bfb535a9f6efc7f",
+      "modifiedAt": "2026-02-21T17:01:36+00:00",
+      "mark": 97,
+      "branch": "main",
+      "commit": "d0505fa58c055cc75290b2be39a6c57ff6b5b6f5"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2 (1).html",
+      "sha256": "401154a5f6138151bdd068825847cc8dd6adc1b36f8ccd1d8bfb535a9f6efc7f",
+      "modifiedAt": "2026-02-21T17:13:20+00:00",
+      "aliasOf": "tempolux_studio_v4_unified2.html",
+      "mark": 97,
+      "branch": "main",
+      "commit": "d0505fa58c055cc75290b2be39a6c57ff6b5b6f5"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecursor.html",
+      "sha256": "7d4a7cb92f2d6eacf0448073bf43d031ba22016073c3ae991c7fce4c61848379",
+      "modifiedAt": "2026-02-21T17:18:08+00:00",
+      "mark": 98,
+      "branch": "main",
+      "commit": "0c3c435df8ed65eda0d0e94de6734a31ef14b22f"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecursor (1).html",
+      "sha256": "7d4a7cb92f2d6eacf0448073bf43d031ba22016073c3ae991c7fce4c61848379",
+      "modifiedAt": "2026-02-21T17:21:58+00:00",
+      "aliasOf": "tempolux_studio_v4_unified2_onecursor.html",
+      "mark": 98,
+      "branch": "main",
+      "commit": "0c3c435df8ed65eda0d0e94de6734a31ef14b22f"
+    },
+    {
+      "filename": "tempolux_studio_v4_ui_spec.html",
+      "sha256": "06f90bdc1cec01c0cae65a962a1202075d70acbffbaab2e80f9a449c067d846a",
+      "modifiedAt": "2026-02-21T17:37:56+00:00",
+      "mark": 99,
+      "branch": "main",
+      "commit": "fe194c631d125ba2cdeaeefc414137161984d305"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecursor_v3.html",
+      "sha256": "7bc53a0da532a3e5d4f032b184e00e50b476381e9d875eaabd749d0a462400c3",
+      "modifiedAt": "2026-02-21T17:38:14+00:00",
+      "mark": 100,
+      "branch": "main",
+      "commit": "8428ab947caa971aea9af60d43300d6acae709e3"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecursor_v4.html",
+      "sha256": "4ad14bc4c24fad8a5e8a84be1b8cb82096b52289339fdba6ee17a4223b64a1c2",
+      "modifiedAt": "2026-02-21T17:45:46+00:00",
+      "mark": 101,
+      "branch": "main",
+      "commit": "a7d8d5976783e7f0478bcdc542b3153f2105b819"
+    },
+    {
+      "filename": "tempolux_studio_v5.html",
+      "sha256": "f14ab9b0f13aefd6e0010574ae7f334b244a9b31ae09c8ff59dbb8ec1b97a37a",
+      "modifiedAt": "2026-02-21T17:49:12+00:00",
+      "mark": 102,
+      "branch": "main",
+      "commit": "b7571a9d79755f198f6750aec6ebd7b330d13059"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecursor_v5.html",
+      "sha256": "a54cda9c7b043a4da8b9f8491b3ff3ce896f15b7d16a80be0b42fec085896b1c",
+      "modifiedAt": "2026-02-21T17:55:54+00:00",
+      "mark": 103,
+      "branch": "main",
+      "commit": "22c150269cce8e20a6018738ea4af89f05d29885"
+    },
+    {
+      "filename": "tempolux od claude.html",
+      "sha256": "79848b8192d2ea9eeea51144b9123ec764f69dff8da91559fad4e16a64abdeb2",
+      "modifiedAt": "2026-02-21T18:04:40+00:00",
+      "mark": 104,
+      "branch": "main",
+      "commit": "c9a92a95e693b79a0952292947f41aadcb5304f1"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecolumn_levels_v1.html",
+      "sha256": "4b3fc72ef9e7c4218151a316340951c5cfbfb873c3401c86b902c9ee20d4a55b",
+      "modifiedAt": "2026-02-21T18:20:20+00:00",
+      "mark": 105,
+      "branch": "main",
+      "commit": "33110b24f5b8a8c3910f6de46dc011faf40dd5cf"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecolumn_levels_v2.html",
+      "sha256": "47e171fe531be9b181642921c37f50c663fe421244761ea1d62d3e19aeebb83a",
+      "modifiedAt": "2026-02-21T18:22:48+00:00",
+      "mark": 106,
+      "branch": "main",
+      "commit": "1458bc9debcfd677786f52308077250dff2459f8"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecolumn_levels_v3.html",
+      "sha256": "c7785a61c579c796eb3365130a3a1c0dbe2902b5c604689f754d1fbc115c0d42",
+      "modifiedAt": "2026-02-21T18:37:54+00:00",
+      "mark": 107,
+      "branch": "main",
+      "commit": "e35ed17416a07ac3b0bfa81bd8601a297379dfa4"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecolumn_levels_v3 (1).html",
+      "sha256": "c7785a61c579c796eb3365130a3a1c0dbe2902b5c604689f754d1fbc115c0d42",
+      "modifiedAt": "2026-02-21T20:04:58+00:00",
+      "aliasOf": "tempolux_studio_v4_unified2_onecolumn_levels_v3.html",
+      "mark": 107,
+      "branch": "main",
+      "commit": "e35ed17416a07ac3b0bfa81bd8601a297379dfa4"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecolumn_levels_v4.html",
+      "sha256": "21980a668a80fb9f28a6f03562519596cb1fd9e1c3ce0c4c889653c6072ba52e",
+      "modifiedAt": "2026-02-21T20:13:12+00:00",
+      "mark": 108,
+      "branch": "main",
+      "commit": "876b0e664c1ec5702cd526417a3f030d8e97abf6"
+    },
+    {
+      "filename": "tempolux_studio_v5 (1).html",
+      "sha256": "fdc6b280151342e38751876f2f9ccecaaea3ee28643811056667eafd403c283b",
+      "modifiedAt": "2026-02-21T21:28:16+00:00",
+      "mark": 109,
+      "branch": "main",
+      "commit": "6e9cb7efafb0e092f2253af511e715cded5c2e9e"
+    },
+    {
+      "filename": "tempolux_studio_v4_unified2_onecolumn_levels_v5.html",
+      "sha256": "7cf305f818e1661de72f82f806e5ef44082c65d5dcb82fbd2b4f498c53c13504",
+      "modifiedAt": "2026-02-21T21:34:34+00:00",
+      "mark": 110,
+      "branch": "main",
+      "commit": "dd0885929afcfaf23aae28029eace571a7525cfb"
+    },
+    {
+      "filename": "tempolux_studio_v5 (2).html",
+      "sha256": "aa2a0e5c05ced31429cd03ae4f35afb501ced06673a615ceeffd349b8e395229",
+      "modifiedAt": "2026-02-21T21:48:18+00:00",
+      "mark": 111,
+      "branch": "main",
+      "commit": "bbbe0fc16abc18ccad8b3621ba1028385f4db7a9"
+    },
+    {
+      "filename": "tempolux_studio_v5 (3).html",
+      "sha256": "3080cd067cd61f2b296d1bf62554fb10ce82816c3331ffe96e64bb7207712622",
+      "modifiedAt": "2026-02-21T22:00:30+00:00",
+      "mark": 112,
+      "branch": "main",
+      "commit": "585aead28a3f99c2b0e705cd66dca6446cc835f0"
+    },
+    {
+      "filename": "tempolux_studio_v5 (4).html",
+      "sha256": "3080cd067cd61f2b296d1bf62554fb10ce82816c3331ffe96e64bb7207712622",
+      "modifiedAt": "2026-02-21T22:17:00+00:00",
+      "aliasOf": "tempolux_studio_v5 (3).html",
+      "mark": 112,
+      "branch": "main",
+      "commit": "585aead28a3f99c2b0e705cd66dca6446cc835f0"
+    },
+    {
+      "filename": "tempolux_studio_v6.html",
+      "sha256": "2ec87920150c1c630a24e66c74280a7c72960e656ea124978ff002eb379e8409",
+      "modifiedAt": "2026-02-21T22:24:40+00:00",
+      "mark": 113,
+      "branch": "main",
+      "commit": "f445fbe5eb4eccafa5ac9d550eb6b1db811ffa6d"
+    },
+    {
+      "filename": "tempolux_studio_v6 (1).html",
+      "sha256": "2ec87920150c1c630a24e66c74280a7c72960e656ea124978ff002eb379e8409",
+      "modifiedAt": "2026-02-21T22:25:16+00:00",
+      "aliasOf": "tempolux_studio_v6.html",
+      "mark": 113,
+      "branch": "main",
+      "commit": "f445fbe5eb4eccafa5ac9d550eb6b1db811ffa6d"
+    },
+    {
+      "filename": "tempolux_studio_v7.html",
+      "sha256": "c708cd85826bfaa7607461a4b67c5a674d038ebf17bfb70f397def6465e25128",
+      "modifiedAt": "2026-02-21T23:10:40+00:00",
+      "mark": 114,
+      "branch": "main",
+      "commit": "762ef8c1bbe04cf682f13168a28f0fc6ee2b51a3"
+    },
+    {
+      "filename": "tempolux_studio_v7 (1).html",
+      "sha256": "7cfbd2bc1ba434989c477583c111e03d8cd9e1c472e8951ce3b85576879c527d",
+      "modifiedAt": "2026-02-21T23:18:50+00:00",
+      "mark": 115,
+      "branch": "main",
+      "commit": "c1bea0b294cd413fe3fe7b6e2054a56f9be1a12a"
+    },
+    {
+      "filename": "tempolux_studio_v7_hyper.html",
+      "sha256": "7efa4401fb24bc93f5f6e3223b0e37dc9e2b3e926e7385de6f50e9af5c89cf99",
+      "modifiedAt": "2026-02-21T23:54:28+00:00",
+      "mark": 116,
+      "branch": "main",
+      "commit": "7ecb583fff7a9721eebfd602def7b11b0da1cc88"
+    },
+    {
+      "filename": "tempolux_studio_v7_hyper_fix2k.html",
+      "sha256": "0bb1c61f1e0028fd4eae685b452f4bcbe253b80faa45e196f15819f7fe053df3",
+      "modifiedAt": "2026-02-22T00:02:28+00:00",
+      "mark": 117,
+      "branch": "main",
+      "commit": "6e6eb39bf27070a719f86919551083da67fd8964"
+    },
+    {
+      "filename": "tpxpts 64.html",
+      "sha256": "7f239b305fb62ac12ad9037a04c17efda070993402ef6519eb132a806ee7f177",
+      "modifiedAt": "2026-02-22T00:07:12+00:00",
+      "mark": 118,
+      "branch": "main",
+      "commit": "93cef1a26a79bb1473f3097bdf5c3b8f64f4eb20"
+    },
+    {
+      "filename": "tpxpts 64 gemini.html",
+      "sha256": "7f239b305fb62ac12ad9037a04c17efda070993402ef6519eb132a806ee7f177",
+      "modifiedAt": "2026-02-22T00:13:20+00:00",
+      "aliasOf": "tpxpts 64.html",
+      "mark": 118,
+      "branch": "main",
+      "commit": "93cef1a26a79bb1473f3097bdf5c3b8f64f4eb20"
+    },
+    {
+      "filename": "tpxpts 64 gemini 2.html",
+      "sha256": "c58a99bd21ffcae3c8bf4b1363281a69b688f3b078d164555dcd627261a685f2",
+      "modifiedAt": "2026-02-22T00:23:04+00:00",
+      "mark": 119,
+      "branch": "main",
+      "commit": "c42b4ed1f4f815b419e15c3829235ea8adc11662"
+    },
+    {
+      "filename": "tempolux_studio_v7_hyper_modes_2k.html",
+      "sha256": "552e1f412b00b4b28273b51628aa7ac997f379c61722774b509ff80db1538407",
+      "modifiedAt": "2026-02-22T00:53:54+00:00",
+      "mark": 120,
+      "branch": "main",
+      "commit": "6663c13d81997d798fe5050b5ae6612960c82d77"
+    },
+    {
+      "filename": "tempolux_studio_v7_hyper_modes_2k — kopia.html",
+      "sha256": "837f3e7dd29343dd669c394a725f82d6501eaaacc915471c16fb399669cf4a3b",
+      "modifiedAt": "2026-02-22T02:12:28+00:00",
+      "mark": 121,
+      "branch": "main",
+      "commit": "2f2be67664c61e6e951190780f07eb912adb7a74"
+    },
+    {
+      "filename": "tpxxpt export.html",
+      "sha256": "15548640e8816c74002bb2e3761524ba978baff2d507fe05b8d68a82a31cab03",
+      "modifiedAt": "2026-02-22T04:04:00+00:00",
+      "mark": 122,
+      "branch": "main",
+      "commit": "8a72b148838dd1603476d0263404e18c983c5479"
+    },
+    {
+      "filename": "tpxxpt_v2.html",
+      "sha256": "9f575ffd8d06df72c32c6f82f02752e80b976dd6c9e429e863cf99abb5756fda",
+      "modifiedAt": "2026-02-22T19:10:52+00:00",
+      "mark": 123,
+      "branch": "main",
+      "commit": "8d3b74dc5bcb28a23d2b8a6d1bdf190d4ddd31e5"
+    },
+    {
+      "filename": "gemini tpx.html",
+      "sha256": "ab426c79740d74c60094a11d08d34d926a014b92bf65fa1e71fcfdad191c601f",
+      "modifiedAt": "2026-02-22T19:32:46+00:00",
+      "mark": 124,
+      "branch": "main",
+      "commit": "a342516ec015cb7757b8e025a59d1fc2147def15"
+    },
+    {
+      "filename": "tpxxpt_final claude.html",
+      "sha256": "d7bc442414498510e6cf840c30cc751d6e4484b6e44a9010f58cd6baff3eb230",
+      "modifiedAt": "2026-02-22T20:31:22+00:00",
+      "mark": 125,
+      "branch": "main",
+      "commit": "6b42c91da01ed50287203054a757efbda2455972"
+    },
+    {
+      "filename": "tpxxpt_v3.html",
+      "sha256": "ca845352885d45fc143b6a539fc0aab6f880030e9652b0503ac8a149bdbaf3d0",
+      "modifiedAt": "2026-02-22T21:22:16+00:00",
+      "mark": 126,
+      "branch": "main",
+      "commit": "1b138d070c33f4cde6062a44f3e8e505808a9e27"
+    },
+    {
+      "filename": "tpxxpt_v3 (1).html",
+      "sha256": "ca845352885d45fc143b6a539fc0aab6f880030e9652b0503ac8a149bdbaf3d0",
+      "modifiedAt": "2026-02-22T21:52:50+00:00",
+      "aliasOf": "tpxxpt_v3.html",
+      "mark": 126,
+      "branch": "main",
+      "commit": "1b138d070c33f4cde6062a44f3e8e505808a9e27"
+    },
+    {
+      "filename": "tpxxpt_v4 claude.html",
+      "sha256": "5a281b51f94024b5e3e17fbdfabfa74f2c2c3a2cd12a2cd71df0423c0c7bddb2",
+      "modifiedAt": "2026-02-22T22:22:06+00:00",
+      "mark": 127,
+      "branch": "main",
+      "commit": "8778ff27bd8759ea21156caffd05391b8a831844"
+    },
+    {
+      "filename": "tpxxpt 4 gemini.html",
+      "sha256": "261d75b17a5e49d6e9dc8c9944bfa09beaa62103ebceb90926e8365409854980",
+      "modifiedAt": "2026-02-22T22:23:20+00:00",
+      "mark": 128,
+      "branch": "main",
+      "commit": "cef0bfbcb9b71484bbd048a5b3f4efc5b46d248b"
+    },
+    {
+      "filename": "tpxxpt 5 gemini.html",
+      "sha256": "5b4d464c7064c4c052ee9aebf73a77c678d34f4a57d27127d18edd3fa24bee02",
+      "modifiedAt": "2026-02-22T22:48:44+00:00",
+      "mark": 129,
+      "branch": "main",
+      "commit": "825d45458ea0e8044d7bd0177394ac802fb93e03"
+    },
+    {
+      "filename": "tpxxpt_v4.html",
+      "sha256": "5a281b51f94024b5e3e17fbdfabfa74f2c2c3a2cd12a2cd71df0423c0c7bddb2",
+      "modifiedAt": "2026-02-22T23:00:38+00:00",
+      "aliasOf": "tpxxpt_v4 claude.html",
+      "mark": 127,
+      "branch": "main",
+      "commit": "8778ff27bd8759ea21156caffd05391b8a831844"
+    },
+    {
+      "filename": "tpxxpt_v5.html",
+      "sha256": "2d370c6f84a1947c8de968af8d747c16fe65f38bbbb11ea5fdd1330991ae1065",
+      "modifiedAt": "2026-02-22T23:36:56+00:00",
+      "mark": 130,
+      "branch": "main",
+      "commit": "200c91a2b450af90e47b82a700deef4489dbdc2f"
+    },
+    {
+      "filename": "tpxxpt_v6.html",
+      "sha256": "44e3b7c8f8a68d0e2253b8ab73dddb2c09aa7000eb7e097adf2fb6d7b210ca36",
+      "modifiedAt": "2026-02-23T00:05:34+00:00",
+      "mark": 131,
+      "branch": "main",
+      "commit": "5ae00fe303d03765d51554ed01490cd29b90e1a8"
+    },
+    {
+      "filename": "tpxxpt_v7.html",
+      "sha256": "119b1a782363152f8b836269878a05273eb39ea17c2fd054ae7283231719e9a5",
+      "modifiedAt": "2026-02-23T00:20:58+00:00",
+      "mark": 132,
+      "branch": "main",
+      "commit": "41eaccf67539e2c07d31a3a90cfb97e84f32f8eb"
+    },
+    {
+      "filename": "tpxxpt_v8.html",
+      "sha256": "cec448036a6bd2cecf0462a9a77416cc8cf58e8acbffe1ccf2e78380d148d5cf",
+      "modifiedAt": "2026-02-23T00:35:14+00:00",
+      "mark": 133,
+      "branch": "main",
+      "commit": "15df3e9aeff70150fe500851b2669576186d5ba7"
+    },
+    {
+      "filename": "tpxxpt_v8 (1).html",
+      "sha256": "cec448036a6bd2cecf0462a9a77416cc8cf58e8acbffe1ccf2e78380d148d5cf",
+      "modifiedAt": "2026-02-23T00:36:42+00:00",
+      "aliasOf": "tpxxpt_v8.html",
+      "mark": 133,
+      "branch": "main",
+      "commit": "15df3e9aeff70150fe500851b2669576186d5ba7"
+    },
+    {
+      "filename": "tpxxpt_v9.html",
+      "sha256": "66b5c50038d9e70ce1897b70509c63eb236e3e92a340dcef612ee8fa800086d1",
+      "modifiedAt": "2026-02-23T00:40:18+00:00",
+      "mark": 134,
+      "branch": "main",
+      "commit": "e76abb6bf9fd9f2b733080e18c947daee420b808"
+    },
+    {
+      "filename": "tpxxpt_v10.html",
+      "sha256": "653d90a5c7be144de0f5b68efb3e71116220625afc2b74c0ee112eaecee3452a",
+      "modifiedAt": "2026-02-23T03:32:36+00:00",
+      "mark": 135,
+      "branch": "main",
+      "commit": "35f7360105e72aff7b184188d61759c89ee97e58"
+    },
+    {
+      "filename": "tpxxpt_v11.html",
+      "sha256": "eb7c2f1eb4b0e077364785a5b9e9f4875bf3f59406a8f71e2cf2574222eeb1d5",
+      "modifiedAt": "2026-02-23T03:38:04+00:00",
+      "mark": 136,
+      "branch": "main",
+      "commit": "8298a9da2998c15b2f5206f4f22d2c9e7564844f"
+    },
+    {
+      "filename": "tpxxpt_v11 (1).html",
+      "sha256": "8c56715d30eacf29259353b0d5c02c221dd0f73f130de15428e64bd76d79bdcd",
+      "modifiedAt": "2026-02-23T03:57:32+00:00",
+      "mark": 137,
+      "branch": "main",
+      "commit": "ef6daa7db53779ed9b71374cdf316b824a157c15"
+    },
+    {
+      "filename": "tpxxpt_v11_restyled.html",
+      "sha256": "73e99f3de3603a64837503eed7e3f5690fa51cc4f30aa45c563114d76a28e7cd",
+      "modifiedAt": "2026-02-23T04:51:10+00:00",
+      "mark": 138,
+      "branch": "main",
+      "commit": "c81abd90c93eac255dbe16299439abb32916a4e3"
+    },
+    {
+      "filename": "tpxxpt_v9 — kopia.html",
+      "sha256": "1f1aca0ba67776ff972611d0ee1a8da651fdd5c05ecd43043b43fa0a87d37c7a",
+      "modifiedAt": "2026-02-23T05:04:40+00:00",
+      "mark": 139,
+      "branch": "main",
+      "commit": "e56f67ab3ccbfbc5b109aa4858f4347959d80379"
+    },
+    {
+      "filename": "tpxxpt_v11_amanda.html",
+      "sha256": "dfa04fa295f0611dbcd6f21fb14c56c3b3c0a1850cc53cc763cbad1a786c6540",
+      "modifiedAt": "2026-02-23T05:36:30+00:00",
+      "mark": 140,
+      "branch": "main",
+      "commit": "d577e3b622f32955b40768b18cb86233421186da"
+    },
+    {
+      "filename": "tpxxpt_v12_amanda mobile.html",
+      "sha256": "476d0f309276db0eb559564e2b5b9ac3ee494e46319041932f7a72b688544ac9",
+      "modifiedAt": "2026-02-23T21:51:46+00:00",
+      "mark": 141,
+      "branch": "main",
+      "commit": "5a35a8658b963ca02302425fb102e9569b7eb721"
+    },
+    {
+      "filename": "TXS888PL + MOBILE.html",
+      "sha256": "c3a59fe0ecfd93e0a2179e9971062b9e75674d2b6648f9d4f2b2e8613816511f",
+      "modifiedAt": "2026-02-23T22:01:48+00:00",
+      "mark": 142,
+      "branch": "main",
+      "commit": "d014a078853d4e1a9e0aaff11c76b495fc5ef9e0"
+    },
+    {
+      "filename": "tpxxpt_v12_amanda.html",
+      "sha256": "25bb4d85d424b5253fa84ada639b31b676a44f652bf08fb985a8b7d6fd23cdb5",
+      "modifiedAt": "2026-02-24T01:01:52+00:00",
+      "mark": 143,
+      "branch": "main",
+      "commit": "c8a7c644e7b260f8e3a0c9fc4a3b8ab0e72bc459"
+    },
+    {
+      "filename": "tpxxpt_v13 pulsar — kopia.html",
+      "sha256": "60862b45973fcb0aaa812d6c7dfbcd2a39d62fb6e668ce3778df7e0b2eabde91",
+      "modifiedAt": "2026-02-25T02:51:16+00:00",
+      "mark": 144,
+      "branch": "main",
+      "commit": "87846ea0ef99805cca8ad1a554151f61516c3af3"
+    },
+    {
+      "filename": "tempolux_v14 3D.html",
+      "sha256": "e8156730f61f0f6839bca93ce89e7a4e26f7ee7413b4a6c21e3928536dcb8a7b",
+      "modifiedAt": "2026-02-25T05:34:40+00:00",
+      "mark": 145,
+      "branch": "main",
+      "commit": "0d3544636ea1e840870dba0f9d2916a784934ff1"
+    },
+    {
+      "filename": "tpxxpt_v14_iso3d.html",
+      "sha256": "d86fc198bd050c3344f615ffd6720e61fe1651f34d8bfa0286b1078f44832858",
+      "modifiedAt": "2026-02-25T21:41:52+00:00",
+      "mark": 146,
+      "branch": "main",
+      "commit": "939126c1c5688851574939c9a358ef92ec4940db"
+    },
+    {
+      "filename": "tpxxpt_v14_iso3d (1).html",
+      "sha256": "f0086b9c4e2df94919960f13d81c59b40c83d8c8ca00e3cb7825b6f6ef997554",
+      "modifiedAt": "2026-02-25T21:53:48+00:00",
+      "mark": 147,
+      "branch": "main",
+      "commit": "90d1a57f2fc26f3cf6fb4798e21e5ce141a05224"
+    },
+    {
+      "filename": "tpxxpt_v13 pulsar.html",
+      "sha256": "1021bafb494cdcf7603be13ac6c8a0efef2a13610ca63260437d074a6bcd5b7e",
+      "modifiedAt": "2026-02-26T20:17:06+00:00",
+      "mark": 148,
+      "branch": "main",
+      "commit": "18bfb5fa3aae6f026c64c5fa7f47faa6dfb84c4f"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar.html",
+      "sha256": "16858497581a641541864b9028b9db7b0b0f2723fd2db6363d44ccf70d707bbf",
+      "modifiedAt": "2026-02-26T21:55:18+00:00",
+      "mark": 149,
+      "branch": "main",
+      "commit": "b4ca70ba04c66e15b6d79552266b9d1053f9414f"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (1).html",
+      "sha256": "c327482754a67a0fdcd12bba37e2671096b109e693c04232d900a1c3ce6d92bf",
+      "modifiedAt": "2026-02-26T23:14:34+00:00",
+      "mark": 150,
+      "branch": "main",
+      "commit": "8c9c06d0e7135cea3362041b4a039b7ad92a4bd1"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (2).html",
+      "sha256": "4de100ce2befab1457940a7a74af9044c58adc7d1067897af33fd826a74c92ce",
+      "modifiedAt": "2026-02-26T23:21:22+00:00",
+      "mark": 151,
+      "branch": "main",
+      "commit": "0e4f8a50c0b6a866bf463e0c538024a5ef16827e"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (3).html",
+      "sha256": "bea62db2730f25fbcfb73939eaedcfea7a565b9c53c642890099f9142456a059",
+      "modifiedAt": "2026-02-26T23:26:10+00:00",
+      "mark": 152,
+      "branch": "main",
+      "commit": "7137a5a98511523e26372fa4c2ed86e5180e3a62"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (4).html",
+      "sha256": "31ee319a1fb3757e7ae066b1a8205f6cccdb4ab87e57d4cfe27ffb74b93ebcb0",
+      "modifiedAt": "2026-02-26T23:39:24+00:00",
+      "mark": 153,
+      "branch": "main",
+      "commit": "e0a26a6b3a475fbad2d87f1bb8d78dbe801abd42"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (5).html",
+      "sha256": "31ee319a1fb3757e7ae066b1a8205f6cccdb4ab87e57d4cfe27ffb74b93ebcb0",
+      "modifiedAt": "2026-02-26T23:46:44+00:00",
+      "aliasOf": "tpxxpt_v14_pulsar (4).html",
+      "mark": 153,
+      "branch": "main",
+      "commit": "e0a26a6b3a475fbad2d87f1bb8d78dbe801abd42"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (6).html",
+      "sha256": "0e9f1594ff2352f5f3d89194821ed28c4909e5361e757691e6e0735107573af7",
+      "modifiedAt": "2026-02-26T23:53:26+00:00",
+      "mark": 154,
+      "branch": "main",
+      "commit": "c931122677cec3738a09b7895b120028e18ef822"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (7).html",
+      "sha256": "a4b26013e5670a02a1aefaa4799edba817feebb4523421874c0d1a43e1524ebf",
+      "modifiedAt": "2026-02-26T23:57:44+00:00",
+      "mark": 155,
+      "branch": "main",
+      "commit": "f7fa6a67d35d24dbfe66d2c4d6d289df252ae5b8"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (8).html",
+      "sha256": "e4ecd9be377fc64d6b869deb71957afdfbcda5462d5232fa0f444673e07ce161",
+      "modifiedAt": "2026-02-27T00:30:04+00:00",
+      "mark": 156,
+      "branch": "main",
+      "commit": "74ef45ca6aa9101ece8b0f2d8a0e693c69442c47"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (10).html",
+      "sha256": "8478549a502aaea9979e8733039e91fb4579c447a2755c50f1404af50948c3e3",
+      "modifiedAt": "2026-02-27T01:02:40+00:00",
+      "mark": 157,
+      "branch": "main",
+      "commit": "349b95851153b533caef190283096f2427b678c1"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (11).html",
+      "sha256": "60827471e4e162eb1df7f2383188cfb0dccbe7dab292a26424acd3bed72c7ecf",
+      "modifiedAt": "2026-02-27T01:13:24+00:00",
+      "mark": 158,
+      "branch": "main",
+      "commit": "d83681148187aa48b1c02d15e0144867120adc37"
+    },
+    {
+      "filename": "tpxxpt_v14_pulsar (9).html",
+      "sha256": "b58a40b96a7ab70852a389322b85fd094505614dc0b1489adcaa8ca2731842fe",
+      "modifiedAt": "2026-02-27T01:15:06+00:00",
+      "mark": 159,
+      "branch": "main",
+      "commit": "608f2c74d9e27719001f0ca32796efc2bcfe3ca9"
+    },
+    {
+      "filename": "tpxxpt_v13-trojkaty i inne.html",
+      "sha256": "f37bc776c32a26378cd23438c7883885d06d9d87ad9567850ff38d19bc04a0fe",
+      "modifiedAt": "2026-02-27T15:06:34+00:00",
+      "mark": 160,
+      "branch": "main",
+      "commit": "cd971f5c726cb4858091c6500f798dd2a39f8760"
+    },
+    {
+      "filename": "tpxxpt_v14candidate.html",
+      "sha256": "0a00a1d77a212bcb5759061c42d39d71c61e0df8c069d5527b57f824a8174011",
+      "modifiedAt": "2026-02-27T15:42:10+00:00",
+      "mark": 161,
+      "branch": "main",
+      "commit": "87e9f9401aa9eae9f4a3688297883d6e8e7b7e83"
+    },
+    {
+      "filename": "tpxxpt_v14_heatmap.html",
+      "sha256": "8251bbdab245ec32a4cc95cb3fe78e7319c0755920ffdf24ffec0db577d1243f",
+      "modifiedAt": "2026-02-27T17:30:30+00:00",
+      "mark": 162,
+      "branch": "main",
+      "commit": "bfdb02a9c025c07e360a370e3e817bc343b9c62f"
+    },
+    {
+      "filename": "tpxxpt_v14_heatmap (1).html",
+      "sha256": "c4fcccaba6bc7f708fd7cf561bdb084c5c9c7636eaa8c849e2e16a3fa38ea4df",
+      "modifiedAt": "2026-02-27T17:44:00+00:00",
+      "mark": 163,
+      "branch": "main",
+      "commit": "8eaefdb47a10c71827cfecf30f193a669b1be0af"
+    },
+    {
+      "filename": "tpxxpt_v14_heatmap (2).html",
+      "sha256": "eefa1f32208baa9928ff3a813082dac409b7e90d369a4aa352705bb34bb75bb4",
+      "modifiedAt": "2026-02-27T18:03:34+00:00",
+      "mark": 164,
+      "branch": "main",
+      "commit": "eddc0443d09f0f7969477fd6bb7d94755695f5b6"
+    },
+    {
+      "filename": "tpxxpt_v14_heatmap (3).html",
+      "sha256": "fdd936aef63751ec8b810d9dca1b599c1bf9a3aa797826bde8df9511b6d19727",
+      "modifiedAt": "2026-02-27T18:06:30+00:00",
+      "mark": 165,
+      "branch": "main",
+      "commit": "2670caf47583b859883b627a381d614b83f68e62"
+    },
+    {
+      "filename": "tpxxpt_v15_arrows.html",
+      "sha256": "fe23e76860a35da69d3b006598013999c99f57a23baa8f08f13ae92c85a50477",
+      "modifiedAt": "2026-03-01T03:15:44+00:00",
+      "mark": 166,
+      "branch": "main",
+      "commit": "1fe956013ec3d057cb3da220d7b65b57137ba6e4"
+    },
+    {
+      "filename": "tpxxpt_v15_arrows (1).html",
+      "sha256": "6a232934cd7fa08e8524ae489e2ff4d7f38fc3a4f76bfa3ae8bcc499da53e515",
+      "modifiedAt": "2026-03-01T03:48:12+00:00",
+      "mark": 167,
+      "branch": "main",
+      "commit": "9680ce4de70b2d90f2c66892f9a99d23bdc3c64a"
+    },
+    {
+      "filename": "tpxxpt_v15_arrows (2).html",
+      "sha256": "0c79b78130f171de933adb74d7b95283c7376f67ed8d5c49e29cb67ebc49b371",
+      "modifiedAt": "2026-03-01T03:53:22+00:00",
+      "mark": 168,
+      "branch": "main",
+      "commit": "3da1cb6bda6ef7c93117a4a831e69526f7c63a39"
+    },
+    {
+      "filename": "tpxxpt_v16-good pulsar.html",
+      "sha256": "fce587d23a66ddeba1277a7c567a1faa69d9c51d20ac24a6bc6b1ecdfe2c7523",
+      "modifiedAt": "2026-03-01T14:11:40+00:00",
+      "mark": 169,
+      "branch": "main",
+      "commit": "cb5562138682401e41d0859dd2c91156dd55e9bc"
+    },
+    {
+      "filename": "tpxxpt_v16-2-good pulsar temp.html",
+      "sha256": "52e46795f104a206c2deb25cff4ef398dc80afa36274f4da3f51f95cb2fda73d",
+      "modifiedAt": "2026-03-01T14:45:08+00:00",
+      "mark": 170,
+      "branch": "main",
+      "commit": "ac15d281c84ed5706f0ad5ced04134f9ac1aebdb"
+    },
+    {
+      "filename": "tpxxpt_v16-2-good pulsar temp+.html",
+      "sha256": "54946bcd0591d2513ef3203c9bf43639669bad76cb736208eecd56b06596ce3e",
+      "modifiedAt": "2026-03-01T15:14:38+00:00",
+      "mark": 171,
+      "branch": "main",
+      "commit": "9a1756871781745a95bc3aac1c25adff151b2eb5"
+    },
+    {
+      "filename": "tpxxpt_v16.html",
+      "sha256": "065eb9267c5b88920668eac739526a1394f6aa6f48f1d4f48080873398415c6f",
+      "modifiedAt": "2026-03-01T15:19:38+00:00",
+      "mark": 172,
+      "branch": "main",
+      "commit": "687312f3eddc6f8c69fec3c8be5b2a1dfadbd2e5"
+    },
+    {
+      "filename": "tpxxpt_v16 (1).html",
+      "sha256": "29b54a3ad7315db0b91306f9ad827aff4656f062482bcc68cdd35d0d5f7e74b3",
+      "modifiedAt": "2026-03-01T15:25:04+00:00",
+      "mark": 173,
+      "branch": "main",
+      "commit": "84730f974d2c9942bc40679894d859570da2231c"
+    },
+    {
+      "filename": "tpxxpt_v16 (2) temp skończona.html",
+      "sha256": "e680a63a9459af570c19b72aa2fcb556c7115f7016b4f6e8a7653e49ca110e46",
+      "modifiedAt": "2026-03-01T15:28:08+00:00",
+      "mark": 174,
+      "branch": "main",
+      "commit": "3dc6149f898ea992628539d14e0411ddf6600b9d"
+    },
+    {
+      "filename": "tpxxpt_v16 (2).html",
+      "sha256": "b61500933abe935fc2c006b97371d3d699f20681e0834de691e0fcf0dcc9c989",
+      "modifiedAt": "2026-03-01T16:00:26+00:00",
+      "mark": 175,
+      "branch": "main",
+      "commit": "add0059f6998f1885ef6a1508b7f6610c5f0c43e"
+    },
+    {
+      "filename": "tpxxpt_v16_modal_range.html",
+      "sha256": "841e8c49c7e1b3cdda16b0d27fbbe7797bcd164eeadecc0adf6bb6bcc377f00c",
+      "modifiedAt": "2026-03-01T16:43:04+00:00",
+      "mark": 176,
+      "branch": "main",
+      "commit": "f57d9ba82d16cbf723dbd764d2c058bde0e4b176"
+    },
+    {
+      "filename": "tpxxpt_v16_modal_range_picker.html",
+      "sha256": "2a561f5b4b920d257b2602c85936adbc5ac71a498242d7a48a8032b4a1dad2f8",
+      "modifiedAt": "2026-03-01T16:59:38+00:00",
+      "mark": 177,
+      "branch": "main",
+      "commit": "f114f4650db47cdd8fe3ce796d49b4951e60bdd4"
+    },
+    {
+      "filename": "tpxxpt_v16_modal_range_picker_clicksplit.html",
+      "sha256": "2de99c77c3cd7ba83f2191ad6db1ec1274b21af7934ba13e7df21ebfae9cc9f2",
+      "modifiedAt": "2026-03-01T17:11:08+00:00",
+      "mark": 178,
+      "branch": "main",
+      "commit": "333765713548c515c938802364b3c711b4a5219b"
+    },
+    {
+      "filename": "tpxxpt_v16_modal_range_picker_clicksplit (1).html",
+      "sha256": "2de99c77c3cd7ba83f2191ad6db1ec1274b21af7934ba13e7df21ebfae9cc9f2",
+      "modifiedAt": "2026-03-01T17:11:24+00:00",
+      "aliasOf": "tpxxpt_v16_modal_range_picker_clicksplit.html",
+      "mark": 178,
+      "branch": "main",
+      "commit": "333765713548c515c938802364b3c711b4a5219b"
+    },
+    {
+      "filename": "tpxxpt_v16_modal_range_picker_clicksplit_v2.html",
+      "sha256": "b32955b5a6976945903d1b8decaa208efbd0f50d39c1a21bfb2c2388a81d65e5",
+      "modifiedAt": "2026-03-01T17:20:14+00:00",
+      "mark": 179,
+      "branch": "main",
+      "commit": "82b4b754642470837ccb1e78aca44e1525fc0ae6"
+    },
+    {
+      "filename": "tpxxpt_v16 (3).html",
+      "sha256": "7f0235c721c6c69209a27165145c84b81fdd3c153518dacf2a731506df8d9132",
+      "modifiedAt": "2026-03-01T17:59:28+00:00",
+      "mark": 180,
+      "branch": "main",
+      "commit": "0487e9cc8580c43b59d789343f03bfb657fb1e0a"
+    },
+    {
+      "filename": "tpxxpt_v16 (4).html",
+      "sha256": "7f0235c721c6c69209a27165145c84b81fdd3c153518dacf2a731506df8d9132",
+      "modifiedAt": "2026-03-01T18:13:36+00:00",
+      "aliasOf": "tpxxpt_v16 (3).html",
+      "mark": 180,
+      "branch": "main",
+      "commit": "0487e9cc8580c43b59d789343f03bfb657fb1e0a"
+    },
+    {
+      "filename": "tpxxpt_v16 (5).html",
+      "sha256": "cc7a4c99b55792b9aaa7ce95b77fdbfbe868d270119406867e2e15cad4123c8b",
+      "modifiedAt": "2026-03-01T18:26:06+00:00",
+      "mark": 181,
+      "branch": "main",
+      "commit": "4fbcdd7eda3a04264ef4cb10fa6d046fc6f30b90"
+    },
+    {
+      "filename": "tpxxpt_v16 (6).html",
+      "sha256": "28cd221da58a5a1cb4dde1d8feec5894362a3df1e1d6c16290102195a47632c5",
+      "modifiedAt": "2026-03-01T18:31:20+00:00",
+      "mark": 182,
+      "branch": "main",
+      "commit": "82d07a3b61b05d2e607456eb02bd67e2c428296f"
+    },
+    {
+      "filename": "tpxxpt_v16 (7).html",
+      "sha256": "84b6572faddd6bd80670f7f71c4ab9f19fe1e9aee60aaffe0c96c47a9e9bfe15",
+      "modifiedAt": "2026-03-01T18:38:26+00:00",
+      "mark": 183,
+      "branch": "main",
+      "commit": "aa01da8810926eeba5d91f4ea6a8f5451e506fca"
+    },
+    {
+      "filename": "tpxxpt_v16 (8).html",
+      "sha256": "84b6572faddd6bd80670f7f71c4ab9f19fe1e9aee60aaffe0c96c47a9e9bfe15",
+      "modifiedAt": "2026-03-01T18:41:16+00:00",
+      "aliasOf": "tpxxpt_v16 (7).html",
+      "mark": 183,
+      "branch": "main",
+      "commit": "aa01da8810926eeba5d91f4ea6a8f5451e506fca"
+    },
+    {
+      "filename": "tpxxpt_v17.html",
+      "sha256": "7383f35863b2187b7f38382f3264e45ddd70b875d0e91fb11f2ffa16a8afa041",
+      "modifiedAt": "2026-03-01T19:02:08+00:00",
+      "mark": 184,
+      "branch": "main",
+      "commit": "96b5a97a40c2afba0fbc713e95b3a8dcc4ed2b1a"
+    },
+    {
+      "filename": "tpxxpt_v17 (1).html",
+      "sha256": "486d9caad47374acf49e5a0e3e95adc3b8267ec85d082875d54fe44206a8650d",
+      "modifiedAt": "2026-03-01T19:25:54+00:00",
+      "mark": 185,
+      "branch": "main",
+      "commit": "fd90025187cf6bd36360c9b6db80731303d44c57"
+    },
+    {
+      "filename": "tpxxpt_v17 (2).html",
+      "sha256": "bcf88a1f25bc5f51236e58ece7bf2aadb0eda7050ae350d0f299ea563bd2f333",
+      "modifiedAt": "2026-03-01T19:35:00+00:00",
+      "mark": 186,
+      "branch": "main",
+      "commit": "7179a563cd48ded56a2e9f6eee5fdf95a944cbc4"
+    },
+    {
+      "filename": "tpxxpt_v17 (3) RELEASE CANDIDATE.html",
+      "sha256": "02c956aae936e499daa9962f8478f2f6244b8f1592de925bfbe671ca2ca5f743",
+      "modifiedAt": "2026-03-01T20:14:16+00:00",
+      "mark": 187,
+      "branch": "main",
+      "commit": "0f359e3d8ab8ff9615e4409a4870b69b4bfb8c78"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_UPDATED.html",
+      "sha256": "ab05df273255a3d7f92ad03ccc2518624dc2e481ef75e6b9bf73bbf6fbaad8e1",
+      "modifiedAt": "2026-03-01T20:21:18+00:00",
+      "mark": 188,
+      "branch": "main",
+      "commit": "c4a8299051cefa84371462bac52d261f656f6e23"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_LIMITS_MATCHED.html",
+      "sha256": "e6ed661341befd9337ddbd41e6c2efc5fc95046bac8ca22c84f6f1ab54785517",
+      "modifiedAt": "2026-03-01T20:28:52+00:00",
+      "mark": 189,
+      "branch": "main",
+      "commit": "83c9928ee8f0ae46ef36b531777c154b577a720c"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_LOCK_HISTORY_MOVE.html",
+      "sha256": "39cd105a851ac18b2acd0118f2174a0250c3537f9f8677f93d05e69bec3901dd",
+      "modifiedAt": "2026-03-01T20:40:56+00:00",
+      "mark": 190,
+      "branch": "main",
+      "commit": "8b6fc47cf53a47c615eab6168e26443e9fedaf5b"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_LOCK_HISTORY_MOVE_FIXED.html",
+      "sha256": "74c0f5454e66f7d9c6637c997229d1a475c35c0b1e82053e41c31863dee9a867",
+      "modifiedAt": "2026-03-01T20:52:32+00:00",
+      "mark": 191,
+      "branch": "main",
+      "commit": "696c2f7f93c4c969d991784793a0bd19c7f9adfe"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_LOCK_HISTORY_MOVE_FIXED2.html",
+      "sha256": "d554e9df868d408dd75bc8bae2571614b57740e9010ef3ae351aa424a46455cd",
+      "modifiedAt": "2026-03-01T20:55:04+00:00",
+      "mark": 192,
+      "branch": "main",
+      "commit": "20ef0cd747905c4fad6b5e73fd0d719cd3e3303a"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_LOCK_HISTORY_MOVE_FIXED3.html",
+      "sha256": "453a3eda04ba1defc887cba4f86dbf639c9c6e0251871349c36700d81453ab8d",
+      "modifiedAt": "2026-03-01T21:03:30+00:00",
+      "mark": 193,
+      "branch": "main",
+      "commit": "32a99e78ee14e3f854aec912396e211893910f01"
+    },
+    {
+      "filename": "tpxxpt_v17_RELEASE_CANDIDATE_POLISH_MIN.html",
+      "sha256": "af88ed9ffe48e6204abcc5b8e149fdab4f629aca0575cd1e613ebf759f299181",
+      "modifiedAt": "2026-03-01T21:56:50+00:00",
+      "mark": 194,
+      "branch": "main",
+      "commit": "2cbaea1923d7b0851a911ca72e3bed09526c21a5"
+    },
+    {
+      "filename": "TS11.html",
+      "sha256": "d14b050fc9c19df292a2dd5c57a20d54d4be94eb1995e3733fb7e841a0e9ee69",
+      "modifiedAt": "2026-03-01T23:46:34+00:00",
+      "mark": 195,
+      "branch": "main",
+      "commit": "970116e9dcd3c28a807e7fbbf550e18bb438b0a0"
+    },
+    {
+      "filename": "Tempolux_Studio_1-2.html",
+      "sha256": "6c2ae22ca478d6b4ce069e49e3fd03305299fa4d02499b4275cdfb0877b363a3",
+      "modifiedAt": "2026-03-03T01:07:00+00:00",
+      "mark": 196,
+      "branch": "main",
+      "commit": "c1ce97aeb6969ea997ac46d3394c3c2b5cc2b614"
+    },
+    {
+      "filename": "TS11b.html",
+      "sha256": "7bab3f27d90a2b36bf282cdb503fb07bfb79fbc3ae74e6301ce4fae08668d2b5",
+      "modifiedAt": "2026-03-03T23:11:40+00:00",
+      "mark": 197,
+      "branch": "main",
+      "commit": "9364b4db74c3c25856cc799d854de8fea27c80a2"
+    },
+    {
+      "filename": "Tempolux Studio 1-1.html",
+      "sha256": "7bab3f27d90a2b36bf282cdb503fb07bfb79fbc3ae74e6301ce4fae08668d2b5",
+      "modifiedAt": "2026-03-03T23:19:24+00:00",
+      "aliasOf": "TS11b.html",
+      "mark": 197,
+      "branch": "main",
+      "commit": "9364b4db74c3c25856cc799d854de8fea27c80a2"
+    },
+    {
+      "filename": "TS11b_game3.html",
+      "sha256": "7140d1308613f0ef60976137772aec5b11505615bdb90d3af7b5cf3dd0f2f535",
+      "modifiedAt": "2026-03-04T20:00:36+00:00",
+      "mark": 198,
+      "branch": "main",
+      "commit": "38ec96be32fc89bbf4cfbc3b2f2d9275e881a6bc"
+    },
+    {
+      "filename": "TS11b_game4.html",
+      "sha256": "8860c9071fcbb2958a91c07dfb9da7b25640cf0e6e83af94e9c1ccc40634597f",
+      "modifiedAt": "2026-03-04T20:28:04+00:00",
+      "mark": 199,
+      "branch": "main",
+      "commit": "22ef397a32067d376951b1eb6984261f94bc615a"
+    },
+    {
+      "filename": "TS11b_game.html",
+      "sha256": "1aa634f0e1e8c5038f69ac039edd7b9fbe91591337ee9e93899a1674e8b61078",
+      "modifiedAt": "2026-03-04T20:48:44+00:00",
+      "mark": 200,
+      "branch": "main",
+      "commit": "00474ffdcdc9ca5f0c79d995117df7754dad6b43"
+    },
+    {
+      "filename": "TS11b_game5.html",
+      "sha256": "abd4822f1401d675ad3221909ac9b46e070d750f9d088901f27885f8ef766579",
+      "modifiedAt": "2026-03-04T20:49:16+00:00",
+      "mark": 201,
+      "branch": "main",
+      "commit": "e77f8a5b23be3ae47e8a54f44022f2edf68aebf6"
+    },
+    {
+      "filename": "TS11b_game5 (1).html",
+      "sha256": "d7635c50fd25ee701c06134a788f4ff8f6254247ac769a97fa524093a21ba7b1",
+      "modifiedAt": "2026-03-04T20:53:08+00:00",
+      "mark": 202,
+      "branch": "main",
+      "commit": "a9094c06d5c3739f0e954982d90dea9daa923d15"
+    },
+    {
+      "filename": "TS11b_game5 (2).html",
+      "sha256": "5ad93811920052dd15c28f724313ac15fc3e980ead512493d5d07286d7024525",
+      "modifiedAt": "2026-03-04T20:59:00+00:00",
+      "mark": 203,
+      "branch": "main",
+      "commit": "6d4bb8ea06352103fda1962d830f9b4ae6f474ea"
+    },
+    {
+      "filename": "TS11b_game5 (3).html",
+      "sha256": "a255a1a17906939324c4c62dab373d35d9432b4abceb3f2c65b440ed3c4249de",
+      "modifiedAt": "2026-03-04T21:04:38+00:00",
+      "mark": 204,
+      "branch": "main",
+      "commit": "ae98a9a5ec50cedb51c17d815d5a05c1b0168b28"
+    },
+    {
+      "filename": "TS11b_game5 (4).html",
+      "sha256": "6d97d837d2d535e1c3e54be908f250c073be0b4bcded2a0ace0b89057993554f",
+      "modifiedAt": "2026-03-04T21:13:10+00:00",
+      "mark": 205,
+      "branch": "main",
+      "commit": "832a602134918500f6ac218eea9dbc247b3e5d45"
+    },
+    {
+      "filename": "TS11b_game5 (5).html",
+      "sha256": "5b905b45dcb327ed743c5dc7d5a03fb67f98da11a67692f5e0fee4867f05ff14",
+      "modifiedAt": "2026-03-04T21:26:30+00:00",
+      "mark": 206,
+      "branch": "main",
+      "commit": "a3972f53f96a187e75337cc39dd9f531815f53a7"
+    },
+    {
+      "filename": "TS11b_game5 (6).html",
+      "sha256": "fd4fc57d734e568434e986a2090800ce307829b75fd0d7693e170eb47ad11528",
+      "modifiedAt": "2026-03-04T21:38:40+00:00",
+      "mark": 207,
+      "branch": "main",
+      "commit": "e811fb97048870a0a5ee15d1c45c54206fac0d5a"
+    },
+    {
+      "filename": "TS11b_game5 (7).html",
+      "sha256": "b49b140036c24b702c8ffc7215fd3f22b6adf80582a1a602e705e1496e2ea46a",
+      "modifiedAt": "2026-03-04T21:40:22+00:00",
+      "mark": 208,
+      "branch": "main",
+      "commit": "49861d503765c8c72019541857ce623ca7445219"
+    },
+    {
+      "filename": "TS11b_game5 (8).html",
+      "sha256": "b49b140036c24b702c8ffc7215fd3f22b6adf80582a1a602e705e1496e2ea46a",
+      "modifiedAt": "2026-03-04T21:45:34+00:00",
+      "aliasOf": "TS11b_game5 (7).html",
+      "mark": 208,
+      "branch": "main",
+      "commit": "49861d503765c8c72019541857ce623ca7445219"
+    },
+    {
+      "filename": "TS11b_game5 (9).html",
+      "sha256": "0fdb82b7976e9bf16c4f36c5ddb5612f9d29d2241e46525de9552c3aab6d952c",
+      "modifiedAt": "2026-03-04T21:52:46+00:00",
+      "mark": 209,
+      "branch": "main",
+      "commit": "a633f18266a12c706376aa49dba46342dea8e0c9"
+    },
+    {
+      "filename": "TS11b_game5 (10).html",
+      "sha256": "07fab32a19b8f37e4399788bb2247078f7323e42fcd95fb883c7d76b245d7043",
+      "modifiedAt": "2026-03-04T22:08:08+00:00",
+      "mark": 210,
+      "branch": "main",
+      "commit": "338a1f320a4347cfc30a831f6ed078bfd292a319"
+    },
+    {
+      "filename": "TS11b_game5 (11).html",
+      "sha256": "b00879456bacb895b8182a28b7edaff769f6aeb5f35863a3796e88b9dd0f62a2",
+      "modifiedAt": "2026-03-04T22:41:26+00:00",
+      "mark": 211,
+      "branch": "main",
+      "commit": "1fd6fd27cab52121ee0ae00712f34173ec38b91a"
+    },
+    {
+      "filename": "TS11b_game5 (12).html",
+      "sha256": "bd2b18a1b0bae8340dc16435059ed85069a82c949d34dacddd522513840492bd",
+      "modifiedAt": "2026-03-04T23:08:40+00:00",
+      "mark": 212,
+      "branch": "main",
+      "commit": "d84d1a1118713df18e490b8c5a68eefef3a252be"
+    },
+    {
+      "filename": "TS11b_game5 (13).html",
+      "sha256": "db6d4f2edeb3c9b1dadf70364253c22e1d1a87c76398bd5db4408f396c14f405",
+      "modifiedAt": "2026-03-04T23:16:06+00:00",
+      "mark": 213,
+      "branch": "main",
+      "commit": "2cf5bc1b36096b3e451d6cd77e4510e24bfd0271"
+    },
+    {
+      "filename": "TS11b_game5__14_.html",
+      "sha256": "ec5111cf4122519bce1c621a29ab7265281114f7ebb24a7cf0aafd363863fd4c",
+      "modifiedAt": "2026-03-05T01:15:08+00:00",
+      "mark": 214,
+      "branch": "main",
+      "commit": "6987b6910c9ccf1d922c15441c53301e0c85becd"
+    },
+    {
+      "filename": "TS11b_game5__14_ (1).html",
+      "sha256": "3673c18fecf68bea2ef2545fdb4d0165618adbd2bb7c87711c4a13d895c31dc1",
+      "modifiedAt": "2026-03-05T01:17:26+00:00",
+      "mark": 215,
+      "branch": "main",
+      "commit": "098fc505b4e9ba9c9257d03d9a5608ac70cef60c"
+    },
+    {
+      "filename": "TS11b_game5__14_ (2).html",
+      "sha256": "1d5e800d79c273a063dca2915f175eaa43d5a785154f53b19fb05236b429b184",
+      "modifiedAt": "2026-03-05T20:11:28+00:00",
+      "mark": 216,
+      "branch": "main",
+      "commit": "692834fbcb4e53c3efb4ca6665d188d7d5f812ce"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a.html",
+      "sha256": "1546bd885d14ec26be512aba743c7362233189dd74c12de6f5c2af0d22d360a4",
+      "modifiedAt": "2026-03-08T22:10:42+00:00",
+      "mark": 217,
+      "branch": "main",
+      "commit": "ee8006d1b2c726b2e3413aa8754673fb15602e82"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a2 — kopia.html",
+      "sha256": "fa5b444da7cf4e9bde58f85cac5c1676bf0f606d8a22a9e6e307cfcbe77dd713",
+      "modifiedAt": "2026-03-08T23:52:36+00:00",
+      "mark": 218,
+      "branch": "main",
+      "commit": "779f665ea794c97cf2931e7473c887e85c6c1ebe"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3 — kopia.html",
+      "sha256": "f5e0f1ba7299b7ce7dc1401853fdf62289479381188e50597d0e9f18552e5ed5",
+      "modifiedAt": "2026-03-09T00:48:22+00:00",
+      "mark": 219,
+      "branch": "main",
+      "commit": "6de618ef0f10e17997ffab792a83645a09973e25"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a5 — kopia — kopia.html",
+      "sha256": "f5e0f1ba7299b7ce7dc1401853fdf62289479381188e50597d0e9f18552e5ed5",
+      "modifiedAt": "2026-03-09T00:48:22+00:00",
+      "aliasOf": "Tempolux_Studio_1-3a3 — kopia.html",
+      "mark": 219,
+      "branch": "main",
+      "commit": "6de618ef0f10e17997ffab792a83645a09973e25"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a4.html",
+      "sha256": "2e6180e299ab16ad0b4de538c97f672ef0dc3fbd48127157ad2f1daefc8faf1a",
+      "modifiedAt": "2026-03-09T01:47:50+00:00",
+      "mark": 220,
+      "branch": "main",
+      "commit": "dff972b70b9dea6195e3f9d18d2fae8ac6680a03"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_amanda.html",
+      "sha256": "a8204b82ab71f91fe40239f71394eda15c38bf829fc780300436d6a7c7dafa78",
+      "modifiedAt": "2026-03-09T01:49:50+00:00",
+      "mark": 221,
+      "branch": "main",
+      "commit": "3cf13bcd80440d2b044296823e49708f63c09746"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_amanda_mousegrav.html",
+      "sha256": "39b58b6f7fc3b8c05db0b843dbd677929dbc88f2dd2c794035c29cc9625b8a48",
+      "modifiedAt": "2026-03-09T02:04:28+00:00",
+      "mark": 222,
+      "branch": "main",
+      "commit": "21e6746c34f1292689653b0017a7baad375fa767"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_amanda_mousegrav_entropy.html",
+      "sha256": "cd1976bad2682363b913049ebd7fba807936e8a8076a536c65358ede4dd17a7a",
+      "modifiedAt": "2026-03-09T02:38:46+00:00",
+      "mark": 223,
+      "branch": "main",
+      "commit": "a639c67fb1306e589371dd21c75d8dcf988839fc"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_quantum_classic_relations.html",
+      "sha256": "7e95af3b111d4e766140cdba840849f1dc4c3938cc1fd5e4e9f068ef5bd9ec88",
+      "modifiedAt": "2026-03-09T14:16:18+00:00",
+      "mark": 224,
+      "branch": "main",
+      "commit": "2b43e79fdeaccd9517fe6f8db93b7daa0b6254b0"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_registry_refactor.html",
+      "sha256": "ac1e460a5d6acd294f4f90a0e3eb9654f9c73fa43c4ebb2ec462e452c1d9951d",
+      "modifiedAt": "2026-03-09T15:57:12+00:00",
+      "mark": 225,
+      "branch": "main",
+      "commit": "de84e969f7b038f810490b24f6fe67bc770d2995"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_registry_refactor_full_ui.html",
+      "sha256": "c1321532a21a5fec93977cf31c806c797e088b3466d7d6279439aa2592a36f25",
+      "modifiedAt": "2026-03-09T16:23:48+00:00",
+      "mark": 226,
+      "branch": "main",
+      "commit": "84d49400f5ce96f7fba5d1cde8d7fc6e39893e70"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_registry_refactor_full_ui_increment.html",
+      "sha256": "c3cd30ce3c2317f20758d571b5460796af88e450b12c561e5acfbd5179a6f695",
+      "modifiedAt": "2026-03-09T17:48:00+00:00",
+      "mark": 227,
+      "branch": "main",
+      "commit": "dd8cc75158a848f5784f1564045c74b0a6bed4ed"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_registry_refactor_full_ui_increment_dirtyfix.html",
+      "sha256": "de781cfbf1e21b22561fa67630b2926c1fa23ec6384250aabb8c0eba6f60eccb",
+      "modifiedAt": "2026-03-09T18:19:16+00:00",
+      "mark": 228,
+      "branch": "main",
+      "commit": "95ac6602ba6aa6f21dff378e647b659d0267c3ea"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_registry_refactor_full_ui_increment_dirtyfix_idfix.html",
+      "sha256": "8723ddf99b1fb2cce700d3f50d4914a4531f61d6a8b0fa5ce4789f920f899d53",
+      "modifiedAt": "2026-03-09T18:48:18+00:00",
+      "mark": 229,
+      "branch": "main",
+      "commit": "451377839064169e8f762e9d62ed62e54a536ab7"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_relfix.html",
+      "sha256": "967e4547c4b3d489cb1bf6b2d7f4746a68cf4db095158ef16ff5cc2c8f11af07",
+      "modifiedAt": "2026-03-09T19:00:14+00:00",
+      "mark": 230,
+      "branch": "main",
+      "commit": "efd0d2de769e3ceca3299038460d80cc3699565f"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_relfix (1).html",
+      "sha256": "967e4547c4b3d489cb1bf6b2d7f4746a68cf4db095158ef16ff5cc2c8f11af07",
+      "modifiedAt": "2026-03-09T19:00:44+00:00",
+      "aliasOf": "Tempolux_Studio_1-3a3_relfix.html",
+      "mark": 230,
+      "branch": "main",
+      "commit": "efd0d2de769e3ceca3299038460d80cc3699565f"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3a3_relfix_clean.html",
+      "sha256": "cfdbb994991deb32ff666baf4a037086700e6f342a5a4f6bf9b5d7485d0ea105",
+      "modifiedAt": "2026-03-09T20:05:16+00:00",
+      "mark": 231,
+      "branch": "main",
+      "commit": "6c3952ebf4d598a7257b9743d3cb0034d35c9e2d"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3c_fullview.html",
+      "sha256": "ec3d52f2feba1234b2797ae8ec7ed53cbca9d87ff8302881e3e4a2f1a3c5468a",
+      "modifiedAt": "2026-03-09T23:39:20+00:00",
+      "mark": 232,
+      "branch": "main",
+      "commit": "cb8abe53fa6328c771e1b82bb9753b84b6f08360"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3d_ustawienia.html",
+      "sha256": "7feca7dbb6d1e6b90f9634b565722520aa57c20541a090a4e65ba07161140ad9",
+      "modifiedAt": "2026-03-09T23:59:24+00:00",
+      "mark": 233,
+      "branch": "main",
+      "commit": "d1c7372442471dcf6df925df82c290b666a8567b"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3f_cleanio.html",
+      "sha256": "7624802670c472fbff650412643d818ffb79b9272de2d4313481c2d4c5ce66e4",
+      "modifiedAt": "2026-03-10T01:22:44+00:00",
+      "mark": 234,
+      "branch": "main",
+      "commit": "6ce253ea61413316b96669a1cb3ea6459f7f79cf"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3g_exportfix.html",
+      "sha256": "8564f1be0e10dad959388afd77f011a655adc886411f24572af46c209607480c",
+      "modifiedAt": "2026-03-10T01:53:38+00:00",
+      "mark": 235,
+      "branch": "main",
+      "commit": "24860c79a672911f20fddaf18c383f9f8616373b"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3e_clean.html",
+      "sha256": "5cd458baaba047c3c77003d8e6edc8af9605194d87dfe014a6614ec1791f800d",
+      "modifiedAt": "2026-03-10T02:39:58+00:00",
+      "mark": 236,
+      "branch": "main",
+      "commit": "3f91682c19f2084615d5a1cdcce25f339d135341"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3e_pub.html",
+      "sha256": "0870f981491df36ece539bd84f86a9ddf1b4f56489181a707a013a40a8956f87",
+      "modifiedAt": "2026-03-10T18:35:30+00:00",
+      "mark": 237,
+      "branch": "main",
+      "commit": "afba5d99f749de72994e2dad2b2fdb3cc87624ce"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3e_pub (1).html",
+      "sha256": "2df5f1531bbb9471fbb51a92748ec176f059b1e86b899f73d298eb25401cc4fc",
+      "modifiedAt": "2026-03-10T18:48:44+00:00",
+      "mark": 238,
+      "branch": "main",
+      "commit": "b5b0a3438e16cbb084a1a4249edfc992960fc156"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3e_pub (2).html",
+      "sha256": "c3ca0c12545d053cec076bd958899cf9a82e37ab9fc9e670c179279860cd97ed",
+      "modifiedAt": "2026-03-10T19:09:46+00:00",
+      "mark": 239,
+      "branch": "main",
+      "commit": "6f613db6e3494400404dececf5162f9b062f0a95"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3e_published.html",
+      "sha256": "7ecbfc6fa25b36717b34dd5104d841991099618e1c52dc2ab126fde77a84a442",
+      "modifiedAt": "2026-03-10T19:51:58+00:00",
+      "mark": 240,
+      "branch": "main",
+      "commit": "339a43a2a55ac04686c4791a2f2e03b78cba965c"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3e_pub (3).html",
+      "sha256": "63db6788c268761b4483d7a11b60116b23a42ff205ef31afa357d9f09fd4cfa4",
+      "modifiedAt": "2026-03-10T21:36:52+00:00",
+      "mark": 241,
+      "branch": "main",
+      "commit": "04639b5b9a37659d3b2002fa5ec6062a979347d3"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3f.html",
+      "sha256": "01e62cb2fa4c8249db9bb87a2811793ba25b996e538f3768853a02982d648c44",
+      "modifiedAt": "2026-03-10T22:17:26+00:00",
+      "mark": 242,
+      "branch": "main",
+      "commit": "81d91fad69e833e98dbfa1f1ede311a88b93f553"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3f_disk.html",
+      "sha256": "168f3285973eb38120e30e7fcf26baa48e45c6b9eaa6eba2947dc70d8447c5b4",
+      "modifiedAt": "2026-03-10T22:23:22+00:00",
+      "mark": 243,
+      "branch": "main",
+      "commit": "66555a704ee2bdfc7830351ab213024232598d02"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3f_disk CSS.html",
+      "sha256": "008ec9cbb97ccf20966dcca9e539c0b4ca060a969b41713e123b6d97ced6d056",
+      "modifiedAt": "2026-03-10T23:42:22+00:00",
+      "mark": 244,
+      "branch": "main",
+      "commit": "a194fe510b0701b99a39e3ec1a8a67e719b97954"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3f_disk (1).html",
+      "sha256": "36df3c39f285eb8bbcff4dd58bc3999e9d60afb1f359dbdcea3c0bdda4477647",
+      "modifiedAt": "2026-03-11T01:46:10+00:00",
+      "mark": 245,
+      "branch": "main",
+      "commit": "a0c64796d493fac0cbca13c1d7bf76070e10de69"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-RC_diskette-manager.html",
+      "sha256": "a4d71e527606b74012a7ea073e2ffe2b79bb772418d21e1e4d897f9ab2f83568",
+      "modifiedAt": "2026-03-12T19:47:36+00:00",
+      "mark": 246,
+      "branch": "main",
+      "commit": "95753bc01f3ce1c70e02df926edbb43d2d08df11"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-RC.html",
+      "sha256": "299b9ca29f18f7e0d4f10c0c3092dc201fe3bddee1fe9e570efb797fceade42a",
+      "modifiedAt": "2026-03-12T21:00:50+00:00",
+      "mark": 247,
+      "branch": "main",
+      "commit": "92e13b64ebc3d0ad57a6b392849de0df84bfb9f8"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv.html",
+      "sha256": "d37812fd03c77a77190a5e6a579e9bf291b15de630662d5d8673c4b1596e7cff",
+      "modifiedAt": "2026-03-23T00:15:52+00:00",
+      "mark": 248,
+      "branch": "main",
+      "commit": "ab3d21172ecf4afd09610aae784b6397048efaf0"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (1).html",
+      "sha256": "97bcc45b1dca605e971f1660f1e797648cf1f9348e07fba7179f6f5113d55059",
+      "modifiedAt": "2026-03-23T00:22:36+00:00",
+      "mark": 249,
+      "branch": "main",
+      "commit": "4e15c6e571a46cc223badfc43cf644d992a6b196"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (2).html",
+      "sha256": "d5b00d015af71657b2fe11792175b58922bd9942100848e9f18c99a4cb20c7cc",
+      "modifiedAt": "2026-03-23T00:26:04+00:00",
+      "mark": 250,
+      "branch": "main",
+      "commit": "a7ea789dc370d7b9302805b80af44b9d18a4e902"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (3).html",
+      "sha256": "5f1326b71ff334962d5a1d67b3bae83061701f41a1a6f11cd0df5c63a0370336",
+      "modifiedAt": "2026-03-23T00:30:56+00:00",
+      "mark": 251,
+      "branch": "main",
+      "commit": "bcbeb1e09cf9b4ab168e6532314d02d779f226eb"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (4).html",
+      "sha256": "9033033c1046e7d80e2aa4781a55b8ab417752e9eed4c8fd6d1e68409408e772",
+      "modifiedAt": "2026-03-23T12:27:52+00:00",
+      "mark": 252,
+      "branch": "main",
+      "commit": "deb9e3cd7af89c8ab4a23272b4b4ed173aac5fd9"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (5).html",
+      "sha256": "21cf4aec4225e51ae3e5925ed5aa4c40ac73ef942526604e966b1bc0c132ce31",
+      "modifiedAt": "2026-03-23T13:12:28+00:00",
+      "mark": 253,
+      "branch": "main",
+      "commit": "4756396c1647034ae0b1b371da441494ae98e20e"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv-field-v1.html",
+      "sha256": "aa4f50c896672e79c5b2734e191e079690cbc6caf145fe7a12bdd0843dbb130a",
+      "modifiedAt": "2026-03-23T20:14:38+00:00",
+      "mark": 254,
+      "branch": "main",
+      "commit": "aa8b4b4c0aa2e9efc24b7de303e87056436aa250"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv-field-v1-fix1.html",
+      "sha256": "264af1c18e1d84210ff9c481051541dabf4e4b2a0e6fc648d6f5dd25f86a1f03",
+      "modifiedAt": "2026-03-23T20:19:10+00:00",
+      "mark": 255,
+      "branch": "main",
+      "commit": "94e8bd124db8ca866e39b1e021f1ca30dad4e5f9"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv-field-v1-fix2.html",
+      "sha256": "30e2f9945597bba8d1d1eeb5ba8d61ce9de7787f440f707e510807171af8a761",
+      "modifiedAt": "2026-03-23T21:15:16+00:00",
+      "mark": 256,
+      "branch": "main",
+      "commit": "bf79c9fa6aa93345ce39845004cd1165ed01027d"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv-field-v1-fix3.html",
+      "sha256": "12ba304efbcff403f42e4f429ced25e34f7da8a10061166594e686883314e867",
+      "modifiedAt": "2026-03-23T21:19:46+00:00",
+      "mark": 257,
+      "branch": "main",
+      "commit": "9e062c0002943c2a8ada853bacadce007bc9fea3"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv pairs.html",
+      "sha256": "12bd37fb4c1be02960fc44dc3ce66836c8200c1b8f45b94a61d23ab68fc317f0",
+      "modifiedAt": "2026-03-23T21:33:24+00:00",
+      "mark": 258,
+      "branch": "main",
+      "commit": "5b00ff68198377063bdd9d85ba1fcb076e04ac08"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv-field-v1-fix4-selfoff.html",
+      "sha256": "93dc7d502e6985b1e6c90986a34b05ee1b09107f300217130fa1a0dcc03f3737",
+      "modifiedAt": "2026-03-23T21:36:08+00:00",
+      "mark": 259,
+      "branch": "main",
+      "commit": "462aaffae44d769b5eda3a3f68419732ccba7a6d"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv-field-v1-fix5-maprefresh.html",
+      "sha256": "92d34151c1cf8a9e76426d4988bd77b6c64766e3a38bdfc15fbd6feb728aa08f",
+      "modifiedAt": "2026-03-23T21:40:38+00:00",
+      "mark": 260,
+      "branch": "main",
+      "commit": "cced064c28f3a246db45344aa4b1ecb38b5fcf14"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (6).html",
+      "sha256": "dbfaaaf17a174d3fc9f07b5867eec3006b859793d2ae502a0f79168fcdf9a859",
+      "modifiedAt": "2026-03-23T21:43:16+00:00",
+      "mark": 261,
+      "branch": "main",
+      "commit": "af0997ee271ba0ae88bfd7ac0a726d55b01e144a"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (7).html",
+      "sha256": "c3ea5e4ee3884d2eb5238b4641c86dda2e6be00bc9ee95aef5a006965e5ab103",
+      "modifiedAt": "2026-03-23T21:47:02+00:00",
+      "mark": 262,
+      "branch": "main",
+      "commit": "52bf52b72c42e1d6ff70ad7142e4cccf568e0338"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (8).html",
+      "sha256": "7a903030b13b2936e8fd73d3ff7f77033511766d0cc46c42c23abf9bf3ff8d8e",
+      "modifiedAt": "2026-03-23T22:01:52+00:00",
+      "mark": 263,
+      "branch": "main",
+      "commit": "f7168f4098ff720bda87c380b0c1501717ae0f66"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (9) main.html",
+      "sha256": "9c9b572ab96a49ca091e5fdaef2145df5bf1a73c129e1c67cdb9139920689dac",
+      "modifiedAt": "2026-03-23T22:21:20+00:00",
+      "mark": 264,
+      "branch": "main",
+      "commit": "206c20793a824a11d5204e46b1b018754ad35f7d"
+    },
+    {
+      "filename": "Tempolux_Studio_13eg.html",
+      "sha256": "530897c65a4b9597306147dbed4093aae1d6efb57da5c4a52564559aefd4b943",
+      "modifiedAt": "2026-03-23T22:30:48+00:00",
+      "mark": 265,
+      "branch": "main",
+      "commit": "2e1ab2306d539a5bd6e412d7dc4b432dd7311c05"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (9).html",
+      "sha256": "65465b5604399d40f98849395a7df7dad96b15d4fc0099537b18440e12ee09a9",
+      "modifiedAt": "2026-03-23T22:36:38+00:00",
+      "mark": 266,
+      "branch": "main",
+      "commit": "5bd751612de0dd6469914d172bec929af98de4fe"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (10).html",
+      "sha256": "70468d3aaa20e741183cf9b37c6505af1296d8a192193cc73b949a6cc9a87b10",
+      "modifiedAt": "2026-03-23T22:37:50+00:00",
+      "mark": 267,
+      "branch": "main",
+      "commit": "51c6756c14a96c769efc965f67544c656fd40ac0"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (11).html",
+      "sha256": "ed0bfa04be6dc606e7598d6a65871eec72ad6d1e149fe2a0cc28121902e55e9e",
+      "modifiedAt": "2026-03-23T22:51:48+00:00",
+      "mark": 268,
+      "branch": "main",
+      "commit": "41d1bb0dee4da68cfb2efda94523a68221197f7f"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (12).html",
+      "sha256": "7f2150534188c1881c2b6bb273abbafd6bfd614b6b6a65a58d645c16591ea320",
+      "modifiedAt": "2026-03-23T23:03:56+00:00",
+      "mark": 269,
+      "branch": "main",
+      "commit": "a0b263d71df3c7bdb6f11fff807d3ee0048d4f65"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (13).html",
+      "sha256": "f8e4662d0de696d63a1afe08632ab3877ce67b05cec38ab7218905814918387f",
+      "modifiedAt": "2026-03-23T23:26:10+00:00",
+      "mark": 270,
+      "branch": "main",
+      "commit": "04433c7070eeb240fe8bf00f2dab7d7e09b4e15c"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (14).html",
+      "sha256": "ce5b3419ff09d1a091085ddc13430e4da356ddb17b476864b71d26a60d5b9418",
+      "modifiedAt": "2026-03-24T00:08:58+00:00",
+      "mark": 271,
+      "branch": "main",
+      "commit": "5959ee2ab25ce790f2b064952382d243205f3d91"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (15).html",
+      "sha256": "2887ba5fd3d442e04738299767b479943fb53ae1cb718189b0aca907ce32c719",
+      "modifiedAt": "2026-03-24T00:11:32+00:00",
+      "mark": 272,
+      "branch": "main",
+      "commit": "bcdfc57cb8a519cb0dcc34a9480cd8c68a58012e"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (16).html",
+      "sha256": "877b55ff09ed060e552036e3732738d018319416ca5db243c459a2b0f5c5c66b",
+      "modifiedAt": "2026-03-24T00:13:46+00:00",
+      "mark": 273,
+      "branch": "main",
+      "commit": "2967a50fcc085757abcd5e935f22fe2eeb3159e2"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (17).html",
+      "sha256": "ff36c2a47fd3e54272fc1767495d80674c4d4750b206e4185f58b7b899c42b3d",
+      "modifiedAt": "2026-03-24T00:17:12+00:00",
+      "mark": 274,
+      "branch": "main",
+      "commit": "1de97bd582c24350bf1657424087546c509726a0"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (18).html",
+      "sha256": "85ec7d2fce74194fef81f38fd858b04a16d6d4ea89729571ffcaa1c71b25e0f1",
+      "modifiedAt": "2026-03-24T00:25:42+00:00",
+      "mark": 275,
+      "branch": "main",
+      "commit": "b42901441bbcb212031920f00fc40a1c05040bd3"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (19).html",
+      "sha256": "e38b737967cb82d718a9e68c6b5cca26f94768aac8675336bc6fdb7bff8748e7",
+      "modifiedAt": "2026-03-24T00:31:32+00:00",
+      "mark": 276,
+      "branch": "main",
+      "commit": "06bd2e88033e77fd9f28492e5e10e3d730d692ad"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (20).html",
+      "sha256": "19251fe94eca71d491841519890e0cc1fce93f0e195c296b1699940b1debda88",
+      "modifiedAt": "2026-03-24T00:32:44+00:00",
+      "mark": 277,
+      "branch": "main",
+      "commit": "52de9c0970636a620b05a3155c1c1ff1bb65650d"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (21).html",
+      "sha256": "e53d0ad52b6b97df973dfb30a9bf720ad64a7b96419d6f6e1447ef8137ac1875",
+      "modifiedAt": "2026-03-24T00:44:40+00:00",
+      "mark": 278,
+      "branch": "main",
+      "commit": "8792445ff37d36d07d1d51dc13606ad7a566cbb6"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (22).html",
+      "sha256": "094143f0698e6c91ac449d4747af557377ee00c8cf4e7fe3a68a925ab17d9612",
+      "modifiedAt": "2026-03-24T00:45:46+00:00",
+      "mark": 279,
+      "branch": "main",
+      "commit": "8c17c81a4c3d8e4f7d5d86e470157846d3808fc6"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (23).html",
+      "sha256": "0d296af9b93abcbc28fe2e4ff4e376b939177a9557f6d29cda8be023a465e3b9",
+      "modifiedAt": "2026-03-24T00:48:16+00:00",
+      "mark": 280,
+      "branch": "main",
+      "commit": "306afce74a37b97bf5dded5136ca0e8e2ed97bae"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (24).html",
+      "sha256": "7634d0dd1c479e7597ebf4f8b281ff656199af1b431a4dbf7788593c8c694118",
+      "modifiedAt": "2026-03-24T00:51:36+00:00",
+      "mark": 281,
+      "branch": "main",
+      "commit": "805cdc1cf0173a3dcbd187a47d4a1c4d6db85163"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (25).html",
+      "sha256": "da1f0f7df01c03366f6651a57b0fd7e24cceea518a2922b2dddf661e9f063ff4",
+      "modifiedAt": "2026-03-24T00:55:12+00:00",
+      "mark": 282,
+      "branch": "main",
+      "commit": "cabc45753bc80a2a673e2f649c7331110da90167"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (25)-bitmap-modes-patch.html",
+      "sha256": "31a0dcf69f3b17a6b08a3ba5dd46456ba1c3e2f63d49b5a990e48ca946b28631",
+      "modifiedAt": "2026-03-24T14:44:34+00:00",
+      "mark": 283,
+      "branch": "main",
+      "commit": "6eb731d65c33f757b7e4d4cabfd6051282fb548b"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (25)-bitmap-scale-and-modes-fix.html",
+      "sha256": "e12767e43eada50524bc691c40c0d7f41efbf4ad5b10871dcec895ccc0bb317e",
+      "modifiedAt": "2026-03-24T16:44:52+00:00",
+      "mark": 284,
+      "branch": "main",
+      "commit": "001f8f5561357de5c449357d5f744752a1301132"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (26)-hide-bitmap-visual-keep-engine.html",
+      "sha256": "a3169f80b64408ced458632c0a7693ab94d5a28e58bbb16c15ed24f8c028d853",
+      "modifiedAt": "2026-03-24T17:41:26+00:00",
+      "mark": 285,
+      "branch": "main",
+      "commit": "82f47f3069783a252b19749665d6f03fe766dfb7"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (26)-show-bitmap-visual-toggle-safe.html",
+      "sha256": "11e4d321be6b47836b505f0ad5e1ed46014069112972547fd6615d8fa6a44942",
+      "modifiedAt": "2026-03-24T17:46:42+00:00",
+      "mark": 286,
+      "branch": "main",
+      "commit": "e4f809618089d2ba54176162fa9ab479faa630f9"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (27)-fieldnode-iter1-foundation.html",
+      "sha256": "492223680e95ff0348f3840eae9c7fd4e36f07ac4ec8065d097780837cb7c6a4",
+      "modifiedAt": "2026-03-24T18:52:40+00:00",
+      "mark": 287,
+      "branch": "main",
+      "commit": "c1a03abef5531b1a0bee19a3a827fcb94cc92fa2"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (28)-field-resolution-modes-iter1.html",
+      "sha256": "aea9175e6bbdbc93e763405fdddbf94b286a1a6220733882d13d7249a999c27c",
+      "modifiedAt": "2026-03-24T19:34:10+00:00",
+      "mark": 288,
+      "branch": "main",
+      "commit": "6300ebed14a6c4d294b8383f1185225c23f8c681"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (29)-drag-history-and-webm-export-fix.html",
+      "sha256": "c82784076d39ffbbf75126b8c396ab0f1f3f5f332fb4302c953c5b922bdb6925",
+      "modifiedAt": "2026-03-24T19:44:24+00:00",
+      "mark": 289,
+      "branch": "main",
+      "commit": "5cdfc3ab828f5feb44ac60fc7da34af04ee28a3c"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (30)-history-restore-field-refresh-fix.html",
+      "sha256": "aa06fa3a9d24c15496681009a607a9fc531fcd09a29a8228492baa00357e1690",
+      "modifiedAt": "2026-03-24T20:04:10+00:00",
+      "mark": 290,
+      "branch": "main",
+      "commit": "beea55bcd9bdc3aee00430d813b6360bf641d453"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (31)-field-refresh-no-ghost-map-reload-image.html",
+      "sha256": "b6390cd2150f914b5f9cd0c092a575c7bd7ad026a2386c12b3ecb71cfccafea4",
+      "modifiedAt": "2026-03-25T13:29:02+00:00",
+      "mark": 291,
+      "branch": "main",
+      "commit": "2fedcd592cf54b4f16193324b0805b98a28b5b10"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (32)-bitmap-canvas-helpers.html",
+      "sha256": "cf1f21d905f9276a8598d5e5f2664869c5d7a16ffa8f24a59b89b44dfd460afe",
+      "modifiedAt": "2026-03-25T13:59:44+00:00",
+      "mark": 292,
+      "branch": "main",
+      "commit": "244db68ab3c278613d72e86f20963b8082be69be"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv (33)-field-gizmo-priority-resize-fix.html",
+      "sha256": "f1e5e80201efe10f9ecfec570fe39152d1ea0a454b5ba2bde481c324b86df177",
+      "modifiedAt": "2026-03-25T14:34:36+00:00",
+      "mark": 293,
+      "branch": "main",
+      "commit": "fc4733504ded03b0c261cacb954d86d3b9427db5"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers.html",
+      "sha256": "fa6efc463f87790554f18e735460ab8cbaedda6b64f6cca0523869266bab1e72",
+      "modifiedAt": "2026-03-25T15:05:22+00:00",
+      "mark": 294,
+      "branch": "main",
+      "commit": "24b7a736e40114bb2a0ad9ef5d57fea078e886eb"
+    },
+    {
+      "filename": "Tempolux_Studio_1-4-pola.html",
+      "sha256": "601a6e73f820e54f6612a8c893305eb20b6ed44ee50c594b0d97c40d33092f4e",
+      "modifiedAt": "2026-03-26T18:51:28+00:00",
+      "mark": 295,
+      "branch": "main",
+      "commit": "a7b13883f05e402c8c85f7eebe39bc1fb581c63e"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed.html",
+      "sha256": "704fa12660fefdbeb7f7b6f422bd3c4c332c990ec49b50e28d855861903fbcd2",
+      "modifiedAt": "2026-03-26T19:12:42+00:00",
+      "mark": 296,
+      "branch": "main",
+      "commit": "fc900f67f9e6085c71ba4f29095a00ce0e16fa1b"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (1).html",
+      "sha256": "2134d4c018ce9092d63d22220a69ae8a6a2273f8170c3a6024e895d371ea9efe",
+      "modifiedAt": "2026-03-26T22:43:52+00:00",
+      "mark": 297,
+      "branch": "main",
+      "commit": "f43041e52972bacbe5b99067356178b766dba2d3"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (2).html",
+      "sha256": "369d1e7d71ec9de8b1f1074170d291d49fc58843889e89741bfc7c4d35eb8f7d",
+      "modifiedAt": "2026-03-26T23:00:18+00:00",
+      "mark": 298,
+      "branch": "main",
+      "commit": "9862cd074252a7441080184dd965541483c76f93"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (3).html",
+      "sha256": "49de66c71605d970d5f7f38800f9871e7d83835d15b66acf78e14dfa02917e38",
+      "modifiedAt": "2026-03-26T23:07:40+00:00",
+      "mark": 299,
+      "branch": "main",
+      "commit": "47266f44dbabc63a9abfbc63ebf78b93e359e874"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (4).html",
+      "sha256": "29f81f3c1db55f34178d70544028e765b71c1bbef4c9a220d265c60d7cc1aaae",
+      "modifiedAt": "2026-03-26T23:13:00+00:00",
+      "mark": 300,
+      "branch": "main",
+      "commit": "106f9e5b0119cec66f9c86485067fff647c28945"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (4)_patched.html",
+      "sha256": "8ce361f823247574e899af5209a3f8e2f1d6c5bcc970aa0712de9ca26ddd755f",
+      "modifiedAt": "2026-03-26T23:38:58+00:00",
+      "mark": 301,
+      "branch": "main",
+      "commit": "93a3469617bdbc1103bc5fd1d3bd84cd5e6c87a6"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (4)_patched_v2.html",
+      "sha256": "f07f91c8c8c1d82ee5e4c6634ac3360918f68e1278fc4ab287210d874c5502d1",
+      "modifiedAt": "2026-03-26T23:47:32+00:00",
+      "mark": 302,
+      "branch": "main",
+      "commit": "8dd7a2971712937d11d86c9333c4f7c0bce665c1"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed284%29_patched_v3.html",
+      "sha256": "72d6f2957d4da2fa1763043cae523e0aefc7aa7c7fba0ca02c4b2fa7020e733e",
+      "modifiedAt": "2026-03-26T23:53:50+00:00",
+      "mark": 303,
+      "branch": "main",
+      "commit": "717aa18433a750c325616b8367aa628ecb18282b"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed284%29_patched_v4.html",
+      "sha256": "a18a579a33326a3955d1d474b73e53d1756532745018081a1e1972a920a8f098",
+      "modifiedAt": "2026-03-27T00:10:30+00:00",
+      "mark": 304,
+      "branch": "main",
+      "commit": "ae8ca632eb5b629680966a09c46b3e4cc3305e38"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3-electrograv__32_-bitmap-canvas-helpers_fixed (4)_patched_v5.html",
+      "sha256": "b6c65b4bacb2aa198154bf62a6d6745ece86b8d0a2662590b2b3f57ec2c9a127",
+      "modifiedAt": "2026-03-27T00:20:00+00:00",
+      "mark": 305,
+      "branch": "main",
+      "commit": "ba88239f055957fd7acdc48a56a56691ea7aaa53"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_layerfix.html",
+      "sha256": "f924b3ab533be35db47a43431f29e1696b83e957de3f51e3ddd38fec1c6d9381",
+      "modifiedAt": "2026-03-27T01:40:48+00:00",
+      "mark": 306,
+      "branch": "main",
+      "commit": "bf79734a0d7f953799ab6d14d348c56443361297"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace.html",
+      "sha256": "a6408c8ee9c467e3623af5e556ea067615a6a0c89ddcff044653b25347e7e8c5",
+      "modifiedAt": "2026-03-27T13:06:16+00:00",
+      "mark": 307,
+      "branch": "main",
+      "commit": "b8a9da56c8cd7cc224f1d0a39f963ce9e7d2d5cc"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (1).html",
+      "sha256": "836e0dee8c6e94399a5eb52ca3cbcd303014900affa6ea09a66b353ed1f0d224",
+      "modifiedAt": "2026-03-27T14:25:38+00:00",
+      "mark": 308,
+      "branch": "main",
+      "commit": "de7db2dc97380d3fde6f8b7f47bf7cbcc1564846"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (2).html",
+      "sha256": "081e7fb788def9e59ebd46a1194aaced4ebe5bc96bb0cd270ccad08e2f31d3be",
+      "modifiedAt": "2026-03-27T14:38:32+00:00",
+      "mark": 309,
+      "branch": "main",
+      "commit": "d9cc055b17acb3a6f28eaf47b8b8843091ac29a6"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (3).html",
+      "sha256": "8bfec751416d9f8828f4218e24ff48802a0f7089d2c60001e1481d5e634f06ea",
+      "modifiedAt": "2026-03-27T18:44:34+00:00",
+      "mark": 310,
+      "branch": "main",
+      "commit": "27f633a656d8d9671c0803319de27c1c9cca64b5"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (4).html",
+      "sha256": "8dd077a9363a7e1f569951358c53c3856fe66c62d4cd0d2a577fbaf5c5a2797e",
+      "modifiedAt": "2026-03-27T19:02:48+00:00",
+      "mark": 311,
+      "branch": "main",
+      "commit": "3c6ce9cf7c3ef01c842fe4a615242b64b6e6f607"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (5).html",
+      "sha256": "6bfa134343752c9c40ccd368cb58a9301c3a960520d690755caa94c2492a853b",
+      "modifiedAt": "2026-03-27T19:23:12+00:00",
+      "mark": 312,
+      "branch": "main",
+      "commit": "bbc7dcc71d6393a407f173795ff10aba325b9b43"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (6).html",
+      "sha256": "eede2ba1be2f320d8c3074b545dff3649ee90d1257e9deb2d3fe61ea8d0ca364",
+      "modifiedAt": "2026-03-27T19:24:40+00:00",
+      "mark": 313,
+      "branch": "main",
+      "commit": "9d03071c50b4f59be36c9b31fa156ed0e67018d9"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (7).html",
+      "sha256": "e18c5e167ff830401e8ec5ba8fee72f8673f7daeca62d8d4b9f13e8158c82416",
+      "modifiedAt": "2026-03-27T19:33:02+00:00",
+      "mark": 314,
+      "branch": "main",
+      "commit": "77c45d6ba9f51374a4be0d35983235cdc43f4924"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (8).html",
+      "sha256": "9434f884d73c596830b01652484daa4fd706f865263d8b240f68d5119e8ad609",
+      "modifiedAt": "2026-03-27T19:35:22+00:00",
+      "mark": 315,
+      "branch": "main",
+      "commit": "94f03198c41e528fcadcf4826309274fe3ee2ff0"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (9).html",
+      "sha256": "a6fa35c4d35c8dd511d5abdb6a3562ac76d4121cfb814f49809354ac1d488918",
+      "modifiedAt": "2026-03-27T19:38:18+00:00",
+      "mark": 316,
+      "branch": "main",
+      "commit": "7da58038db13f01fe316cfabd473964f4d369074"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (10).html",
+      "sha256": "98a172005aef82ee4de7ab45a39ac1085584289ecd65155c89c19c7227d8fba1",
+      "modifiedAt": "2026-03-27T20:22:56+00:00",
+      "mark": 317,
+      "branch": "main",
+      "commit": "b9ec201de0047af68c58f375f8f94ebc5127e4e6"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (11).html",
+      "sha256": "e27022f954dc446757289539533bad06497861d73764b20627efb3a0ef149a10",
+      "modifiedAt": "2026-03-27T20:24:06+00:00",
+      "mark": 318,
+      "branch": "main",
+      "commit": "bb0cdc7f865b248141e8a6ecb07e426d92d1e3a3"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (12).html",
+      "sha256": "07217f51876f86cd2430bff0aebe6e868fee20d998b4a375b6ebeab756239071",
+      "modifiedAt": "2026-03-27T20:26:00+00:00",
+      "mark": 319,
+      "branch": "main",
+      "commit": "41927b7895800124d2c2c4f3c85d7a7af5238615"
+    },
+    {
+      "filename": "Tempolux_Studio_1-3_worldspace (13).html",
+      "sha256": "76bb50941c10990c47dce53cdc150bfd8405629d73806c91a17f4ef5715412ed",
+      "modifiedAt": "2026-03-27T21:45:42+00:00",
+      "mark": 320,
+      "branch": "main",
+      "commit": "ca9acfc487e7ed403b2997a8803c993cd3ac87f6"
+    }
+  ],
+  "variants": [
+    {
+      "filename": "txs888PL3D.html",
+      "sha256": "a1a216880e6c116030fcf9d1f2b64856ecb40514b48b85d4da6ae47239d167ed",
+      "modifiedAt": "2026-02-25T05:51:32+00:00",
+      "branch": "variant/3d",
+      "commit": "cc042f0d0cd7636746e31c29dd52597b850cf3bf",
+      "parentage": "closest earlier snapshot by mtime; not verified ancestry"
+    },
+    {
+      "filename": "tempolux 3d.html",
+      "sha256": "05ce58dfe4766a42122006e618f2ed13f111768f707c3028d92a06a4cf456b81",
+      "modifiedAt": "2026-02-25T05:55:22+00:00",
+      "branch": "variant/3d",
+      "commit": "2c6745f1043bdc4ebaaf24f16eaddd5d87e4abc9",
+      "parentage": "closest earlier snapshot by mtime; not verified ancestry"
+    }
+  ],
+  "excluded": [
+    {
+      "name": "twistu.html",
+      "title": "The Twisted Turtle Walk",
+      "sha256": "14eddce1904c7360107a0e8585815ae26f3c24361559e0e01784320876de0ed3",
+      "modifiedAt": "2026-02-16T00:58:12+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "screenshota.html",
+      "title": "Video → batch thumbnails (offline) + ZIP/GIF/Video",
+      "sha256": "8f70cbedbc348b51de42255d231e24cb1541b772a427d8a8eba2eb0051365359",
+      "modifiedAt": "2026-02-17T19:59:04+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "gauss temp.html",
+      "title": "Tempolux — Greedy Residual Turtle (Splat Redraw)",
+      "sha256": "62afae1d21f8843f8b35feb1cb48f555ee24baaeaf4ca319894ae60c82f61724",
+      "modifiedAt": "2026-02-19T08:59:02+00:00",
+      "reason": "Separate CPU image-residual turtle experiment, not the Studio node/word engine."
+    },
+    {
+      "name": "bpm.html",
+      "title": "Image → MP4/WEBM @ BPM",
+      "sha256": "ac3ec24ee51925f7b5fbe5f61570ef693087db0a757bb90496a6b0eff25ba22f",
+      "modifiedAt": "2026-02-19T11:56:48+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "tpx expo.html",
+      "title": "Tempolux: Architecture of Light",
+      "sha256": "a58cdc828b31ab89ffeea5179995aab5bc085244e256406b1091213a01f540fd",
+      "modifiedAt": "2026-02-19T21:43:14+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "xpt doc.html",
+      "title": "Tempolux // Podręcznik Operatora",
+      "sha256": "ed31f12f0d9f7d2ba3c4edd52d53c181c3cde3463dae911c0a7ab7c4023348eb",
+      "modifiedAt": "2026-02-20T02:59:46+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tpx ram calc.html",
+      "title": "Tempolux RAM/VRAM Pro Calculator",
+      "sha256": "f616297b21ab597706b1cee1ffb0532df5ccb1c58827ce7b641f3bc1a3b45aa8",
+      "modifiedAt": "2026-02-22T22:21:10+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tpx manual.html",
+      "title": "Tempolux Studio — Dokumentacja",
+      "sha256": "31e8f0a5fb262127440996776233b78e922b8b0c49becc8f6d8a40c917d8ac85",
+      "modifiedAt": "2026-02-23T00:50:04+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tpxpts pomoc.html",
+      "title": "Tempolux Studio — Dokumentacja (Edytowalna)",
+      "sha256": "2066db8a3091e6c94a52629338f3015f4df8d970902bd209063839d78a37c0ef",
+      "modifiedAt": "2026-02-23T01:06:04+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "Tempolux Studio — Dokumentacja (Edytowalna).html",
+      "title": "Tempolux Studio — Dokumentacja (Edytowalna)",
+      "sha256": "cf930681834741406652326e000651709a207c6a223a187c87a8429f45197510",
+      "modifiedAt": "2026-02-23T01:06:28+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "ui.html",
+      "title": "Tempolux HUD - Interaktywny Mockup",
+      "sha256": "183342c1e768213758a41050fa833cd5292bf7a0f83984d8732ff71279b1f54c",
+      "modifiedAt": "2026-02-23T04:11:32+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tpxptstx_v_11_restyled_amanda_ui_pass.html",
+      "title": "",
+      "sha256": "8f9289a7bc52b5407cd71115fcc41145210de93893a0d79f2325a1eaf5c28054",
+      "modifiedAt": "2026-02-23T04:19:04+00:00",
+      "reason": "Broken generation stub: embedded Python expression, not a complete HTML simulator."
+    },
+    {
+      "name": "tpx docs.html",
+      "title": "Tempolux Studio — dokumentacja",
+      "sha256": "0e9757384716db22b2f1474dca2a91f68a0969175ed137bc6215f104030fff88",
+      "modifiedAt": "2026-02-23T20:24:48+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "borkowski_machine.html",
+      "title": "BORKOWSKI MACHINE",
+      "sha256": "11dc15d9fa629c2f09085fa27cce2ecaa1cad3ea6758c6fad32f873e8956ae59",
+      "modifiedAt": "2026-02-24T22:47:04+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "borkowski_maszyna.html",
+      "title": "MASZYNA BORKOWSKIEGO",
+      "sha256": "6173219f9e12c3a2bbc93fb0c48ea1a0edfca5c55f50c2331a79e15fe3094619",
+      "modifiedAt": "2026-02-24T23:38:02+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "borkowski_maszyna (1).html",
+      "title": "MASZYNA BORKOWSKIEGO",
+      "sha256": "00616f41fb42debc8f520ff3ca71a52c6f453ad9f9db9a231f301758bafc79b7",
+      "modifiedAt": "2026-02-25T01:50:12+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "borkowski_v.html",
+      "title": "MASZYNA BORKOWSKIEGO · ONE BUFOR",
+      "sha256": "fef92d58552cc5e713bb6f0abdacb30e085635eb9991152fd3c33c7c5eced604",
+      "modifiedAt": "2026-02-25T01:54:06+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "drzewo borkowskiego wójcika.html",
+      "title": "Borkowski Tree Machine",
+      "sha256": "b9d7c048d2f28bd6d3fbbaf48dca72b543b3303f125714ad8eaa1500de32bb1d",
+      "modifiedAt": "2026-02-25T02:05:16+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "MASZYNA BORKOWSKIEGO BITOWA.html",
+      "title": "MASZYNA BORKOWSKIEGO",
+      "sha256": "2c7f0e960d88ca1689b23277dae4bacc10c78150fd6e7702c7f2af8262eea156",
+      "modifiedAt": "2026-02-25T02:16:20+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "MASZYNA BORKOWSKIEGO DRZEWIASTA.html",
+      "title": "Borkowski Tree Machine - Live Rerender",
+      "sha256": "49e4856e5edd4baf0915df7b5d7fc917106c97689818b0824fdf725156815a7b",
+      "modifiedAt": "2026-02-25T02:24:32+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "maszyna bitowa borka.html",
+      "title": "MASZYNA BORKOWSKIEGO",
+      "sha256": "af373eff989e514eaf551c1c4f25a3197bc631abd0584b558115c4e9c50133b8",
+      "modifiedAt": "2026-02-25T03:26:22+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "tpx_editor.html",
+      "title": "TPX EDITOR",
+      "sha256": "8619009b17c1caa85e7efe71e644c82abdd43487d05bd92b7d48be0bd6f9cb2a",
+      "modifiedAt": "2026-02-25T20:21:10+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "zhtml.html",
+      "title": "3D DOM Z-Index Visualizer",
+      "sha256": "ea3c47e6085ffe1f090cb6fda9023d246c5ddf06243828e3c4ef295479149559",
+      "modifiedAt": "2026-02-25T21:45:34+00:00",
+      "reason": "Separate tool, model demonstrator, presentation or visual experiment."
+    },
+    {
+      "name": "tempolux_bench_1772148158003.html",
+      "title": "Tempolux Benchmark Report — 2026-02-26 23:22:37",
+      "sha256": "e8f9fd83adabdc50d9b593e9ab94636515068df26f2511aef1c50cfaf9fadcd9",
+      "modifiedAt": "2026-02-26T23:22:42+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_bench_1772148535944.html",
+      "title": "Tempolux Benchmark Report — 2026-02-26 23:28:55",
+      "sha256": "847795bec61b5efccc75a02b707356c60212fd7817e1ae1e13381df98d93f91a",
+      "modifiedAt": "2026-02-26T23:29:00+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_bench_1772150065586.html",
+      "title": "Tempolux Benchmark Report — 2026-02-26 23:54:25",
+      "sha256": "9f07d44bcd587546eb031d7fe828cfe21b51dadc963a5331d0842779f154c25d",
+      "modifiedAt": "2026-02-26T23:54:28+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "raport.html",
+      "title": "Tempolux Benchmark Report — 2026-02-26 23:59:13",
+      "sha256": "67c482ec8d80493902a31827695e6eea6e6745011f2737e8ff065ec63f268df1",
+      "modifiedAt": "2026-02-26T23:59:20+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_v12_v15_delta.html",
+      "title": "Tempolux v12 → v15 — Raport delty",
+      "sha256": "3ac170ed5414397e32c91f6c0bd4bed78b8370ffb26f90e3a8b8a339c747a009",
+      "modifiedAt": "2026-03-01T12:11:38+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_delta_komentarze.html",
+      "title": "Tempolux v12 → v15 — Raport delty",
+      "sha256": "a8b89cf1592796b0fdef13306c5eb38e4ec4c5c10afeb109766216d112b01511",
+      "modifiedAt": "2026-03-01T12:21:56+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_delta_komentarze (1).html",
+      "title": "Tempolux v12 → v15 — Raport delty",
+      "sha256": "5aef40f53e0caded328e565b8613ed46bccc353eb95e8b16dcd452eb985e7ede",
+      "modifiedAt": "2026-03-01T12:26:44+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_delta_v12_v15_komentarze2.html",
+      "title": "Tempolux v12 → v15 — Raport delty",
+      "sha256": "03d4629c8f08c46458cf64a2383916430c56c80b9e459b28f5e398956aa50359",
+      "modifiedAt": "2026-03-01T12:54:16+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_delta_v12_v15_komentarzeDONE.html",
+      "title": "Tempolux v12 → v15 — Raport delty",
+      "sha256": "deeac943b53bf26a06ef773fb70941b8f8dc297d785009b30d08fec15e7f3610",
+      "modifiedAt": "2026-03-01T13:08:10+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_plan_v16.html",
+      "title": "Tempolux — Plan v16+",
+      "sha256": "a1af44f83972f1dabf002d6bdfd62cbb96ea45a515b17c595b68072c51611afe",
+      "modifiedAt": "2026-03-01T13:12:10+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_plan_v16 (1).html",
+      "title": "Tempolux — Plan v16+",
+      "sha256": "99f549fd063ed7a271e5621fe5ddf0d9037ef6c5340391aad58d98b69f916a7b",
+      "modifiedAt": "2026-03-01T13:17:22+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_plan_v16_komentarzeDONE.html",
+      "title": "Tempolux — Plan v16+",
+      "sha256": "ce782140e538620142f0699cff92128a776968e1aa8c20883a82a20ec3a5fdeb",
+      "modifiedAt": "2026-03-01T13:30:14+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_plan_v16 (2).html",
+      "title": "Tempolux — Plan v16+",
+      "sha256": "a67e09f6f28c007c598824ebe7d9473909a4ed61172e146440ce679cb2994c43",
+      "modifiedAt": "2026-03-01T13:48:18+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_plan_v16_komentarze.html",
+      "title": "Tempolux — Plan v16+",
+      "sha256": "9088734e70320495d95d45e1cb84200cc04c093f8a5386c6f48af0f23cc82b01",
+      "modifiedAt": "2026-03-01T19:26:22+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_plan_v17.html",
+      "title": "Tempolux — Plan v17 (zamknięty)",
+      "sha256": "114d974b72e7d5ef96bf0a2fd7e376b7f0b5e42fa44eb0a31e42b68fda290688",
+      "modifiedAt": "2026-03-01T20:04:52+00:00",
+      "reason": "Documentation, report, plan, calculator or UI mockup rather than simulator."
+    },
+    {
+      "name": "tempolux_forces_doc.html",
+      "title": "",
+      "sha256": "a708fab227cf5ec5926bea4b7275e2f6246a091c610164df1d5bd95676db829a",
+      "modifiedAt": "2026-03-23T11:35:06+00:00",
+      "reason": "Documentation companion, not simulator."
+    }
+  ],
+  "targetedScanFindings": []
+}
